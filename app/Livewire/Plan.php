@@ -99,7 +99,7 @@ class Plan extends Component
     /**
      * The two windows this page offers, keyed by shopping date.
      *
-     * @var array<string, array{window: ShoppingWindow, label: string, planned: bool}>|null
+     * @var array<string, array{window: ShoppingWindow, label: string}>|null
      */
     private ?array $windows = null;
 
@@ -526,7 +526,7 @@ class Plan extends Component
      * bought for; on a Tuesday it is the one tonight's dinner is in — which is
      * also the only way a night that has gone by appears on this page at all.
      *
-     * @return array<string, array{window: ShoppingWindow, label: string, planned: bool}>
+     * @return array<string, array{window: ShoppingWindow, label: string}>
      */
     private function windows(): array
     {
@@ -544,7 +544,6 @@ class Plan extends Component
             $windows[$window->shoppingDate->toDateString()] = [
                 'window' => $window,
                 'label' => $label,
-                'planned' => $planner->planFor($window) !== null,
             ];
         }
 

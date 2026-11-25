@@ -133,13 +133,14 @@
                             This night has gone by, so it is the record of what was cooked. Nothing here changes it.
                         </p>
                     @else
-                        <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                            @if ($card->canReroll())
-                                <x-button wire:click="reroll({{ $card->id }})">
-                                    Re-roll<span class="sr-only"> {{ $card->date }}</span>
-                                </x-button>
-                            @endif
-
+                        {{--
+                            Two groups, 16px apart. Re-roll is the one control that changes
+                            what is for dinner and it has no undo, so it is not a mis-tap
+                            away from the others: on a phone the buttons stack, and it sits
+                            last, below the gap, where a thumb that misses lands on nothing.
+                        --}}
+                        <div class="mt-3 space-y-4">
+                        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                             @if ($card->canLock())
                                 <x-button wire:click="lock({{ $card->id }})">
                                     Lock<span class="sr-only"> {{ $card->date }}</span>
@@ -161,6 +162,15 @@
                                     Change this night<span class="sr-only">: {{ $card->date }}</span>
                                 </x-button>
                             @endif
+                        </div>
+
+                        @if ($card->canReroll())
+                            <div class="flex">
+                                <x-button wire:click="reroll({{ $card->id }})">
+                                    Re-roll<span class="sr-only"> {{ $card->date }}</span>
+                                </x-button>
+                            </div>
+                        @endif
                         </div>
 
                         @if ($changing === $card->id)
@@ -246,8 +256,9 @@
                 @if ($changedAfterShopping)
                     <div role="alert" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                         <span class="font-medium">The plan changed after the shop.</span>
-                        Anything still unticked may not be in the fridge: it was added to the list after you
-                        shopped{{ $shopMoment === null ? '' : ' on '.$shopMoment->format('D j M') }}.
+                        <span>This is not the list you carried round the shop:</span>
+                        <span>something has been added or taken off since you shopped{{ $shopMoment === null ? '' : ' on '.$shopMoment->format('D j M') }}.</span>
+                        <span>Anything still unticked may not be in the fridge.</span>
                     </div>
                 @endif
 

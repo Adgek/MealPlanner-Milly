@@ -344,6 +344,22 @@ it('warns when the plan changed after the shop', function () {
     expect($plan->refresh()->groceryListChangedAfterShopping())->toBeTrue();
 });
 
+it('warns the same way when the change only took lines off the list', function () {
+    // The warning is about the list no longer being the one that was carried
+    // round the shop. Saying things were "added" is only half of that: a night
+    // off takes lines away, and what was bought for it is now spare.
+    $chili = aDinnerForThePage('Chili');
+    $plan = aPlannedWindowOf($chili, $chili);
+
+    Carbon::setTestNow(Carbon::parse('2026-01-11 14:00:00', 'America/Toronto'));
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->call('nightOff', theNight($plan, 0)->id)
+        ->assertSee('The plan changed after the shop')
+        ->assertSee('added or taken off');
+});
+
 it('says nothing about the shop when the household no longer shops that day', function () {
     $chili = aDinnerForThePage('Chili');
     $plan = aPlannedWindowOf($chili);

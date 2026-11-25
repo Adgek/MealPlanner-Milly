@@ -714,11 +714,25 @@ it('opens a night with the cook and the time it already has', function () {
         ->assertSet('timeAvailable', EffortTier::Project60->value);
 });
 
-it('refuses a night that is not part of the window on screen', function () {
+it('refuses a night that belongs to the other window', function () {
+    // The page shows one window at a time, and a night it is handed has to
+    // belong to it. A real night of the window being cooked out of is the case
+    // that matters: it exists, it has not gone by, and the planner would happily
+    // re-roll it — but not from a page that is showing the next shop.
     $chili = aMeal('Chili', 'Ground beef');
     aPlannedWindowOf($chili);
 
+    $planner = new MealPlanner;
+    $cookingNow = $planner->planWindow($planner->currentWindow());
+    $tonight = $cookingNow->nights->last();
+    $dinner = $tonight->recipe_id;
+
+    expect($tonight->date->toDateString())->toBe('2026-01-11')
+        ->and($tonight->hasPassed())->toBeFalse();
+
     Livewire::test(Plan::class)
-        ->call('reroll', 9999)
+        ->call('reroll', $tonight->id)
         ->assertSee('not part of the window on screen');
+
+    expect($tonight->refresh()->recipe_id)->toBe($dinner);
 });

@@ -188,6 +188,28 @@ it('makes the whole line the tap target for a grocery checkbox', function () {
         ->and(count($wrapped[0]))->toBe(count($checkboxes));
 });
 
+/**
+ * The first night's card, which is where the per-night controls are.
+ */
+function theFirstNightCardOn(string $html): string
+{
+    preg_match('/<article[^>]*wire:key="night-[0-9]+"[\s\S]*?<\/article>/', $html, $matches);
+
+    return $matches[0] ?? '';
+}
+
+it('keeps the re-roll out of mis-tap range of the controls beside it', function () {
+    // Re-roll is the one control that changes what is for dinner, and it has no
+    // undo. On a phone the buttons stack, so it sits last with real space above
+    // it: a thumb that misses Lock or “change this night” lands on nothing.
+    $card = theFirstNightCardOn(thePlanPage(withANightOpen: false));
+
+    expect($card)->toContain('Re-roll')->toContain('space-y-4')
+        ->and(strpos($card, 'Re-roll'))
+        ->toBeGreaterThan(strpos($card, 'Lock'))
+        ->toBeGreaterThan(strpos($card, 'Change this night'));
+});
+
 it('keeps the list a thumb away from anywhere on the plan page', function () {
     // There is no save button here — every change is applied as it is made — so
     // what the sticky bar carries is the way back to the list, and how much of it

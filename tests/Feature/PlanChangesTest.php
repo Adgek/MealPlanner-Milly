@@ -1,0 +1,500 @@
+<?php
+
+use App\Enums\CookableBy;
+use App\Enums\CookAssignment;
+use App\Enums\EffortTier;
+use App\Enums\NightSelection;
+use App\Livewire\Plan;
+use App\Models\CookScheduleNight;
+use App\Models\FreezerItem;
+use App\Models\Plan as PlanRecord;
+use App\Models\PlanGroceryItem;
+use App\Models\Recipe;
+use App\Planning\MealPlanner;
+use Illuminate\Support\Carbon;
+use Livewire\Livewire;
+
+/*
+ * The five changes the household can make to one night from the plan page, and
+ * what each of them is refused for.
+ *
+ * Every one of them goes through MealPlanner, so the grocery list is made again
+ * inside the planner's own transaction (MM-7) — these check that the page really
+ * does change the plan *and* the stored list, because a page that changed one
+ * without the other is how the household ends up at the till without the beef.
+ *
+ * Time is frozen at Sunday 11 January 2026 at 8:00 am: the next shop is that
+ * morning, and the window it buys for is Monday the 12th to Wednesday the 14th.
+ */
+
+beforeEach(function () {
+    Carbon::setTestNow(Carbon::parse('2026-01-11 08:00:00', 'America/Toronto'));
+    theWeekIs();
+});
+
+afterEach(fn () => Carbon::setTestNow());
+
+/**
+ * A recipe with one ingredient, so a change to the plan is visible on the list.
+ */
+function aMeal(
+    string $name,
+    string $ingredient,
+    CookableBy $cookableBy = CookableBy::Both,
+    EffortTier $effort = EffortTier::Workhorse30,
+): Recipe {
+    $recipe = Recipe::factory()->create([
+        'name' => $name,
+        'cookable_by' => $cookableBy,
+        'effort_tier' => $effort,
+    ]);
+
+    $recipe->ingredients()->create([
+        'name' => $ingredient,
+        'quantity' => 1,
+        'unit' => 'lb',
+        'store_section' => 'Meat',
+    ]);
+
+    return $recipe;
+}
+
+function theGroceryLine(string $name): ?PlanGroceryItem
+{
+    return PlanGroceryItem::query()->firstWhere('name', $name);
+}
+
+/**
+ * A window planned before it began and read from a day inside it: the first
+ * nights have been cooked, the last ones have not.
+ *
+ * The only way a night that has gone by appears on this page, and the state every
+ * refusal below is about.
+ */
+function aWindowCookedHalfway(Recipe|FreezerItem ...$dinners): PlanRecord
+{
+    Carbon::setTestNow(Carbon::parse('2026-01-07 08:00:00', 'America/Toronto'));
+    $plan = aPlannedWindowOf(...$dinners);
+
+    // Saturday: Thursday and Friday were cooked, Saturday and Sunday have not.
+    Carbon::setTestNow(Carbon::parse('2026-01-10 08:00:00', 'America/Toronto'));
+
+    return $plan->refresh();
+}
+
+/*
+|--------------------------------------------------------------------------
+| Re-roll
+|--------------------------------------------------------------------------
+*/
+
+it('re-rolls one night, and buys for what it landed on', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $pasta = aMeal('Quick Pasta', 'Pasta');
+    $pupusas = aMeal('Pupusas', 'Masa harina');
+    $tacos = aMeal('White Boy Tacos', 'Tortillas');
+
+    $plan = aPlannedWindowOf($chili, $pasta, $pupusas);
+
+    // Only the tacos are left for Tuesday: the other two are on the nights
+    // either side of it, and a re-roll never hands back the same meal.
+    Livewire::test(Plan::class)
+        ->call('reroll', theNight($plan, 1)->id)
+        ->assertSee('Tue 13 Jan is now White Boy Tacos.');
+
+    expect(theNight($plan, 1)->recipe_id)->toBe($tacos->id)
+        ->and(theGroceryLine('Tortillas'))->not->toBeNull()
+        ->and(theGroceryLine('Tortillas')->checked)->toBeFalse()
+        ->and(theGroceryLine('Pasta'))->toBeNull();
+});
+
+it('says what a re-roll really landed on, even when that is what it had', function () {
+    // Nothing else fits, so MM-6 keeps the dinner rather than emptying the night.
+    // The page reads the outcome back off the night instead of promising a change.
+    $chili = aMeal('Chili', 'Ground beef');
+    $plan = aPlannedWindowOf($chili);
+
+    Livewire::test(Plan::class)
+        ->call('reroll', theNight($plan, 0)->id)
+        ->assertSee('Mon 12 Jan is now Chili.')
+        ->assertSee('Kept Chili: nothing else fits.');
+
+    expect(theNight($plan, 0)->recipe_id)->toBe($chili->id);
+});
+
+it('does not offer a re-roll on a locked night, and refuses one', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $pasta = aMeal('Quick Pasta', 'Pasta');
+    $plan = aPlannedWindowOf($chili, $pasta, $pasta);
+
+    $monday = theNight($plan, 0);
+    (new MealPlanner)->lockNight($monday);
+
+    Livewire::test(Plan::class)
+        ->assertDontSee('reroll('.$monday->id.')', escape: false)
+        // The planner refuses it too, which is what the page would hit if the
+        // other phone locked the night a moment ago.
+        ->call('reroll', $monday->id)
+        ->assertSee('Nothing changed.')
+        ->assertSee('is locked. Unlock it before re-rolling it.');
+
+    expect(theNight($plan, 0)->recipe_id)->toBe($chili->id);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Lock and unlock
+|--------------------------------------------------------------------------
+*/
+
+it('locks a night, and a re-plan leaves it exactly as it is', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $pasta = aMeal('Quick Pasta', 'Pasta');
+    $plan = aPlannedWindowOf($chili, $pasta, $pasta);
+
+    theGroceryLine('Ground beef')->check();
+
+    Livewire::test(Plan::class)
+        ->call('lock', theNight($plan, 0)->id)
+        ->assertSee('Mon 12 Jan is locked')
+        ->assertSee('Unlock');
+
+    expect(theNight($plan, 0)->is_locked)->toBeTrue();
+
+    (new MealPlanner)->planWindow(replan: true);
+
+    expect(theNight($plan, 0)->recipe_id)->toBe($chili->id)
+        // A lock changes no dinner, so there is nothing for the list to do — and
+        // the tick the household made at the fridge is still theirs.
+        ->and(theGroceryLine('Ground beef')->checked)->toBeTrue();
+});
+
+it('unlocks a night, so the picker can have it again', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $pasta = aMeal('Quick Pasta', 'Pasta');
+    $plan = aPlannedWindowOf($chili, $pasta, $pasta);
+
+    $monday = theNight($plan, 0);
+    (new MealPlanner)->lockNight($monday);
+
+    Livewire::test(Plan::class)
+        ->call('unlock', $monday->id)
+        ->assertSee('Mon 12 Jan is unlocked')
+        ->assertSee('reroll('.$monday->id.')', escape: false);
+
+    expect(theNight($plan, 0)->is_locked)->toBeFalse();
+});
+
+/*
+|--------------------------------------------------------------------------
+| Choosing a dinner by hand
+|--------------------------------------------------------------------------
+*/
+
+it('puts a chosen recipe on a night, whatever the picking rules would say', function () {
+    // A 60-minute project on a 15-minute night: the household's own choice wins
+    // (docs/decisions.md, "Plan review").
+    $chili = aMeal('Chili', 'Ground beef');
+    $project = aMeal('Beef Bulgogi', 'Short ribs', effort: EffortTier::Project60);
+    theWeekIs(timeBudget: EffortTier::Chaos15);
+
+    $plan = aPlannedWindowOf($chili);
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->set('meal', 'recipe:'.$project->id)
+        ->call('choose', theNight($plan, 0)->id)
+        ->assertSee('Mon 12 Jan is now Beef Bulgogi.');
+
+    expect(theNight($plan, 0)->recipe_id)->toBe($project->id)
+        ->and(theGroceryLine('Short ribs'))->not->toBeNull()
+        ->and(theGroceryLine('Ground beef'))->toBeNull();
+});
+
+it('puts a freezer meal on a night and spends a portion', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $soup = FreezerItem::factory()->portions(2)->create(['name' => 'Frozen minestrone']);
+
+    $plan = aPlannedWindowOf($chili);
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->set('meal', 'freezer:'.$soup->id)
+        ->call('choose', theNight($plan, 0)->id)
+        ->assertSee('Mon 12 Jan is now Frozen minestrone (from the freezer).');
+
+    expect(theNight($plan, 0)->selection)->toBe(NightSelection::FreezerItem)
+        ->and($soup->refresh()->portions_left)->toBe(1)
+        // A freezer meal was shopped for weeks ago, so nothing is bought for it.
+        ->and(theGroceryLine('Ground beef'))->toBeNull();
+});
+
+it('asks for a dinner before putting one on', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $plan = aPlannedWindowOf($chili);
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->call('choose', theNight($plan, 0)->id)
+        ->assertSee('Pick a dinner first');
+});
+
+it('refuses a dinner the household has taken out of the vault', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $pasta = aMeal('Quick Pasta', 'Pasta');
+    $plan = aPlannedWindowOf($chili);
+
+    $page = Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->set('meal', 'recipe:'.$pasta->id);
+
+    // Retired on the other phone while this one had the picker open (MM-15).
+    $pasta->retire();
+
+    $page->call('choose', theNight($plan, 0)->id)
+        ->assertSee('not in the vault any more');
+
+    expect(theNight($plan, 0)->recipe_id)->toBe($chili->id);
+});
+
+it('turns the planner refusing into a sentence, not a 500', function () {
+    // The last portion of the soup, and both phones go for it. Planning a freezer
+    // meal spends a portion, so the planner refuses the second one
+    // (PlanningException::noPortionsLeft) — MM-19 is to redesign that contract;
+    // until then the page catches it at the boundary.
+    $chili = aMeal('Chili', 'Ground beef');
+    $soup = FreezerItem::factory()->portions(1)->create(['name' => 'Frozen minestrone']);
+
+    $plan = aPlannedWindowOf($chili, $chili, $chili);
+    $monday = theNight($plan, 0);
+    $tuesday = theNight($plan, 1);
+
+    $onePhone = Livewire::test(Plan::class)
+        ->call('change', $monday->id)
+        ->set('meal', 'freezer:'.$soup->id);
+
+    $theOther = Livewire::test(Plan::class)
+        ->call('change', $tuesday->id)
+        ->set('meal', 'freezer:'.$soup->id);
+
+    $onePhone->call('choose', $monday->id)->assertSee('Mon 12 Jan is now Frozen minestrone');
+
+    $theOther->call('choose', $tuesday->id)
+        ->assertOk()
+        ->assertSee('Nothing changed.')
+        ->assertSee('There are no portions of [Frozen minestrone] left');
+
+    expect($soup->refresh()->portions_left)->toBe(0)
+        ->and(theNight($plan, 1)->recipe_id)->toBe($chili->id);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Who cooks, and how long they have
+|--------------------------------------------------------------------------
+*/
+
+it('changes who cooks and how long they have, for that date only', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $pupusas = aMeal('Pupusas', 'Masa harina', CookableBy::Partner, EffortTier::Chaos15);
+
+    $plan = aPlannedWindowOf($chili, $chili, $chili);
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->set('cook', CookAssignment::Partner->value)
+        ->set('timeAvailable', EffortTier::Chaos15->value)
+        ->set('note', 'I am out at a work thing')
+        ->call('overrideNight', theNight($plan, 0)->id)
+        ->assertSee('Mon 12 Jan is just for this date now: Partner, 15-min chaos.')
+        // The 30-minute chili does not fit my partner's solo night, so the
+        // planner picks again and the page says what it landed on (MM-6).
+        ->assertSee('The dinner is now Pupusas.');
+
+    $monday = theNight($plan, 0);
+
+    expect($monday->cook)->toBe(CookAssignment::Partner)
+        ->and($monday->time_budget)->toBe(EffortTier::Chaos15)
+        ->and($monday->override_note)->toBe('I am out at a work thing')
+        ->and($monday->overrides_schedule)->toBeTrue()
+        ->and($monday->recipe_id)->toBe($pupusas->id)
+        // The list follows the dinner.
+        ->and(theGroceryLine('Masa harina'))->not->toBeNull()
+        ->and(theGroceryLine('Ground beef')->quantity)->toBe(2.0);
+
+    // The normal week in Settings is untouched: this is one date, not a rule.
+    $monthly = CookScheduleNight::query()->firstWhere('weekday', 'monday');
+
+    expect($monthly->cook)->toBe(CookAssignment::Together)
+        ->and($monthly->time_budget)->toBe(EffortTier::Workhorse30);
+});
+
+it('keeps the dinner when the one-off change still suits it', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $plan = aPlannedWindowOf($chili, $chili, $chili);
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->set('cook', CookAssignment::Me->value)
+        ->call('overrideNight', theNight($plan, 0)->id)
+        ->assertSee('Mon 12 Jan is just for this date now: Me, 30-min workhorse.')
+        ->assertDontSee('The dinner is now');
+
+    expect(theNight($plan, 0)->recipe_id)->toBe($chili->id)
+        ->and(theGroceryLine('Ground beef')->quantity)->toBe(3.0);
+});
+
+it('marks a night off, and buys nothing for it', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $plan = aPlannedWindowOf($chili, $chili, $chili);
+
+    expect(theGroceryLine('Ground beef')->quantity)->toBe(3.0);
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->set('note', 'Eating out')
+        ->call('nightOff', theNight($plan, 0)->id)
+        ->assertSee('Mon 12 Jan is a night off')
+        ->assertSee('Nobody cooking — Eating out');
+
+    $monday = theNight($plan, 0);
+
+    expect($monday->selection)->toBe(NightSelection::NightOff)
+        ->and($monday->cook)->toBe(CookAssignment::Nobody)
+        ->and($monday->override_note)->toBe('Eating out')
+        ->and(theGroceryLine('Ground beef')->quantity)->toBe(2.0);
+});
+
+it('takes a night off without being told why', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $plan = aPlannedWindowOf($chili);
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->call('nightOff', theNight($plan, 0)->id)
+        ->assertSee('Nobody cooking — Leftovers or eating out');
+
+    expect(theNight($plan, 0)->selection)->toBe(NightSelection::NightOff);
+});
+
+it('puts a night back on the normal week', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $pasta = aMeal('Quick Pasta', 'Pasta');
+    $plan = aPlannedWindowOf($chili, $pasta);
+
+    // Away on the Monday, so nothing is bought for it.
+    (new MealPlanner)->setOverride(theNight($plan, 0), cook: CookAssignment::Nobody, note: 'Away');
+
+    expect(theGroceryLine('Ground beef'))->toBeNull();
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->call('backToTheWeek', theNight($plan, 0)->id)
+        ->assertSee('Mon 12 Jan is back on the normal week: Together, 30-min workhorse.');
+
+    $monday = theNight($plan, 0);
+
+    expect($monday->overrides_schedule)->toBeFalse()
+        ->and($monday->override_note)->toBeNull()
+        ->and($monday->cook)->toBe(CookAssignment::Together)
+        // Somebody is cooking again, so the night gets a dinner and the window
+        // buys for it. The pasta is on Tuesday and no meal comes up twice in one
+        // window, so the chili is the only thing left to land on.
+        ->and($monday->recipe_id)->toBe($chili->id)
+        ->and(theGroceryLine('Ground beef')->quantity)->toBe(1.0);
+});
+
+/*
+|--------------------------------------------------------------------------
+| A night that has gone by
+|--------------------------------------------------------------------------
+*/
+
+it('refuses every change to a night that has gone by', function (string $action) {
+    $chili = aMeal('Chili', 'Ground beef');
+    aMeal('Quick Pasta', 'Pasta');
+    $plan = aWindowCookedHalfway($chili, $chili, $chili, $chili);
+
+    $thursday = theNight($plan, 0);
+    $dinner = $thursday->recipe_id;
+    $stamped = $plan->grocery_list_changed_at;
+
+    Livewire::test(Plan::class)
+        ->set('meal', 'recipe:'.$chili->id)
+        ->set('cook', CookAssignment::Nobody->value)
+        ->call($action, $thursday->id)
+        ->assertOk()
+        ->assertSee('Thu 8 Jan has already gone by')
+        ->assertSee('what was on it is what was cooked');
+
+    // Nothing moved: not the night, not its lock, and not the stored list.
+    $after = theNight($plan, 0);
+
+    expect($after->recipe_id)->toBe($dinner)
+        ->and($after->is_locked)->toBeFalse()
+        ->and($after->selection)->toBe(NightSelection::Recipe)
+        ->and($after->cook)->toBe(CookAssignment::Together)
+        ->and($plan->refresh()->grocery_list_changed_at->eq($stamped))->toBeTrue();
+})->with([
+    're-rolling it' => ['reroll'],
+    'locking it' => ['lock'],
+    'unlocking it' => ['unlock'],
+    'choosing its dinner' => ['choose'],
+    'changing who cooks' => ['overrideNight'],
+    'marking it a night off' => ['nightOff'],
+    'putting it back on the week' => ['backToTheWeek'],
+    'opening its controls at all' => ['change'],
+]);
+
+it('still offers every change on a night of the same window that has not', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    aMeal('Quick Pasta', 'Pasta');
+    $plan = aWindowCookedHalfway($chili, $chili, $chili, $chili);
+
+    $sunday = theNight($plan, 3);
+
+    Livewire::test(Plan::class)
+        ->call('reroll', $sunday->id)
+        ->assertSee('Sun 11 Jan is now')
+        ->assertDontSee('has already gone by');
+});
+
+/*
+|--------------------------------------------------------------------------
+| The controls themselves
+|--------------------------------------------------------------------------
+*/
+
+it('opens one night at a time', function () {
+    // Six nights' worth of selects at once is a page nobody can read on a phone.
+    $chili = aMeal('Chili', 'Ground beef');
+    $plan = aPlannedWindowOf($chili, $chili, $chili);
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->assertSet('changing', theNight($plan, 0)->id)
+        ->call('change', theNight($plan, 1)->id)
+        ->assertSet('changing', theNight($plan, 1)->id)
+        ->call('closeChanges')
+        ->assertSet('changing', null);
+});
+
+it('opens a night with the cook and the time it already has', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    theWeekIs(cook: CookAssignment::Me, timeBudget: EffortTier::Project60);
+    $plan = aPlannedWindowOf($chili);
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->assertSet('cook', CookAssignment::Me->value)
+        ->assertSet('timeAvailable', EffortTier::Project60->value);
+});
+
+it('refuses a night that is not part of the window on screen', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    aPlannedWindowOf($chili);
+
+    Livewire::test(Plan::class)
+        ->call('reroll', 9999)
+        ->assertSee('not part of the window on screen');
+});

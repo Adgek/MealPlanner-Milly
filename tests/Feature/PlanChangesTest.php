@@ -344,6 +344,26 @@ it('keeps the dinner when the one-off change still suits it', function () {
         ->and(theGroceryLine('Ground beef')->quantity)->toBe(3.0);
 });
 
+it('pins the date even when the form has nothing new to say', function () {
+    // The button says "change this date only", so pressing it does that: the
+    // night keeps the cook and the time it has, and a re-plan stops refreshing
+    // them from the weekly schedule. Saying anything else in the banner would be
+    // untrue.
+    $chili = aMeal('Chili', 'Ground beef');
+    $plan = aPlannedWindowOf($chili);
+
+    Livewire::test(Plan::class)
+        ->call('overrideNight', theNight($plan, 0)->id)
+        ->assertSee('Mon 12 Jan is just for this date now: Together, 30-min workhorse.');
+
+    $monday = theNight($plan, 0);
+
+    expect($monday->overrides_schedule)->toBeTrue()
+        ->and($monday->cook)->toBe(CookAssignment::Together)
+        ->and($monday->time_budget)->toBe(EffortTier::Workhorse30)
+        ->and($monday->recipe_id)->toBe($chili->id);
+});
+
 it('marks a night off, and buys nothing for it', function () {
     $chili = aMeal('Chili', 'Ground beef');
     $plan = aPlannedWindowOf($chili, $chili, $chili);

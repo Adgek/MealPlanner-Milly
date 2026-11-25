@@ -256,10 +256,13 @@ class Plan extends Component
         $this->onNight($night, function (PlanNight $row): string {
             $was = Pick::fromPlanNight($row)->mealKey();
 
+            // The night's own cook and time when the form has none, so pressing
+            // this always means what the button says: this date is pinned, even
+            // if what it is pinned to is what the week already said.
             $this->planner()->setOverride(
                 $row,
-                cook: CookAssignment::tryFrom((string) $this->cook),
-                timeBudget: EffortTier::tryFrom((string) $this->timeAvailable),
+                cook: CookAssignment::tryFrom((string) $this->cook) ?? $row->cook,
+                timeBudget: EffortTier::tryFrom((string) $this->timeAvailable) ?? $row->time_budget,
                 note: $this->typedNote(),
             );
 

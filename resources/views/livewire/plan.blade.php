@@ -78,7 +78,7 @@
             title="The nights"
             :description="'Shopping '.$shopping.'. Until you shop you can change any night — and after it, any night that has not gone by.'"
         >
-            @foreach ($cards as $card)
+            @forelse ($cards as $card)
                 <article
                     wire:key="night-{{ $card->id }}"
                     class="rounded-lg border border-stone-200 p-3 {{ $card->isReadOnly() ? 'bg-stone-50' : '' }}"
@@ -227,7 +227,11 @@
                         @endif
                     @endif
                 </article>
-            @endforeach
+            @empty
+                <x-empty-state>
+                    No nights left in this window: every one of them has been cooked.
+                </x-empty-state>
+            @endforelse
         </x-settings-section>
 
         {{-- The list sits under the meals, because that is the order the household uses it in. --}}

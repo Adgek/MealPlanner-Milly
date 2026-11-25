@@ -1,13 +1,15 @@
 <?php
 
+use App\Livewire\Plan;
 use App\Models\BulkIngredient;
 use App\Models\FreezerItem;
 use App\Models\KidBackupFood;
 use App\Models\KitchenProject;
 use App\Models\Recipe;
+use Livewire\Livewire;
 
 /*
- * Every screen has to work on a phone, one-handed (MM-15).
+ * Every screen has to work on a phone, one-handed (MM-15, MM-8).
  *
  * The layouts are mobile-first — the base classes are the phone, and `sm:`
  * widens them for the kitchen tablet and a laptop — so what has to hold on a
@@ -111,6 +113,90 @@ it('keeps the save button reachable from anywhere in a long form', function (str
     'kid-foods',
     'settings',
 ]);
+
+/*
+|--------------------------------------------------------------------------
+| The plan page (MM-8)
+|--------------------------------------------------------------------------
+|
+| The page the household holds at the fridge, which is the one that has to
+| work one-handed most. It needs a window planned and a night's controls open
+| before all of its controls are on screen, so these render it through
+| Livewire rather than with a GET.
+|
+| None of this is a substitute for looking at it on a real phone: the viewport
+| cannot be resized from here. It pins the rules that can rot silently.
+|
+*/
+
+/**
+ * The plan page with a window planned and one night's controls open.
+ */
+function thePlanPage(bool $withANightOpen = true): string
+{
+    theWeekIs();
+
+    $plan = aPlannedWindowOf(Recipe::query()->firstOrFail());
+    $page = Livewire::test(Plan::class);
+
+    return $withANightOpen
+        ? $page->call('change', $plan->refresh()->nights[0]->id)->html()
+        : $page->html();
+}
+
+it('gives every control on the plan page a thumb-sized tap target', function () {
+    $buttons = array_filter(
+        controlsOn(thePlanPage()),
+        fn (string $tag) => str_starts_with(strtolower($tag), '<button'),
+    );
+
+    expect($buttons)->not->toBeEmpty();
+
+    foreach ($buttons as $button) {
+        expect($button)->toContain('min-h-11');
+    }
+});
+
+it('makes every field on the plan page full width and big enough not to zoom', function () {
+    $fields = array_filter(
+        controlsOn(thePlanPage()),
+        fn (string $tag) => ! str_starts_with(strtolower($tag), '<button')
+            && ! str_contains($tag, 'type="checkbox"')
+            && ! str_contains($tag, 'type="hidden"'),
+    );
+
+    expect($fields)->not->toBeEmpty();
+
+    foreach ($fields as $field) {
+        expect($field)->toContain('w-full')->toContain('text-base');
+    }
+});
+
+it('makes the whole line the tap target for a grocery checkbox', function () {
+    // At the fridge, one-handed: the box itself is 24px, and the label around it
+    // is the 44px target.
+    $html = thePlanPage();
+
+    $checkboxes = array_filter(
+        controlsOn($html),
+        fn (string $tag) => str_contains($tag, 'type="checkbox"'),
+    );
+
+    preg_match_all('/<label[^>]*min-h-11[^>]*>\s*<input[^>]*type="checkbox"/', $html, $wrapped);
+
+    expect($checkboxes)->not->toBeEmpty()
+        ->and(count($wrapped[0]))->toBe(count($checkboxes));
+});
+
+it('keeps the list a thumb away from anywhere on the plan page', function () {
+    // There is no save button here — every change is applied as it is made — so
+    // what the sticky bar carries is the way back to the list, and how much of it
+    // is crossed off.
+    expect(thePlanPage(withANightOpen: false))
+        ->toContain('sticky bottom-0')
+        ->toContain('href="#grocery-list"')
+        ->toContain('crossed off');
+});
 
 dataset('edit screens', [
     'the vault' => ['recipes'],

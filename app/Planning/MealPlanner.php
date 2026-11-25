@@ -734,6 +734,13 @@ final class MealPlanner
      * "Nobody cooking" against a dinner on MM-8's page, MM-9's post and MM-14's
      * dashboard, and a freezer portion would be held for a meal nobody will ever
      * eat. The lock itself stands: a settled night off is still settled.
+     *
+     * **A lock keeps a dinner, so a locked night with no dinner keeps nothing.**
+     * That is the state the paragraph above leaves behind: the night off took the
+     * meal and the lock stayed. Put the night back on the week afterwards and it
+     * had somebody cooking, nothing to cook and nothing bought for it — with no
+     * way back, because a locked night is offered no re-roll (MM-8). So the lock
+     * only short-circuits a night that still has a meal to protect.
      */
     private function repickIfNeeded(PlanNight $night): void
     {
@@ -743,7 +750,7 @@ final class MealPlanner
             return;
         }
 
-        if ($night->is_locked && $night->cook->cooks()) {
+        if ($night->is_locked && $night->cook->cooks() && $night->hasMeal()) {
             return;
         }
 

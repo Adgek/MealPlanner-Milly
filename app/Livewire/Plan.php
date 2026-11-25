@@ -273,9 +273,7 @@ class Plan extends Component
                 $this->dateOf($row),
                 HouseholdSettings::cookLabel($row->cook),
                 $row->time_budget->label(),
-                Pick::fromPlanNight($row->load(['recipe', 'freezerItem']))->mealKey() === $was
-                    ? ''
-                    : ' The dinner is now '.$this->dinnerOn($row).'.',
+                $this->dinnerNews($row, $was),
             );
         });
     }
@@ -310,14 +308,17 @@ class Plan extends Component
     public function backToTheWeek(int $night): void
     {
         $this->onNight($night, function (PlanNight $row): string {
+            $was = Pick::fromPlanNight($row)->mealKey();
+
             $this->planner()->clearOverride($row);
             $row->refresh();
 
             return sprintf(
-                '%s is back on the normal week: %s, %s.',
+                '%s is back on the normal week: %s, %s.%s',
                 $this->dateOf($row),
                 HouseholdSettings::cookLabel($row->cook),
                 $row->time_budget->label(),
+                $this->dinnerNews($row, $was),
             );
         });
     }
@@ -669,6 +670,27 @@ class Plan extends Component
     private function dinnerOn(PlanNight $night): string
     {
         return Pick::fromPlanNight($night->load(['recipe', 'freezerItem']))->describe();
+    }
+
+    /**
+     * What a change did to the dinner, when it did anything.
+     *
+     * Read off the night afterwards, never promised in advance: an override or a
+     * return to the week can send the planner looking for another meal, and it
+     * can come back with nothing. A night left with somebody cooking and nothing
+     * to cook has to say so — a banner that reads like a success over an empty
+     * night is how the household gets to 5pm with no dinner and no warning.
+     */
+    private function dinnerNews(PlanNight $night, ?string $was): string
+    {
+        $night->load(['recipe', 'freezerItem']);
+        $pick = Pick::fromPlanNight($night);
+
+        if (! $night->hasMeal() && $night->cook->cooks()) {
+            return ' Nothing fits it now: add something that does, or put a dinner on by hand.';
+        }
+
+        return $pick->mealKey() === $was ? '' : ' The dinner is now '.$pick->describe().'.';
     }
 
     private function dateOf(PlanNight $night): string

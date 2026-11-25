@@ -424,6 +424,57 @@ it('puts a night back on the normal week', function () {
         ->and(theGroceryLine('Ground beef')->quantity)->toBe(1.0);
 });
 
+it('gives a locked night a dinner again when it comes back to the week', function () {
+    // Lock a night, take it off, put it back on the week. The lock was keeping a
+    // dinner the night off had already taken away, so there was nothing left for
+    // it to keep — and the night came back with somebody cooking, no dinner and
+    // nothing bought for it, behind a banner that said all was well.
+    $chili = aMeal('Chili', 'Ground beef');
+    $pasta = aMeal('Quick Pasta', 'Pasta');
+    $plan = aPlannedWindowOf($chili, $pasta);
+
+    $monday = theNight($plan, 0);
+
+    Livewire::test(Plan::class)
+        ->call('lock', $monday->id)
+        ->call('change', $monday->id)
+        ->call('nightOff', $monday->id)
+        ->call('backToTheWeek', $monday->id)
+        ->assertSee('Mon 12 Jan is back on the normal week: Together, 30-min workhorse.')
+        // The pasta is on Tuesday and no meal comes up twice in one window, so
+        // the chili is the only thing left to land on.
+        ->assertSee('The dinner is now Chili.');
+
+    $after = theNight($plan, 0);
+
+    expect($after->selection)->toBe(NightSelection::Recipe)
+        ->and($after->recipe_id)->toBe($chili->id)
+        // The lock stands: the household settled this date, and now it has a
+        // dinner to settle.
+        ->and($after->is_locked)->toBeTrue()
+        ->and(theGroceryLine('Ground beef'))->not->toBeNull();
+});
+
+it('says so when a night comes back to the week with nothing that fits', function () {
+    // The one recipe there is sits on another night of the same window, so the
+    // re-pick has nothing to land on. That has to read as what it is rather than
+    // as a success.
+    $chili = aMeal('Chili', 'Ground beef');
+    $plan = aPlannedWindowOf($chili, $chili);
+
+    $monday = theNight($plan, 0);
+
+    Livewire::test(Plan::class)
+        ->call('lock', $monday->id)
+        ->call('change', $monday->id)
+        ->call('nightOff', $monday->id)
+        ->call('backToTheWeek', $monday->id)
+        ->assertSee('Nothing fits it now')
+        ->assertSee('put a dinner on by hand');
+
+    expect(theNight($plan, 0)->hasMeal())->toBeFalse();
+});
+
 /*
 |--------------------------------------------------------------------------
 | A night that has gone by

@@ -5,23 +5,26 @@ namespace App\Livewire;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\NightSelection;
+use App\Grocery\GroceryList;
 use App\Grocery\GroceryListBuilder;
 use App\Models\FreezerItem;
 use App\Models\Plan as PlanRecord;
 use App\Models\PlanGroceryItem;
 use App\Models\PlanNight;
 use App\Models\Recipe;
-use App\Planning\Exceptions\PlanningException;
 use App\Planning\MealPlanner;
 use App\Planning\Pick;
 use App\Planning\ShoppingWindow;
 use App\Review\NightCard;
+use App\Review\Refusal;
 use App\Settings\HouseholdSettings;
 use Closure;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Throwable;
 
 /**
  * The plan page (MM-8): review the meals for a shopping window, then cross the
@@ -136,8 +139,8 @@ class Plan extends Component
 
         try {
             $plan = $this->planner()->planWindow($this->shownWindow());
-        } catch (PlanningException $exception) {
-            $this->problem = $this->refusal($exception);
+        } catch (Throwable $failure) {
+            $this->problem = Refusal::of($failure) ?? throw $failure;
 
             return;
         }
@@ -428,11 +431,7 @@ class Plan extends Component
         $window = $this->shownWindow();
         $plan = $this->planner()->planFor($window);
 
-        // currentFor(), not listFor(): the stored list is made again first if the
-        // window asks for something else, which is the only way an edited recipe
-        // or off-ramp reaches the fridge — and it stamps the plan, so the warning
-        // below is true (MM-7).
-        $list = $plan === null ? null : $this->groceries()->currentFor($plan);
+        $list = $plan === null ? null : $this->listOf($plan);
 
         return view('livewire.plan', [
             'windows' => $this->windows(),
@@ -447,6 +446,35 @@ class Plan extends Component
             'cookChoices' => $this->cookChoices(),
             'timeChoices' => $this->timeChoices(),
         ]);
+    }
+
+    /**
+     * The list to show, which is a read that can write (MM-7).
+     *
+     * currentFor(), not listFor(): the stored list is made again first if the
+     * window asks for something else, which is the only way an edited recipe or
+     * off-ramp reaches the fridge — and it stamps the plan, so the warning above
+     * it is true.
+     *
+     * That rebuild holds the window's rows, so the other phone's rebuild can
+     * time out against it — and this one runs on a poll, where a 500 is a white
+     * screen nobody asked for. Then, and only then, the stored list is shown
+     * **and said to be** the stored one: the next poll catches up.
+     */
+    private function listOf(PlanRecord $plan): GroceryList
+    {
+        try {
+            return $this->groceries()->currentFor($plan);
+        } catch (QueryException $failure) {
+            if (! Refusal::isLockConflict($failure)) {
+                throw $failure;
+            }
+
+            $this->problem ??= 'The list was being made again just then, so this is the stored one. '
+                .'It catches up by itself.';
+
+            return $this->groceries()->listFor($plan);
+        }
     }
 
     /**
@@ -626,8 +654,9 @@ class Plan extends Component
      * Run a change against one night of the window on screen, and say what it
      * did — or why it did not happen.
      *
-     * One place catches PlanningException, which is how the planner refuses today
-     * (MM-19 is to redesign that): the household gets the sentence, not a 500.
+     * One place turns a failure into a sentence (App\Review\Refusal): the planner
+     * refusing, a row the other phone removed, or both phones writing at once.
+     * The household gets words they can act on rather than a 500.
      *
      * @param  Closure(PlanNight): string  $change
      */
@@ -643,8 +672,11 @@ class Plan extends Component
 
         try {
             $this->status = $change($night);
-        } catch (PlanningException $exception) {
-            $this->problem = $this->refusal($exception);
+        } catch (Throwable $failure) {
+            // The planner refusing, a row the other phone removed, or both
+            // phones writing at once. Anything else is a bug and stays a 500,
+            // because an error nobody can see is how one lives for months.
+            $this->problem = Refusal::of($failure) ?? throw $failure;
         }
     }
 
@@ -714,14 +746,6 @@ class Plan extends Component
     private function dateOf(PlanNight $night): string
     {
         return $night->date->format('D j M');
-    }
-
-    /**
-     * A refusal, in the words the planner refused in.
-     */
-    private function refusal(PlanningException $exception): string
-    {
-        return 'Nothing changed. '.$exception->getMessage();
     }
 
     private function clearNotices(): void

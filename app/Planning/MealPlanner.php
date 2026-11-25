@@ -200,6 +200,13 @@ final class MealPlanner
      *
      * A locked night is refused: unlock it first. So is a night that has already
      * gone by, because that is no longer a plan — it is what the household ate.
+     *
+     * The lock is checked twice, and the second one is the one that counts. The
+     * model handed in says what it said when the caller read it — the page that
+     * drew the Re-roll button, the phone that has been in a pocket — so a lock
+     * landing milliseconds earlier from the other phone would be missed, and the
+     * dinner they had just settled would be rolled away. The row is read **for
+     * update** inside the transaction, so one of the two waits for the other.
      */
     public function rerollNight(PlanNight $night, ?int $seed = null): PlanNight
     {
@@ -210,6 +217,13 @@ final class MealPlanner
         $this->refuseIfPast($night);
 
         return DB::transaction(function () use ($night, $seed) {
+            if (PlanNight::query()->whereKey($night->getKey())->lockForUpdate()->firstOrFail()->is_locked) {
+                // Keep the caller's model honest about why it was refused.
+                $night->is_locked = true;
+
+                throw PlanningException::lockedNight($night);
+            }
+
             $previous = [
                 'selection' => $night->selection,
                 'recipe_id' => $night->recipe_id,

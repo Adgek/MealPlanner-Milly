@@ -204,11 +204,103 @@ it('puts a chosen recipe on a night, whatever the picking rules would say', func
         ->call('change', theNight($plan, 0)->id)
         ->set('meal', 'recipe:'.$project->id)
         ->call('choose', theNight($plan, 0)->id)
-        ->assertSee('Mon 12 Jan is now Beef Bulgogi.');
+        ->assertSee('Mon 12 Jan is now Beef Bulgogi');
 
     expect(theNight($plan, 0)->recipe_id)->toBe($project->id)
         ->and(theGroceryLine('Short ribs'))->not->toBeNull()
         ->and(theGroceryLine('Ground beef'))->toBeNull();
+});
+
+it('locks the night it puts a chosen dinner on, and says so', function () {
+    // The household's own choice does not answer to the picking rules (MM-6), so
+    // it must not answer to the other phone's re-roll either. Choosing locks.
+    $chili = aMeal('Chili', 'Ground beef');
+    $project = aMeal('Beef Bulgogi', 'Short ribs', effort: EffortTier::Project60);
+
+    $plan = aPlannedWindowOf($chili);
+    $monday = theNight($plan, 0);
+
+    Livewire::test(Plan::class)
+        ->call('change', $monday->id)
+        ->set('meal', 'recipe:'.$project->id)
+        ->call('choose', $monday->id)
+        ->assertSee('Mon 12 Jan is now Beef Bulgogi, and locked')
+        // So the night offers the way back out of it.
+        ->assertSee('unlock('.$monday->id.')', escape: false)
+        ->assertDontSee('reroll('.$monday->id.')', escape: false);
+
+    expect(theNight($plan, 0)->is_locked)->toBeTrue();
+});
+
+it('keeps a hand-picked dinner through a one-off change', function () {
+    // "Change this date only", with nothing in the form but a reason, used to put
+    // the picking rules back in charge: a 60-minute project the household had
+    // chosen for a 30-minute night became something that fitted.
+    $chili = aMeal('Chili', 'Ground beef');
+    $project = aMeal('Beef Bulgogi', 'Short ribs', effort: EffortTier::Project60);
+
+    $plan = aPlannedWindowOf($chili);
+    $monday = theNight($plan, 0);
+
+    $page = Livewire::test(Plan::class)
+        ->call('change', $monday->id)
+        ->set('meal', 'recipe:'.$project->id)
+        ->call('choose', $monday->id);
+
+    $page->call('change', $monday->id)
+        ->set('note', 'Long evening, no rush')
+        ->call('overrideNight', $monday->id)
+        ->assertSee('Mon 12 Jan is just for this date now')
+        ->assertDontSee('The dinner is now');
+
+    expect(theNight($plan, 0)->recipe_id)->toBe($project->id)
+        ->and(theGroceryLine('Short ribs'))->not->toBeNull();
+});
+
+it('keeps a hand-picked dinner when the night goes back to the week', function () {
+    $chili = aMeal('Chili', 'Ground beef');
+    $project = aMeal('Beef Bulgogi', 'Short ribs', effort: EffortTier::Project60);
+
+    $plan = aPlannedWindowOf($chili);
+    $monday = theNight($plan, 0);
+
+    $page = Livewire::test(Plan::class)
+        ->call('change', $monday->id)
+        ->set('meal', 'recipe:'.$project->id)
+        ->call('choose', $monday->id);
+
+    $page->call('change', $monday->id)
+        ->set('cook', CookAssignment::Partner->value)
+        ->call('overrideNight', $monday->id)
+        ->call('backToTheWeek', $monday->id)
+        ->assertSee('Mon 12 Jan is back on the normal week')
+        ->assertDontSee('The dinner is now');
+
+    expect(theNight($plan, 0)->recipe_id)->toBe($project->id);
+});
+
+it('refuses a re-roll the other phone’s hand-pick has settled', function () {
+    // Two phones: one chose the dinner a moment ago, the other is still showing
+    // the Re-roll button from before that. The stale tap must not undo it.
+    $chili = aMeal('Chili', 'Ground beef');
+    $pasta = aMeal('Quick Pasta', 'Pasta');
+    $tacos = aMeal('White Boy Tacos', 'Tortillas');
+
+    $plan = aPlannedWindowOf($chili, $pasta);
+    $monday = theNight($plan, 0);
+
+    $stale = Livewire::test(Plan::class)->assertSee('reroll('.$monday->id.')', escape: false);
+
+    Livewire::test(Plan::class)
+        ->call('change', $monday->id)
+        ->set('meal', 'recipe:'.$tacos->id)
+        ->call('choose', $monday->id);
+
+    $stale->call('reroll', $monday->id)
+        ->assertSee('Nothing changed.')
+        ->assertSee('is locked');
+
+    expect(theNight($plan, 0)->recipe_id)->toBe($tacos->id);
 });
 
 it('puts a freezer meal on a night and spends a portion', function () {
@@ -221,7 +313,7 @@ it('puts a freezer meal on a night and spends a portion', function () {
         ->call('change', theNight($plan, 0)->id)
         ->set('meal', 'freezer:'.$soup->id)
         ->call('choose', theNight($plan, 0)->id)
-        ->assertSee('Mon 12 Jan is now Frozen minestrone (from the freezer).');
+        ->assertSee('Mon 12 Jan is now Frozen minestrone (from the freezer)');
 
     expect(theNight($plan, 0)->selection)->toBe(NightSelection::FreezerItem)
         ->and($soup->refresh()->portions_left)->toBe(1)

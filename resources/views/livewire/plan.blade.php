@@ -175,7 +175,7 @@
                                         label="Put a dinner on by hand"
                                         :options="$mealChoices"
                                         :selected="$meal"
-                                        hint="Your choice, whatever the picking rules would have said."
+                                        hint="Your choice, whatever the picking rules would have said. It locks the night, so nothing re-rolls it out from under you."
                                     />
 
                                     <x-button wire:click="choose({{ $card->id }})">

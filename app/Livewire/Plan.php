@@ -217,11 +217,18 @@ class Plan extends Component
     }
 
     /**
-     * Put a particular recipe or freezer meal on the night.
+     * Put a particular recipe or freezer meal on the night, and lock it.
      *
-     * The household's own choice, so the picking rules get no vote (MM-6). The
-     * freezer count is still enforced, which is the one thing that can be refused
-     * here: two phones can each plan the last portion.
+     * The household's own choice, so the picking rules get no vote (MM-6) — and
+     * **the lock is what makes that true of the other phone too.** Without it, a
+     * tab still showing the Re-roll button from a minute ago would roll the
+     * choice away, and a one-off change to who cooks would have the picker
+     * quietly swap a 60-minute project off a 30-minute night. A lock is exactly
+     * the sentence "this is the dinner for this date", which is what choosing one
+     * by hand means; the page says so, and offers the unlock.
+     *
+     * The freezer count is still enforced, which is the one thing that can be
+     * refused here: two phones can each plan the last portion.
      */
     public function choose(int $night): void
     {
@@ -238,9 +245,13 @@ class Plan extends Component
         }
 
         $this->onNight($night, function (PlanNight $row) use ($meal): string {
-            $this->planner()->chooseMeal($row, $meal);
+            $this->planner()->chooseMeal($row, $meal, lock: true);
 
-            return sprintf('%s is now %s.', $this->dateOf($row), $this->dinnerOn($row));
+            return sprintf(
+                '%s is now %s, and locked: a re-roll or a re-plan leaves it alone. Unlock it to give the night back to the picker.',
+                $this->dateOf($row),
+                $this->dinnerOn($row),
+            );
         });
     }
 

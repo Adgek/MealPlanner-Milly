@@ -477,16 +477,49 @@ it('marks a night off, and buys nothing for it', function () {
         ->and(theGroceryLine('Ground beef')->quantity)->toBe(2.0);
 });
 
-it('takes a night off without being told why', function () {
+it('takes a night off without being told why, and invents no reason', function () {
+    // "Leftovers or eating out" was the page's own words for an empty box, stored
+    // as though the household had typed them — so it came back in the box the
+    // next time they opened the night, and read on the card as their reason.
     $chili = aMeal('Chili', 'Ground beef');
     $plan = aPlannedWindowOf($chili);
+    $monday = theNight($plan, 0);
 
     Livewire::test(Plan::class)
-        ->call('change', theNight($plan, 0)->id)
-        ->call('nightOff', theNight($plan, 0)->id)
-        ->assertSee('Nobody cooking — Leftovers or eating out');
+        ->call('change', $monday->id)
+        ->call('nightOff', $monday->id)
+        ->assertSee('Mon 12 Jan is a night off')
+        ->assertSee('Nobody cooking')
+        ->assertDontSee('Leftovers or eating out');
 
-    expect(theNight($plan, 0)->selection)->toBe(NightSelection::NightOff);
+    expect(theNight($plan, 0)->selection)->toBe(NightSelection::NightOff)
+        ->and(theNight($plan, 0)->override_note)->toBeNull();
+});
+
+it('clears a one-off reason when the household empties the box', function () {
+    // Deleting "At her parents" and pressing the button stored it again, while
+    // the banner said the date had been changed. A reason you cannot take back is
+    // a reason that outlives the week it was about.
+    $chili = aMeal('Chili', 'Ground beef');
+    $plan = aPlannedWindowOf($chili);
+    $monday = theNight($plan, 0);
+
+    $page = Livewire::test(Plan::class)
+        ->call('change', $monday->id)
+        ->set('note', 'At her parents')
+        ->call('overrideNight', $monday->id);
+
+    expect(theNight($plan, 0)->override_note)->toBe('At her parents');
+
+    $page->call('change', $monday->id)
+        // The box opens on what is stored, so clearing it is a deliberate act.
+        ->assertSet('note', 'At her parents')
+        ->set('note', '')
+        ->call('overrideNight', $monday->id)
+        ->assertSee('Mon 12 Jan is just for this date now');
+
+    expect(theNight($plan, 0)->override_note)->toBeNull()
+        ->and(theNight($plan, 0)->overrides_schedule)->toBeTrue();
 });
 
 it('puts a night back on the normal week', function () {

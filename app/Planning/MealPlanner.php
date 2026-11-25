@@ -329,6 +329,11 @@ final class MealPlanner
      * "leave that as it is"; clearOverride() is how a night goes back to the
      * normal week.
      *
+     * The note has a third state: an **empty string clears it**, where null
+     * leaves it alone. A caller with a text box needs to be able to say "there is
+     * no reason any more" — without it, a reason typed once could never be taken
+     * back, and MM-8's page reported a change it had not made.
+     *
      * The meal is kept if it still fits the night. If it doesn't — my 60-minute
      * Saturday becoming my partner's solo night, or anybody's night becoming
      * nobody's — the night is rolled again, and the freezer portion goes back if
@@ -348,7 +353,11 @@ final class MealPlanner
         return DB::transaction(function () use ($night, $cook, $timeBudget, $note, $repick) {
             $night->cook = $cook ?? $night->cook;
             $night->time_budget = $timeBudget ?? $night->time_budget;
-            $night->override_note = $note ?? $night->override_note;
+            $night->override_note = match (true) {
+                $note === null => $night->override_note,
+                trim($note) === '' => null,
+                default => trim($note),
+            };
             $night->overrides_schedule = true;
             $night->save();
 

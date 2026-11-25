@@ -274,6 +274,8 @@ class Plan extends Component
                 $row,
                 cook: CookAssignment::tryFrom((string) $this->cook) ?? $row->cook,
                 timeBudget: EffortTier::tryFrom((string) $this->timeAvailable) ?? $row->time_budget,
+                // The box as it stands, empty included: emptying it is how the
+                // household takes a reason back.
                 note: $this->typedNote(),
             );
 
@@ -296,6 +298,11 @@ class Plan extends Component
      * (MM-6). The meal goes and its freezer portion comes back, lock and all,
      * because a lock says "keep this dinner" and the household has just said
      * there isn't one — so nothing is bought for the night either.
+     *
+     * The reason stored is theirs or nothing. "Leftovers or eating out" is this
+     * page's way of describing the button, and writing it into the night as
+     * though they had typed it puts words in their mouth: it comes back in the
+     * box the next time the night is opened, and reads on the card as their own.
      */
     public function nightOff(int $night): void
     {
@@ -303,7 +310,7 @@ class Plan extends Component
             $this->planner()->setOverride(
                 $row,
                 cook: CookAssignment::Nobody,
-                note: $this->typedNote() ?? 'Leftovers or eating out',
+                note: $this->typedNote(),
             );
 
             return sprintf(
@@ -724,11 +731,15 @@ class Plan extends Component
     }
 
     /**
-     * The household's reason for a one-off change, or null when they gave none.
+     * The reason box as the household has left it.
+     *
+     * Empty is an answer rather than a missing one: the planner reads an empty
+     * string as "there is no reason any more" and null as "leave what is there",
+     * and a box somebody has just emptied means the first.
      */
-    private function typedNote(): ?string
+    private function typedNote(): string
     {
-        return trim($this->note) === '' ? null : trim($this->note);
+        return trim($this->note);
     }
 
     // -----------------------------------------------------------------

@@ -72,6 +72,16 @@ function theSectionHeadingsOn(string $html): array
     return array_map('trim', $matches[1]);
 }
 
+/**
+ * The checkbox for one line, as its opening tag.
+ */
+function theCheckboxFor(string $html, int $line): string
+{
+    preg_match('/<input[^>]*id="line-'.$line.'"[^>]*>/', $html, $matches);
+
+    return $matches[0] ?? '';
+}
+
 /*
 |--------------------------------------------------------------------------
 | The nights
@@ -413,6 +423,60 @@ it('leaves one timestamp when both phones tick the same line', function () {
 
     expect($beef->refresh()->checked)->toBeTrue()
         ->and($beef->checked_at->eq($firstTick))->toBeTrue();
+});
+
+it('shows the box the other phone left, not the one this phone tapped', function () {
+    // The bug this pins: Livewire patches the `checked` attribute, and a box the
+    // household has already tapped keeps the state the browser gave it. So a line
+    // the other phone has put back on the list could still show crossed off, and
+    // the next tap would do the opposite of what the box showed — something goes
+    // unbought. Keying the line on its state makes the morph replace the box
+    // rather than patch it.
+    $chili = aDinnerForThePage('Chili');
+    aPlannedWindowOf($chili);
+
+    $beef = PlanGroceryItem::query()->firstWhere('name', 'Ground beef');
+
+    $atTheFridge = Livewire::test(Plan::class);
+
+    expect(theCheckboxFor($atTheFridge->html(), $beef->id))
+        ->toContain('wire:click="tick(')
+        ->not->toContain('checked');
+
+    $atTheFridge->call('tick', $beef->id);
+    $ticked = $atTheFridge->html();
+
+    expect(theCheckboxFor($ticked, $beef->id))
+        ->toContain('checked')
+        ->toContain('wire:click="untick(')
+        ->and($ticked)->toContain('wire:key="line-'.$beef->id.'-1"');
+
+    // The other phone puts it back on the list.
+    Livewire::test(Plan::class)->call('untick', $beef->id);
+
+    $unticked = $atTheFridge->refresh()->html();
+
+    expect(theCheckboxFor($unticked, $beef->id))
+        ->not->toContain('checked')
+        ->and($unticked)
+        // A different element, so the browser cannot keep the box it was given.
+        ->toContain('wire:key="line-'.$beef->id.'-0"')
+        ->toContain('0 of 1 crossed off');
+});
+
+it('keeps refreshing while one night’s controls are open', function () {
+    // The phone looking at a night is the phone whose list goes stale otherwise,
+    // and a stale list is what makes a checkbox disagree with the database.
+    $chili = aDinnerForThePage('Chili');
+    $plan = aPlannedWindowOf($chili);
+
+    $page = Livewire::test(Plan::class);
+
+    expect($page->html())->toContain('wire:poll');
+
+    $page->call('change', theNight($plan, 0)->id);
+
+    expect($page->html())->toContain('wire:poll');
 });
 
 it('says so when a line has gone off the list under a phone', function () {

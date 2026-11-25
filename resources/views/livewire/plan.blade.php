@@ -21,10 +21,13 @@
 
 {{--
     The page refreshes itself so both phones agree about the ticks (MM-1: this
-    only has to work on the home network). It stops while a night's controls are
-    open, so a poll cannot land under a half-typed reason.
+    only has to work on the home network). It keeps refreshing while a night's
+    controls are open: that phone is the one whose list would otherwise go stale,
+    and a stale list is what makes a checkbox disagree with the database. What is
+    typed into the controls survives, because a deferred `wire:model` holds the
+    value on the phone and sends it with the next request, poll included.
 --}}
-<div @if ($changing === null) wire:poll.10s @endif class="space-y-6">
+<div wire:poll.10s class="space-y-6">
     <x-page-heading
         title="Plan"
         description="The meals for the shopping window, who is cooking each night, and the grocery list to cross off at the fridge."
@@ -270,7 +273,15 @@
                             --}}
                             <ul class="mt-1 divide-y divide-stone-100">
                                 @foreach ($section->lines as $line)
-                                    <li wire:key="line-{{ $line->id }}">
+                                    {{--
+                                        Keyed on the tick as well as the line. Livewire patches the
+                                        `checked` attribute, and a box the household has tapped keeps
+                                        the state the browser gave it — so a line the other phone put
+                                        back could still show crossed off, and the next tap would do
+                                        the opposite of what it showed. A key that moves with the
+                                        state makes the morph replace the box instead.
+                                    --}}
+                                    <li wire:key="line-{{ $line->id }}-{{ (int) $line->checked }}">
                                         <label for="line-{{ $line->id }}" class="flex min-h-11 items-center gap-3 py-1">
                                             {{--
                                                 Crossing off and putting back are two actions, so what

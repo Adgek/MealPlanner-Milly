@@ -170,24 +170,41 @@ Tests run against a **separate database** on the same server, `<DB_DATABASE>_tes
 `_test`. That means the suite exercises real MySQL 8.4 — not SQLite — and can never
 touch the household's data.
 
+**One test run at a time.** There is a single `_test` database, and `RefreshDatabase`
+migrates it fresh for each test, so two runs at once (a second terminal, or
+`--parallel`) truncate each other's tables and fail in ways that look like real
+bugs. Wait for a run to finish before starting another.
+
 ## Layout
 
 ```
-app/Livewire/            Livewire page components (Plan, Settings)
+app/Livewire/            Livewire page components (Plan, Recipes, Kitchen, Settings, the editors)
+app/Planning/            The meal picker and the shopping-window maths (MM-6)
+app/Grocery/             The grocery list: the merge, and the stored checklist (MM-7)
+app/Review/              What the plan page shows and says about one night (MM-8)
+app/Vault/               What removing a recipe or a stash item touches (MM-15)
 config/                  Laravel config; livewire.php, database.php and app.php are tweaked
-database/migrations/     Laravel's own tables for now; MM-3 adds the household's
+database/migrations/     The household's tables (MM-3 onwards) and Laravel's own
 docker/                  Dockerfile support: Apache vhost, php.ini, entrypoint, MySQL init
 resources/views/
   layouts/app.blade.php  The shared shell: head, header, nav, footer
   components/            Blade components (navigation, page-heading, buttons, form fields)
   livewire/              The page templates
-routes/web.php           / redirects to /plan; /plan and /settings
+routes/web.php           / redirects to /plan; the plan, the vault, the kitchen, the kid
+                         foods, the settings, and the editors reached from each list page
 routes/console.php       Where scheduled work gets declared
 tests/Unit/              No framework, no database. Planning logic goes here
 tests/Feature/           Boots the app and hits MySQL
 compose.yaml             app, db, scheduler
 Makefile                 The wrappers listed above
 ```
+
+**`/plan` is the page the household lives in.** It shows one shopping window — each
+night's date, cook, time available, dinner and kid off-ramp — and under it the
+grocery list with checkboxes that both phones share. A night can be re-rolled,
+locked, given a dinner by hand, handed to a different cook for that date only or
+marked a night off; a night that has gone by is read-only. It refreshes itself
+every ten seconds, so the other phone's ticks arrive without a reload.
 
 ## Troubleshooting
 

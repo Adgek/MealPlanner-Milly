@@ -179,7 +179,7 @@ database/migrations/     Laravel's own tables for now; MM-3 adds the household's
 docker/                  Dockerfile support: Apache vhost, php.ini, entrypoint, MySQL init
 resources/views/
   layouts/app.blade.php  The shared shell: head, header, nav, footer
-  components/            Blade components (navigation, page-heading, placeholder-panel)
+  components/            Blade components (navigation, page-heading, buttons, form fields)
   livewire/              The page templates
 routes/web.php           / redirects to /plan; /plan and /settings
 routes/console.php       Where scheduled work gets declared

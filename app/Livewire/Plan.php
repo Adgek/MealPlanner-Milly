@@ -12,6 +12,7 @@ use App\Models\Plan as PlanRecord;
 use App\Models\PlanGroceryItem;
 use App\Models\PlanNight;
 use App\Models\Recipe;
+use App\Planning\Exceptions\PlanningException;
 use App\Planning\MealPlanner;
 use App\Planning\Pick;
 use App\Planning\ShoppingWindow;
@@ -702,10 +703,9 @@ class Plan extends Component
         }
 
         if ($night->hasPassed()) {
-            $this->problem = sprintf(
-                '%s has already gone by: what was on it is what was cooked.',
-                $this->dateOf($night),
-            );
+            // The planner's own words, so the refusals this page adds read
+            // exactly like the ones it passes on.
+            $this->problem = Refusal::of(PlanningException::pastNight($night));
 
             return null;
         }

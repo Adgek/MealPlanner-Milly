@@ -385,7 +385,7 @@ it('refuses a freezer meal with nothing left in the box', function () {
     $night = $planner->planWindow()->nights[0];
 
     expect(fn () => $planner->chooseMeal($night, $empty))
-        ->toThrow(PlanningException::class, 'no portions of [Frozen minestrone] left');
+        ->toThrow(PlanningException::class, 'no portions of Frozen minestrone left');
 });
 
 it('sets a one-off override for a single date', function () {

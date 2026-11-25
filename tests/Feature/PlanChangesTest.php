@@ -147,6 +147,34 @@ it('does not offer a re-roll on a locked night, and refuses one', function () {
 |--------------------------------------------------------------------------
 */
 
+it('refuses in the dates the page is written in', function () {
+    // A refusal lands in front of the household at the fridge, so it has to read
+    // like the rest of the page: "Mon 12 Jan", not "2026-01-12", and a freezer
+    // meal by its name rather than in brackets.
+    $chili = aMeal('Chili', 'Ground beef');
+    $soup = FreezerItem::factory()->portions(1)->create(['name' => 'Frozen minestrone']);
+    $plan = aPlannedWindowOf($chili, $chili);
+    $monday = theNight($plan, 0);
+    $tuesday = theNight($plan, 1);
+
+    (new MealPlanner)->lockNight($monday);
+
+    Livewire::test(Plan::class)
+        ->call('reroll', $monday->id)
+        ->assertSee('Mon 12 Jan is locked')
+        ->assertDontSee('2026-01-12');
+
+    $theOther = Livewire::test(Plan::class)
+        ->call('change', $tuesday->id)
+        ->set('meal', 'freezer:'.$soup->id);
+
+    $soup->update(['portions_left' => 0]);
+
+    $theOther->call('choose', $tuesday->id)
+        ->assertSee('no portions of Frozen minestrone left')
+        ->assertDontSee('[Frozen minestrone]');
+});
+
 it('locks a night, and a re-plan leaves it exactly as it is', function () {
     $chili = aMeal('Chili', 'Ground beef');
     $pasta = aMeal('Quick Pasta', 'Pasta');
@@ -374,7 +402,7 @@ it('turns the planner refusing into a sentence, not a 500', function () {
     $theOther->call('choose', $tuesday->id)
         ->assertOk()
         ->assertSee('Nothing changed.')
-        ->assertSee('There are no portions of [Frozen minestrone] left');
+        ->assertSee('There are no portions of Frozen minestrone left');
 
     expect($soup->refresh()->portions_left)->toBe(0)
         ->and(theNight($plan, 1)->recipe_id)->toBe($chili->id);

@@ -13,6 +13,11 @@ use RuntimeException;
  * One exception type, with a named constructor per case, so a page or a command
  * can catch "the planner said no" in one place and still show the household a
  * specific reason.
+ *
+ * The messages are read by people: MM-8's page shows them at the fridge, and
+ * the commands print them. So a date reads the way the rest of the app writes
+ * one ("Mon 12 Jan"), not the way the column stores it, and a meal is called by
+ * its name rather than wrapped in brackets.
  */
 class PlanningException extends RuntimeException
 {
@@ -24,8 +29,8 @@ class PlanningException extends RuntimeException
     public static function lockedNight(PlanNight $night): self
     {
         return new self(sprintf(
-            'The night of %s is locked. Unlock it before re-rolling it.',
-            $night->date->toDateString(),
+            '%s is locked. Unlock it before re-rolling it.',
+            $night->date->format('D j M'),
         ));
     }
 
@@ -40,8 +45,8 @@ class PlanningException extends RuntimeException
     public static function pastNight(PlanNight $night): self
     {
         return new self(sprintf(
-            'The night of %s has already gone by: what was on it is what was cooked.',
-            $night->date->toDateString(),
+            '%s has already gone by: what was on it is what was cooked.',
+            $night->date->format('D j M'),
         ));
     }
 
@@ -53,7 +58,7 @@ class PlanningException extends RuntimeException
     public static function noPortionsLeft(FreezerItem $item): self
     {
         return new self(sprintf(
-            'There are no portions of [%s] left to plan a night around.',
+            'There are no portions of %s left to plan a night around.',
             $item->name,
         ));
     }

@@ -38,6 +38,38 @@ Keep that logic in classes that can be constructed directly and called with plai
 values. Feature tests in `tests/Feature` cover the pages and the commands; they are
 not a substitute for the unit tests underneath.
 
+## Every ticket ends with something to demo
+
+A ticket isn't done when the tests pass. It's done when someone can be *shown* what
+changed. So every ticket leaves a **demo note** at `docs/demos/MM-<id>.md`, committed
+with the work it describes — copy `docs/demos/TEMPLATE.md` and fill it in.
+
+It answers four things, in household terms rather than in code:
+
+1. **How to see it.** The exact commands and URLs, in order, starting from a clone
+   (`make up`, then `make fresh` for the seeded example data). Copy-pasteable, not
+   described in prose.
+2. **What's functional now** — the user flow that works today and didn't before.
+3. **What it still doesn't do,** so nobody demos into a hole. Name the ticket that
+   picks each piece up.
+4. **What a person still has to check** — a phone, the kitchen tablet, a real Slack
+   post: anything that can't be seen from inside a container.
+
+**Walk it before you write it.** Run your own steps and click the flow through. If a
+step can't be checked from here, say so in the note instead of writing it as though
+it passed. A demo nobody has tried is worse than none, because it fails in front of
+the household.
+
+**A ticket with no visible surface still owes a demo** — a bug fix, a schema
+constraint, a refactor. Then the note is a before-and-after: the command or the click
+that used to go wrong, and what it does instead now. The `milly:plan` output, the
+duplicate row, the refusal message. Something a person can watch happen.
+
+Keep it to a page. Decisions still go in `docs/decisions.md` — a demo note is only
+"here's the thing, go look at it". And when a ticket makes something newly usable,
+update the README's **"What's here so far"** in the same commit: it's the one summary
+the household actually reads, and it's the first thing to go stale.
+
 ## The rest
 
 - **No login.** MM-1 chose none, because the app only runs on the home network.

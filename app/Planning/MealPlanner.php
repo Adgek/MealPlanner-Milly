@@ -179,10 +179,22 @@ final class MealPlanner
      */
     public function picksFor(Plan $plan): array
     {
+        $rules = $this->nightPicker()->rules();
+
         return $plan->load(['nights.recipe', 'nights.freezerItem'])
             ->nights
-            ->map(fn (PlanNight $night) => Pick::fromPlanNight($night))
+            ->map(fn (PlanNight $night) => Pick::fromPlanNight($night, $rules))
             ->all();
+    }
+
+    /**
+     * One saved night as a pick, read with the household's rules — so it carries
+     * the time the picker allows on it, not just the time the week gave it
+     * (MM-20).
+     */
+    public function pickFor(PlanNight $night): Pick
+    {
+        return Pick::fromPlanNight($night, $this->nightPicker()->rules());
     }
 
     // -----------------------------------------------------------------
@@ -230,7 +242,7 @@ final class MealPlanner
                 'freezer_item_id' => $night->freezer_item_id,
                 'holds_freezer_portion' => $night->holdsFreezerPortion(),
             ];
-            $previousKey = Pick::fromPlanNight($night)->mealKey();
+            $previousKey = $this->pickFor($night)->mealKey();
             $previousMeal = $night->hasMeal() ? $this->mealNameOf($night) : null;
 
             $pick = $this->rollOneNight(
@@ -692,9 +704,10 @@ final class MealPlanner
             $this->releaseNight($night);
         }
 
+        $rules = $this->nightPicker()->rules();
         $keep = $nights
             ->reject(fn (PlanNight $night) => in_array($night->getKey(), $rollingIds, true))
-            ->map(fn (PlanNight $night) => Pick::fromPlanNight($night))
+            ->map(fn (PlanNight $night) => Pick::fromPlanNight($night, $rules))
             ->values()
             ->all();
 
@@ -727,8 +740,10 @@ final class MealPlanner
 
         // The other nights of the same window still hold their meals, so this roll
         // cannot repeat one of them.
+        $rules = $this->nightPicker()->rules();
+
         foreach ($this->siblingNightsOf($night) as $sibling) {
-            if (($key = Pick::fromPlanNight($sibling)->mealKey()) !== null) {
+            if (($key = Pick::fromPlanNight($sibling, $rules)->mealKey()) !== null) {
                 $pool->markUsed($key);
             }
         }

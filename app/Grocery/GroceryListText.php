@@ -3,6 +3,7 @@
 namespace App\Grocery;
 
 use App\Enums\CookAssignment;
+use App\Planning\NightRuns;
 use App\Planning\Pick;
 use App\Planning\ShoppingWindow;
 use Closure;
@@ -45,7 +46,26 @@ final class GroceryListText
     }
 
     /**
+     * The warning a list carries when it has changed since the shop: the same
+     * words the terminal prints, and what the plan page says at more length.
+     */
+    public const CHANGED_AFTER_SHOPPING = 'The plan changed after the shop. Anything unticked may still need buying.';
+
+    /**
      * The whole post: the shop, the dinners it covers, and the list.
+     *
+     * The nights line names the nights the dinners are on, when there are
+     * dinners, rather than the window's span: a plan's stored first and last
+     * night bracket the nights it holds without promising every night between
+     * (MM-20), and a post saying "3 nights" over a plan buying for two would be
+     * believed.
+     *
+     * $changedAfterShopping puts the after-the-shop warning straight under the
+     * heading, where a chat preview still shows it (MM-20). This is what MM-9
+     * posts, and a list that moved after the shop, posted without saying so,
+     * reads as the list that was bought. Pass
+     * `Plan::groceryListChangedAfterShopping()`, asked after the list is read —
+     * GroceryListBuilder::textFor() does.
      *
      * The cook's name is the household's own, so the labeller is an argument
      * (Pick::explain() takes one for the same reason: the enum's label reads fine
@@ -61,14 +81,23 @@ final class GroceryListText
         ShoppingWindow $window,
         array $picks = [],
         ?Closure $cookLabel = null,
+        bool $changedAfterShopping = false,
     ): string {
+        $nights = $picks === []
+            ? $window->nights()
+            : array_map(fn (Pick $pick) => $pick->night->date, $picks);
+
         $blocks = [sprintf(
             "Groceries for %s\n%s, %d night%s",
             $window->shoppingDate->format('D j M'),
-            $window->label(),
-            $window->nightCount(),
-            $window->nightCount() === 1 ? '' : 's',
+            NightRuns::label($nights),
+            NightRuns::count($nights),
+            NightRuns::count($nights) === 1 ? '' : 's',
         )];
+
+        if ($changedAfterShopping) {
+            $blocks[] = self::CHANGED_AFTER_SHOPPING;
+        }
 
         if ($picks !== []) {
             $blocks[] = implode("\n", ['Dinners', ...array_map(

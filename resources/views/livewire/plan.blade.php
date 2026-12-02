@@ -89,8 +89,11 @@
                     <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                         <h3 class="text-base font-semibold text-stone-900">{{ $card->date }}</h3>
 
-                        {{-- Who cooks, under the household's own name for them (MM-4). --}}
-                        <p class="text-sm text-stone-600">{{ $card->cook }} &middot; {{ $card->timeAvailable }}</p>
+                        {{--
+                            Who cooks, under the household's own name for them (MM-4), and
+                            the time the picker allowed — capped on her solo nights (MM-20).
+                        --}}
+                        <p class="text-sm text-stone-600">{{ $card->cookAndTime() }}</p>
                     </div>
 
                     @if ($card->badges() !== [])
@@ -105,6 +108,7 @@
 
                     <p class="mt-2 text-base font-medium text-stone-900">{{ $card->dinner }}</p>
 
+                    {{-- The planner talking. The household's own reason is further down, as theirs (MM-20). --}}
                     @if ($card->explanation)
                         <p class="mt-1 text-sm text-stone-600">{{ $card->explanation }}</p>
                     @endif
@@ -124,8 +128,8 @@
                         </p>
                     @endif
 
-                    @if ($card->overrideNote && ! $card->isNightOff)
-                        <p class="mt-1 text-sm text-stone-600">Just this date: {{ $card->overrideNote }}</p>
+                    @if ($card->householdNote())
+                        <p class="mt-1 text-sm text-stone-600">{{ $card->householdNote() }}</p>
                     @endif
 
                     @if ($card->isReadOnly())

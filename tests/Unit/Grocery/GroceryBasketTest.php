@@ -74,7 +74,7 @@ it('buys nothing for a freezer night', function () {
 
 it('buys nothing for a night nobody is cooking', function () {
     $needs = theBasketFor([
-        Pick::nightOff(aNight('2026-01-12', CookAssignment::Nobody), 'Eating out'),
+        Pick::nightOff(aNight('2026-01-12', CookAssignment::Nobody, note: 'Eating out')),
         Pick::recipe(aNight('2026-01-13'), aRecipe(3, name: 'Quick Pasta')),
     ]);
 

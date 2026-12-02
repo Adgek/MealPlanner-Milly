@@ -16,6 +16,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * The plan for one shopping window.
  *
+ * `first_night` and `last_night` are **the first and last nights this plan
+ * holds**, and nothing more (MM-20). When the shopping days change, MM-6 lets a
+ * newer plan take nights off this one, and a night taken from the middle leaves
+ * this plan holding both ends — so the two columns can bracket a night it does
+ * not hold. They are right for "has every night gone by" (hasPassed()) and for
+ * ordering plans; **they are not a list of nights.** Anything that tells the
+ * household which nights a shop is for, or how many, reads `nights` — through
+ * App\Planning\NightRuns, which says "Mon 12 Jan and Wed 14 Jan" over a gap
+ * rather than "Mon 12 Jan to Wed 14 Jan".
+ *
  * @property CarbonImmutable $shopping_date
  * @property CarbonImmutable $first_night
  * @property CarbonImmutable $last_night
@@ -98,6 +108,11 @@ class Plan extends Model
      * Read off the stored dates rather than derived from the shopping days as
      * they stand now: a plan already out keeps the nights it was built for, which
      * is why MM-6 stores them at all (docs/decisions.md).
+     *
+     * A bracket, not a list (MM-20): a plan that gave up a night in the middle
+     * still spans it, so `window()->label()` and `window()->nightCount()` can
+     * name a night this plan is not buying for. Say which nights it holds with
+     * NightRuns over `nights`.
      */
     public function window(): ShoppingWindow
     {

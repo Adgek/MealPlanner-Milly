@@ -57,7 +57,9 @@ final class NightPicker
     public function pick(NightBrief $brief, MealPool $pool, SeededRandom $random, array $exclude = []): Pick
     {
         if (! $brief->cooks()) {
-            return Pick::nightOff($brief, $brief->note);
+            // The household's reason stays on the night it belongs to; the
+            // planner has nothing of its own to say about a night off (MM-20).
+            return Pick::nightOff($brief);
         }
 
         $timeAvailable = $this->rules->timeAvailableOn($brief);
@@ -138,9 +140,11 @@ final class NightPicker
 
         $pool->take($chosen);
 
+        // The pick carries the time the rules allowed, not the night's budget:
+        // that is the number the choice was made against (MM-20).
         return $chosen instanceof FreezerOption
-            ? Pick::freezerMeal($brief, $chosen)
-            : Pick::recipe($brief, $chosen);
+            ? Pick::freezerMeal($brief, $chosen, $timeAvailable)
+            : Pick::recipe($brief, $chosen, $timeAvailable);
     }
 
     /**

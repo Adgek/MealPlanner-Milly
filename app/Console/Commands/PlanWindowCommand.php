@@ -2,9 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Commands\Concerns\ReadsShoppingDate;
 use App\Enums\NightSelection;
-use App\Planning\CalendarDate;
 use App\Planning\MealPlanner;
+use App\Planning\NightRuns;
 use App\Planning\Pick;
 use App\Planning\ShoppingWindow;
 use App\Settings\HouseholdSettings;
@@ -20,6 +21,8 @@ use Throwable;
  */
 class PlanWindowCommand extends Command
 {
+    use ReadsShoppingDate;
+
     protected $signature = 'milly:plan
         {--shopping-date= : Plan the window for this shopping day (YYYY-MM-DD) instead of the next one}
         {--seed= : Roll with a fixed seed, so the same plan comes out twice}
@@ -57,23 +60,15 @@ class PlanWindowCommand extends Command
         return self::SUCCESS;
     }
 
-    private function window(MealPlanner $planner): ShoppingWindow
-    {
-        $date = $this->option('shopping-date');
-
-        return $date === null
-            ? $planner->nextWindow()
-            : $planner->windowFor(CalendarDate::parse((string) $date));
-    }
-
     private function heading(ShoppingWindow $window, bool $dryRun): void
     {
         $this->newLine();
         $this->line(sprintf(
-            '  <options=bold>Shopping %s</> — %d nights: %s',
+            '  <options=bold>Shopping %s</> — %d %s: %s',
             $window->shoppingDate->format('D j M'),
             $window->nightCount(),
-            $window->label(),
+            $window->nightCount() === 1 ? 'night' : 'nights',
+            NightRuns::label($window->nights()),
         ));
 
         if ($dryRun) {
@@ -93,29 +88,44 @@ class PlanWindowCommand extends Command
             // The household's own name for the cook, not the enum's: renaming a
             // cook in Settings has to rename them here too (MM-4).
             HouseholdSettings::cookLabel($pick->night->cook).($pick->night->overridesSchedule ? ' *' : ''),
-            $pick->night->timeBudget->label(),
+            // The time the picker allowed, and the week's when the solo cap
+            // narrowed it — not the week's alone, which on her solo Saturday is
+            // an hour nobody had (MM-20). Blank on a night nobody cooks.
+            $pick->timeLabel() ?? '',
             $pick->describe(),
             $this->note($pick),
         ];
     }
 
     /**
-     * The note column: the household's one-off reason for the date, and whatever
-     * the planner and the picker have to say about the night.
+     * The note column: the household's one-off reason for the date, and then
+     * whatever the planner and the picker have to say about the night — each on
+     * its own line, because they are two different people talking.
      *
-     * The picker's reason is rendered here rather than stored, with the
-     * household's own name for the cook: the enum's label reads fine ("Partner")
-     * right up until somebody types their name in Settings (MM-4).
+     * Both, always (MM-20). The household's reason used to be printed *instead*
+     * of the planner's, so on exactly the night they had changed, "Kept Chili:
+     * nothing else fits." went missing.
+     *
+     * The household's line carries the same star as the Cook column: it is the
+     * reason for the one-off change. Not on a night off, whose dinner line
+     * already says it, as NightCard::householdNote() does on the page. The picker's reason is rendered here rather
+     * than stored, with the household's own name for the cook: the enum's label
+     * reads fine ("Partner") right up until somebody types their name in
+     * Settings (MM-4).
      */
     private function note(Pick $pick): string
     {
-        $explanation = $pick->explain(HouseholdSettings::cookLabel(...));
-
-        return match (true) {
-            $pick->selection === NightSelection::NothingFits => (string) $explanation,
-            $pick->night->overridesSchedule => '* '.($pick->night->note ?? 'one-off change for this date'),
-            default => (string) $explanation,
-        };
+        return implode("\n", array_filter([
+            match (true) {
+                ! $pick->night->overridesSchedule => null,
+                // A night off: the Dinner column already reads "Nobody
+                // cooking — Out for dinner", so the reason is not said twice
+                // on one row. The star in the Cook column still marks it.
+                $pick->selection === NightSelection::NightOff => null,
+                default => '* '.($pick->night->note ?? 'one-off change for this date'),
+            },
+            $pick->explain(HouseholdSettings::cookLabel(...)),
+        ]));
     }
 
     /**
@@ -134,6 +144,14 @@ class PlanWindowCommand extends Command
                 '%d night(s) have nothing that fits. The rest of the plan stands.',
                 count($unfilled),
             ));
+        }
+
+        // What the star means, on the runs that print one: it marks the
+        // household's own change, so their reason is never mistaken for the
+        // planner's (MM-20).
+        if (array_filter($picks, fn (Pick $pick) => $pick->night->overridesSchedule) !== []) {
+            $this->newLine();
+            $this->line('  * Just this date: your one-off change and your reason for it. The normal week is untouched.');
         }
 
         if (! $dryRun) {

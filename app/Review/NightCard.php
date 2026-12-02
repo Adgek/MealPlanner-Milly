@@ -31,11 +31,18 @@ final class NightCard
         public readonly string $date,
         /** The household's own name for the cook (HouseholdSettings::cookLabel()). */
         public readonly string $cook,
-        /** "30-min workhorse": the time available, not the effort of the dinner. */
-        public readonly string $timeAvailable,
+        /**
+         * The time the picker allows on the night (Pick::timeLabel()): "15-min
+         * chaos (capped from 60-min+ project)" on her solo Saturday, not the
+         * week's hour (MM-20). Null when nobody is cooking.
+         */
+        public readonly ?string $timeAvailable,
         /** What is for dinner, in one line (Pick::describe()). */
         public readonly string $dinner,
-        /** What the planner and the picker have to say (Pick::explain()). */
+        /**
+         * What the planner and the picker have to say (Pick::explain()). Never
+         * the household's own reason, which is $overrideNote (MM-20).
+         */
         public readonly ?string $explanation = null,
         /** How to feed the kids from this dinner (AppPlan.md, section 1). */
         public readonly ?string $kidOffRamp = null,
@@ -53,6 +60,34 @@ final class NightCard
         /** The EffortTier the override form opens on. */
         public readonly ?string $timeChoice = null,
     ) {}
+
+    /**
+     * Who cooks and how long they have, in one line: "Milly · 15-min chaos
+     * (capped from 60-min+ project)", or just "Nobody" on a night off, which has
+     * no time to speak of.
+     */
+    public function cookAndTime(): string
+    {
+        return $this->timeAvailable === null
+            ? $this->cook
+            : $this->cook.' · '.$this->timeAvailable;
+    }
+
+    /**
+     * The household's own reason for a one-off change, labelled as theirs.
+     *
+     * Shown beside the planner's explanation, never instead of it: they are two
+     * people talking (MM-20). Not on a night off, whose dinner line already
+     * reads "Nobody cooking — Out for dinner".
+     */
+    public function householdNote(): ?string
+    {
+        if ($this->overrideNote === null || trim($this->overrideNote) === '' || $this->isNightOff) {
+            return null;
+        }
+
+        return 'Just this date: '.$this->overrideNote;
+    }
 
     /**
      * Is this night history?

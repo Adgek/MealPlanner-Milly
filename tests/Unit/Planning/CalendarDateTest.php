@@ -89,3 +89,26 @@ it('knows a night has gone by, on the kitchen clock and not the server’s', fun
         // On the server's clock it is already tomorrow, and tonight would be over.
         ->and(CalendarDate::hasPassed(CalendarDate::parse('2026-01-14'), 'UTC'))->toBeTrue();
 });
+
+it('reads a date written YYYY-MM-DD', function () {
+    expect(CalendarDate::parse('2026-01-14')->toDateString())->toBe('2026-01-14')
+        ->and(CalendarDate::parse(' 2026-01-14 ')->toDateString())->toBe('2026-01-14');
+});
+
+it('refuses anything that is not a date written YYYY-MM-DD', function (string $written) {
+    // A shopping date a person types (MM-20). "tomorrow" means a different day
+    // depending on when the command runs, and "05/01/2026" is the 1st of May to
+    // PHP and the 5th of January to half the people who would type it — so
+    // neither is read as anything at all.
+    CalendarDate::parse($written);
+})->throws(InvalidArgumentException::class, 'YYYY-MM-DD')->with([
+    'a word' => ['tomorrow'],
+    'a relative date' => ['+1 day'],
+    'slashes' => ['05/01/2026'],
+    'a time on it' => ['2026-01-14 10:00'],
+    'no leading zeros' => ['2026-1-14'],
+    'a day the month does not have' => ['2026-02-30'],
+    'month thirteen' => ['2026-13-01'],
+    'nothing' => [''],
+    'not a date at all' => ['not-a-date'],
+]);

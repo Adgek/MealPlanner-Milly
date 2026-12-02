@@ -117,11 +117,17 @@ final class GroceryListBuilder
      */
     public function textFor(Plan $plan): string
     {
+        $list = $this->currentFor($plan);
+
         return GroceryListText::post(
-            $this->currentFor($plan),
+            $list,
             $plan->window(),
             $this->picksFor($plan),
             HouseholdSettings::cookLabel(...),
+            // Asked after the read above, because that read is what can stamp
+            // it — and carried in the text, so MM-9 cannot post the list
+            // without the caveat the page and the terminal give (MM-20).
+            changedAfterShopping: $plan->groceryListChangedAfterShopping(),
         );
     }
 

@@ -269,7 +269,7 @@ class Plan extends Component
     public function overrideNight(int $night): void
     {
         $this->onNight($night, function (PlanNight $row): string {
-            $was = Pick::fromPlanNight($row)->mealKey();
+            $was = $this->planner()->pickFor($row)->mealKey();
 
             // The night's own cook and time when the form has none, so pressing
             // this always means what the button says: this date is pinned, even
@@ -286,10 +286,9 @@ class Plan extends Component
             $row->refresh();
 
             return sprintf(
-                '%s is just for this date now: %s, %s.%s',
+                '%s is just for this date now: %s.%s',
                 $this->dateOf($row),
-                HouseholdSettings::cookLabel($row->cook),
-                $row->time_budget->label(),
+                $this->cookAndTimeOn($row),
                 $this->dinnerNews($row, $was),
             );
         });
@@ -330,16 +329,15 @@ class Plan extends Component
     public function backToTheWeek(int $night): void
     {
         $this->onNight($night, function (PlanNight $row): string {
-            $was = Pick::fromPlanNight($row)->mealKey();
+            $was = $this->planner()->pickFor($row)->mealKey();
 
             $this->planner()->clearOverride($row);
             $row->refresh();
 
             return sprintf(
-                '%s is back on the normal week: %s, %s.%s',
+                '%s is back on the normal week: %s.%s',
                 $this->dateOf($row),
-                HouseholdSettings::cookLabel($row->cook),
-                $row->time_budget->label(),
+                $this->cookAndTimeOn($row),
                 $this->dinnerNews($row, $was),
             );
         });
@@ -498,7 +496,7 @@ class Plan extends Component
         $cards = [];
 
         foreach ($plan->nights as $night) {
-            $pick = $picks[$night->date->toDateString()] ?? Pick::fromPlanNight($night);
+            $pick = $picks[$night->date->toDateString()] ?? $this->planner()->pickFor($night);
             $cards[] = $this->cardFor($night, $pick);
         }
 
@@ -513,7 +511,9 @@ class Plan extends Component
             // The household's own name for the cook, so renaming one in Settings
             // renames them here (MM-4).
             cook: HouseholdSettings::cookLabel($night->cook),
-            timeAvailable: $night->time_budget->label(),
+            // The time the picker allows, not the week's alone: a solo night
+            // reads "15-min chaos (capped from 60-min+ project)" (MM-20).
+            timeAvailable: $pick->timeLabel(),
             dinner: $pick->describe(),
             explanation: $pick->explain(HouseholdSettings::cookLabel(...)),
             kidOffRamp: $this->kidOffRampOn($night),
@@ -719,7 +719,7 @@ class Plan extends Component
      */
     private function dinnerOn(PlanNight $night): string
     {
-        return Pick::fromPlanNight($night->load(['recipe', 'freezerItem']))->describe();
+        return $this->planner()->pickFor($night->load(['recipe', 'freezerItem']))->describe();
     }
 
     /**
@@ -734,13 +734,25 @@ class Plan extends Component
     private function dinnerNews(PlanNight $night, ?string $was): string
     {
         $night->load(['recipe', 'freezerItem']);
-        $pick = Pick::fromPlanNight($night);
+        $pick = $this->planner()->pickFor($night);
 
         if (! $night->hasMeal() && $night->cook->cooks()) {
             return ' Nothing fits it now: add something that does, or put a dinner on by hand.';
         }
 
         return $pick->mealKey() === $was ? '' : ' The dinner is now '.$pick->describe().'.';
+    }
+
+    /**
+     * "Milly, 15-min chaos (capped from 60-min+ project)": the cook under the
+     * household's name and the time the picker will actually allow, so the
+     * sentence after a change agrees with the card under it (MM-20).
+     */
+    private function cookAndTimeOn(PlanNight $night): string
+    {
+        $time = $this->planner()->pickFor($night)->timeLabel();
+
+        return HouseholdSettings::cookLabel($night->cook).($time === null ? '' : ', '.$time);
     }
 
     private function dateOf(PlanNight $night): string

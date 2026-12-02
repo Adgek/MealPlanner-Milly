@@ -930,3 +930,116 @@ rather than a condition in a template (AGENTS.md).
 - **Deliberately not here:** the kitchen dashboard (MM-14), the Slack post and its
   link (MM-9), the reminders (MM-13) and bulk-buy pairing (MM-11). The page does
   not change any picking rule; it only calls the planner.
+
+## What MM-20 added (telling the truth about a plan)
+
+MM-6's command, and MM-8's page after it, said four things that were not quite true
+about the plan they had just shown. None of them corrupted data. MM-9, MM-13 and MM-14
+read the same fields, so each one is now settled here, before those tickets inherit
+it. Demo: [`docs/demos/MM-20.md`](demos/MM-20.md).
+
+- **A `Pick` carries the time the picker allowed: `$pick->timeAvailable`.** It is the
+  night's budget after the solo cap (`PlanningRules::timeAvailableOn()`). It is
+  **not** `$pick->night->timeBudget`, which is what the week or a one-off override
+  gave the night. On my partner's solo Saturday the budget is an hour and the time
+  available is 15 minutes. **Render `$pick->timeLabel()`**:
+  `"15-min chaos (capped from 60-min+ project)"`, or just `"30-min workhorse"` when
+  nothing narrowed the night. It returns null on a night nobody cooks, because a
+  night off uses no time. `NightCard::cookAndTime()` is the page's version of the same
+  thing. MM-9's post and MM-14's dashboard should print `timeLabel()` and never the
+  budget alone.
+
+  **The time available is worked out, not stored.** `Pick::fromPlanNight()` now takes
+  the rules, and `MealPlanner::pickFor()` / `picksFor()` pass the household's. That
+  makes it work like the cook's name: a third column would have to be kept in step
+  with every path that changes a night's cook or budget (an override, the week
+  changing, a night moving between plans), and the one that forgot would be this
+  bug again. A night nothing fitted takes the time its stored reason was judged
+  against, so the night always agrees with its own explanation. The trade-off: if
+  the household changes `partner_solo_effort_cap`, a saved night shows the new cap,
+  which is the time a re-roll would use. That is the same promise MM-4 makes about
+  every setting.
+
+- **The planner's words and the household's are two things, shown as two things.**
+  `plan_nights.pick_note` / `Pick::$note` / `Pick::explain()` is the planner
+  talking ("Kept Chili: nothing else fits."). `plan_nights.override_note` /
+  `NightBrief::$note` is the household's reason for a one-off change ("Out for
+  dinner"). A renderer shows both, labelled, and neither ever replaces the other:
+
+  - `milly:plan`'s Note column puts the household's reason on one line, marked `*`
+    like the Cook column, and the planner's under it. A legend under the table
+    explains the star. On a night off the reason is already in the Dinner column
+    ("Nobody cooking — Out for dinner"), so the Note column leaves it out and the
+    star on the cook is the only mark;
+  - `/plan` shows the planner's explanation under the dinner and the household's
+    reason as "Just this date: …" (`NightCard::householdNote()`). On a night off
+    the household's reason appears once, in "Nobody cooking — Out for dinner";
+  - **nothing copies one into the other.** `Pick::nightOff()` no longer takes a
+    note, because the planner has nothing to say about a night off. A data
+    migration (`2026_12_02_000001`) clears the copies already stored on night-off
+    rows and leaves `override_note` alone.
+
+- **A date a person types is `YYYY-MM-DD` or it is refused.** `CalendarDate::parse()`
+  is now strict: no relative words, no slashes, no time, no missing leading zero, no
+  30th of February. It throws `InvalidArgumentException` naming the format.
+  `milly:plan` and `milly:groceries` share the `--shopping-date` handling
+  (`App\Console\Commands\Concerns\ReadsShoppingDate`) and refuse with *"--shopping-date
+  takes a date written YYYY-MM-DD, like 2026-01-14. "tomorrow" is not one."*, exit
+  code 1, nothing planned. Any later command or form that reads a date from a person
+  goes through `CalendarDate::parse()`. The flag typed with no date at all
+  (`--shopping-date` or `--shopping-date=`) is refused the same way, *"…and none was
+  given."* The option alone cannot tell it apart from no flag, so the trait asks
+  whether it was typed.
+
+- **`plans.first_night` and `plans.last_night` are the first and last nights the plan
+  holds, and nothing more.** The ticket asked whether they should mean that or be
+  dropped. They stay, because they are right for what reads them: `Plan::hasPassed()`
+  and ordering plans. But since MM-6 lets a newer plan take nights off an older one,
+  a night taken from the middle leaves the older plan holding both ends, so **the
+  columns are a bracket, not a list.** Anything that tells the household *which*
+  nights a shop is for, or *how many*, reads `nights` through
+  `App\Planning\NightRuns`, which says "Thu 3 Dec and Sun 6 Dec" over a gap rather
+  than "Thu 3 Dec to Sun 6 Dec". `GroceryListText::post()` (so `--text`, so MM-9's
+  post) and the `milly:groceries` header now do. **MM-9's post header and MM-14's
+  dashboard must too**; `Plan::window()->label()` and `->nightCount()` are the span,
+  and its docblock says so. This also corrects a plan made partway through its
+  window: past nights are never invented (MM-6), so it holds fewer nights than its
+  span.
+
+- **`--text` carries the after-the-shop warning.** `GroceryListText::post()` takes
+  `changedAfterShopping` and puts `GroceryListText::CHANGED_AFTER_SHOPPING` straight
+  under the heading, where a chat preview still shows it.
+  `GroceryListBuilder::textFor()` asks `Plan::groceryListChangedAfterShopping()`
+  after its own read, so **MM-9 posting `textFor()` posts the caveat without having
+  to remember it.**
+
+- **`milly:groceries` with no flags still writes, and now says so.** The first look at
+  a window's list makes and saves it, and a stale one is brought up to date. That is
+  MM-7's decision, and it is the same read-through-`currentFor()` that MM-8's page
+  does. It stays, because a list nobody has made is not one anybody is holding. The
+  footer now says *"First look at this list, so it was made and saved just now."*,
+  as it already reported a stale list being made again.
+
+- **Known and accepted, not fixed** (MM-20 review):
+  - **A Settings change can move the capped time shown for a dinner already
+    picked.** The time available is worked out on read (above), so if the household
+    changes `partner_solo_effort_cap` after a night was planned, the night shows the
+    new cap, which is the time a re-roll would use, not the one the picker had. The
+    dinner itself is not re-checked. That matches MM-4's promise that a setting
+    changes the next plan, and storing the time would trade this for a third column
+    that every write path has to keep in step.
+  - **`--shopping-date` checks the format, not the shopping day.** A real date on a
+    day the household does not shop is accepted and plans the window a shop on that
+    date would cover. MM-6 made that deliberate ("an unplanned mid-week shop still
+    works").
+
+- **Open: unit spellings.** "lb" and "lbs" are still two lines, because MM-7 merges
+  on the exact unit and nothing normalises what is typed. This is left for its own
+  ticket rather than done here. The fix touches what is stored:
+  `plan_grocery_items.merge_key` is a hash of the normalised name and unit (MM-23),
+  so folding "lbs" into "lb" changes the key of lines already on a list. A one-time
+  re-key would be needed so their ticks are not lost. The two candidate shapes are a
+  short normalising list inside `MergeKey` (a spelling table, not a unit conversion:
+  it never turns pounds into grams) or a fixed unit picker on MM-15's editors. The
+  household should choose, because the picker means they can no longer type a unit
+  of their own.

@@ -3,6 +3,7 @@
 use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
+use App\Enums\Weekday;
 use App\Livewire\Plan;
 use App\Models\FreezerItem;
 use App\Models\KidBackupFood;
@@ -132,6 +133,63 @@ it('says what the planner had to say about a night', function () {
     Livewire::test(Plan::class)
         ->assertSee('Nothing fits')
         ->assertSee('put a dinner on by hand');
+});
+
+it('shows the time the picker allowed on a capped solo night, and the time it was capped from', function () {
+    // MM-20: a 60-minute Monday she is on her own for is a 15-minute night to
+    // the picker. The card said "60-min+ project" over the 15-minute dinner.
+    HouseholdSettings::set(HouseholdSettings::KEY_COOK_NAMES, ['me' => 'Adrian', 'partner' => 'Milly']);
+    theWeekIs([Weekday::Monday->value => [CookAssignment::Partner, EffortTier::Project60]], CookAssignment::Nobody);
+    Recipe::factory()->create([
+        'name' => 'Quick pasta',
+        'cookable_by' => CookableBy::Partner,
+        'effort_tier' => EffortTier::Chaos15,
+    ]);
+
+    (new MealPlanner)->planWindow();
+
+    Livewire::test(Plan::class)
+        ->assertSee('Quick pasta')
+        ->assertSee('Milly · 15-min chaos (capped from 60-min+ project)');
+});
+
+it('shows the planner’s note and the household’s reason on one night, as two things', function () {
+    // MM-20: Friday was changed by the household and then re-rolled into a dead
+    // end, so the planner kept its dinner and said so. Both are true.
+    theWeekIs(cook: CookAssignment::Partner, timeBudget: EffortTier::Chaos15);
+    Recipe::factory()->count(3)->sequence(
+        ['name' => 'Quick pasta'],
+        ['name' => 'Pupusas'],
+        ['name' => 'Rice and beans'],
+    )->create([
+        'cookable_by' => CookableBy::Partner,
+        'effort_tier' => EffortTier::Chaos15,
+    ]);
+    $planner = new MealPlanner;
+    $plan = $planner->planWindow(seed: 1);
+    $planner->setOverride(theNight($plan, 0), note: 'Adrian at football');
+    $planner->rerollNight(theNight($plan, 0));
+    $kept = theNight($plan, 0)->load('recipe')->recipe->name;
+
+    Livewire::test(Plan::class)
+        ->assertSee("Kept {$kept}: nothing else fits.")
+        ->assertSee('Just this date: Adrian at football');
+});
+
+it('says the household’s reason for a night off once', function () {
+    // MM-20: the reason was copied into the planner's note too, so the card read
+    // "Nobody cooking — Out for dinner" and then "Out for dinner" again.
+    aPlannedWindowOf(aDinnerForThePage('Chili'));
+    $planner = new MealPlanner;
+    $planner->setOverride(theNight($planner->planFor($planner->nextWindow()), 0), cook: CookAssignment::Nobody, note: 'Out for dinner');
+
+    $html = Livewire::test(Plan::class)->html();
+
+    expect(substr_count($html, 'Out for dinner'))->toBe(1)
+        ->and($html)->toContain('Nobody cooking — Out for dinner')
+        // No time on a night nobody cooks.
+        ->and($html)->not->toContain('Nobody &middot;')
+        ->and($html)->not->toContain('Nobody ·');
 });
 
 it('names both windows and moves between them', function () {

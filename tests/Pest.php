@@ -4,6 +4,8 @@ use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\Weekday;
+use App\Grocery\GroceryListBuilder;
+use App\Grocery\GroceryListUpdate;
 use App\Grocery\IngredientNeed;
 use App\Models\CookScheduleNight;
 use App\Models\FreezerItem;
@@ -240,6 +242,21 @@ function aPlannedWindowOf(Recipe|FreezerItem ...$dinners): Plan
     }
 
     return $plan->refresh();
+}
+
+/**
+ * A grocery list builder whose list cannot be made: the stand-in for any
+ * exception while the list is written (MM-24).
+ */
+function aListThatCannotBeMade(): GroceryListBuilder
+{
+    return new class extends GroceryListBuilder
+    {
+        public function rebuild(Plan $plan): GroceryListUpdate
+        {
+            throw new RuntimeException('The grocery list could not be written.');
+        }
+    };
 }
 
 /**

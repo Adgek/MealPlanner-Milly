@@ -418,16 +418,19 @@ sequenceDiagram
         MP->>WP: pick(briefs, pool, SeededRandom, kept nights)
         WP-->>MP: one Pick per night
         MP->>DB: plan_nights. Write the dinner, note and reason. Freezer pick locks the item and spends a portion
-        MP->>GB: rebuild(plan), and every plan that gave nights up
-        GB->>DB: plan_grocery_items. Reconcile (section 6)
     end
+    Note over MP,DB: after the commit (MM-24). A failure here is reported, and the dinner stays
+    MP->>GB: rebuild(plan), and every plan that gave nights up
+    GB->>DB: plan_grocery_items. Reconcile (section 6)
     MP-->>C: the plan and its nights
     C->>C: print the table. Cook names through cookLabel, reasons through Pick.explain
 ```
 
-- **Everything except the history catch-up is one transaction.** If a freezer
-  portion runs out halfway (`PlanningException::noPortionsLeft`), the whole plan
-  rolls back. The catch-up is outside it, which is one of MM-21's two complaints.
+- **Everything except the history catch-up and the grocery list is one transaction.**
+  If a freezer portion runs out halfway (`PlanningException::noPortionsLeft`), the
+  whole plan rolls back. The catch-up is outside it, which is one of MM-21's two
+  complaints. The list is made after the commit (MM-24), so a list that cannot be
+  written leaves the plan in place.
 - **`--dry-run` runs exactly the same code** inside a transaction it always rolls
   back (`previewWindow()`), so the preview can never disagree with the real thing.
 - **The seed is not stored.** `--seed=42` makes a roll repeatable for tests and demos;
@@ -579,9 +582,11 @@ flowchart TD
 - **"Asks for more"** means the amount went up, or an amount appeared at the same
   time as a second dinner started wanting the line. The same single dinner gaining an
   amount is a recipe getting more precise, and keeps its tick.
-- **The rebuild runs inside the planner's transaction** when the planner calls it.
-  That keeps the dinner and the list in step, and it is also MM-24's bug: a failure
-  while building the list rolls back the dinner change that caused it.
+- **The rebuild runs after the planner's change is saved** (MM-24). The dinner is
+  committed first; the list is then made in its own transaction. A failure building
+  the list is reported, the dinner stays, and the list is left as it was last made.
+  The next `currentFor()` tries again, and the plan page says so if it still cannot.
+  `MealPlanner::keepGroceriesInStep()` is the one place this happens.
 - **`grocery_list_changed_at` after the shopping time** is the "the plan changed after
   the shop" warning (`Plan::groceryListChangedAfterShopping()`). It compares against
   `HouseholdSettings::at(shop time, shopping date)`.

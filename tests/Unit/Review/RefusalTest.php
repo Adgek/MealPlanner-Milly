@@ -72,3 +72,16 @@ it('leaves anything else alone', function () {
         ->and(Refusal::of(new InvalidArgumentException('A bad argument')))->toBeNull()
         ->and(Refusal::isLockConflict(new RuntimeException('not a query')))->toBeFalse();
 });
+
+it('says a list that could not be made again is the one last made, and that the dinner is saved (MM-24)', function () {
+    $sentence = Refusal::listNotMade(new RuntimeException('The grocery list could not be written.'));
+
+    expect($sentence)->toContain('could not be made again just now')
+        ->toContain('this is the list as it was last made')
+        ->toContain('Nothing you chose has been lost');
+});
+
+it('says the list was being made just then when two phones collided on it', function () {
+    expect(Refusal::listNotMade(aDatabaseError(1205, 'Lock wait timeout exceeded')))
+        ->toContain('being made again just then');
+});

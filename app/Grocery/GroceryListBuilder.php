@@ -37,7 +37,7 @@ use Illuminate\Support\Facades\Log;
  * with. So rebuild() reconciles rather than replacing — see its own docblock for
  * what happens to a tick.
  */
-final class GroceryListBuilder
+class GroceryListBuilder
 {
     /**
      * Both collaborators are optional and read from Settings when missing, so

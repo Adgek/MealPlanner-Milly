@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Concerns;
 
+use App\Grocery\AmountLimits;
 use App\Models\Ingredient;
 use App\Models\KitchenProject;
 use App\Models\Recipe;
@@ -107,13 +108,13 @@ trait EditsIngredients
     protected function ingredientRules(): array
     {
         return [
-            'ingredients' => ['array', 'max:80'],
+            'ingredients' => ['array', 'max:'.AmountLimits::INGREDIENT_ROWS_MAX],
             'ingredients.*.name' => ['required', 'string', 'max:120', $this->notAlreadyOnThisList()],
             // Two decimal places, because that is what the column stores: a third
             // would be rounded away without anybody being told. More than zero,
             // because 0.01 is the smallest amount there is and a zero would put a
             // line on the grocery list telling the household to buy none of it.
-            'ingredients.*.quantity' => ['nullable', 'numeric', 'min:0.01', 'max:999999.99', 'decimal:0,2'],
+            'ingredients.*.quantity' => ['nullable', 'numeric', 'min:0.01', 'max:'.AmountLimits::ENTERED_MAX, 'decimal:0,2'],
             'ingredients.*.unit' => ['nullable', 'string', 'max:40'],
             'ingredients.*.store_section' => ['nullable', 'string', 'max:60'],
             'ingredients.*.pantry_basic' => ['boolean'],

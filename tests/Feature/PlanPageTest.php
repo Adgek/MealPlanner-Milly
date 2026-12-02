@@ -4,6 +4,7 @@ use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\Weekday;
+use App\Grocery\GroceryListBuilder;
 use App\Livewire\Plan;
 use App\Models\FreezerItem;
 use App\Models\KidBackupFood;
@@ -563,4 +564,19 @@ it('says so when a line has gone off the list under a phone', function () {
     $beef->delete();
 
     $page->call('tick', $beef->id)->assertSee('not on the list any more');
+});
+
+it('says the list could not be made, and shows the one last made, rather than a 500 (MM-24)', function () {
+    // An ingredient edited after planning leaves the list behind (MM-15), so the
+    // page's read has to make it again, and that is the read that cannot succeed.
+    // The dinner change that went through is the planner's own test's business.
+    $chili = aDinnerForThePage('Chili');
+    aPlannedWindowOf($chili);
+    $chili->ingredients()->first()->update(['quantity' => 2]);
+    app()->instance(GroceryListBuilder::class, aListThatCannotBeMade());
+
+    Livewire::test(Plan::class)
+        ->assertSee('The shopping list could not be made again just now')
+        ->assertSee('Ground beef — 1 lb')
+        ->assertDontSee('Ground beef — 2 lb');
 });

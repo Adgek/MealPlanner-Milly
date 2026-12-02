@@ -3,8 +3,8 @@
 namespace App\Review;
 
 use App\Planning\Exceptions\PlanningException;
+use App\Support\DatabaseErrors;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Database\QueryException;
 use Throwable;
 
 /**
@@ -32,12 +32,6 @@ use Throwable;
 final class Refusal
 {
     /**
-     * MySQL's two "you were both writing" errors: lock wait timeout exceeded,
-     * and deadlock found.
-     */
-    private const LOCK_CONFLICTS = [1205, 1213];
-
-    /**
      * The sentence to show the household, or null when this is not something the
      * page should swallow.
      */
@@ -54,14 +48,31 @@ final class Refusal
     }
 
     /**
+     * The sentence for a grocery list that could not be made again when the page
+     * read it (MM-24).
+     *
+     * The dinner change went through before the list was touched, so the household
+     * keeps the dinner. What they are shown is the list as it was last made, and
+     * the sentence says so. A lock conflict is the transient case, when the other
+     * phone was making the list at the same moment; anything else is a list that
+     * really cannot be made from the plan as it stands.
+     */
+    public static function listNotMade(Throwable $failure): string
+    {
+        return self::isLockConflict($failure)
+            ? 'The list was being made again just then, so this is the stored one. It catches up by itself.'
+            : 'The shopping list could not be made again just now, so this is the list as it was last made. '
+                .'Nothing you chose has been lost.';
+    }
+
+    /**
      * Did the database stop this because something else held what it needed?
      *
-     * Read off the driver's error number rather than the message, which is the
-     * only part of a QueryException that is not prose.
+     * Both "you were both writing" errors count: a lock-wait timeout (1205) and a
+     * deadlock (1213), however Laravel wrapped them. The rule is DatabaseErrors'.
      */
     public static function isLockConflict(Throwable $failure): bool
     {
-        return $failure instanceof QueryException
-            && in_array((int) ($failure->errorInfo[1] ?? 0), self::LOCK_CONFLICTS, true);
+        return DatabaseErrors::isLockConflict($failure);
     }
 }

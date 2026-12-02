@@ -430,3 +430,22 @@ it('says what an empty kitchen means', function () {
         ->assertSee('No kitchen projects yet')
         ->assertSee('Nothing in the freezer yet');
 });
+
+it('says so, and keeps the freezer meal, when both phones collide while the removal re-plans a night', function () {
+    theWeekIs();
+    $soup = FreezerItem::factory()->portions(2)->create(['name' => 'Frozen minestrone']);
+    aPlannedWindowOf($soup);
+
+    app()->instance(MealPlanner::class, new MealPlanner(groceries: aListWhoseWriteFails(aMysqlError(
+        1213,
+        '40001',
+        'SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction',
+    ))));
+
+    Livewire::test(Kitchen::class)
+        ->call('confirmRemove', $soup->id)
+        ->call('retire', $soup->id)
+        ->assertSee('Nothing changed. Both phones were changing the plan');
+
+    expect($soup->fresh()->isRetired())->toBeFalse();
+});

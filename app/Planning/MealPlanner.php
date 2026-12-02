@@ -13,10 +13,12 @@ use App\Models\PlanNight;
 use App\Models\Recipe;
 use App\Planning\Exceptions\PlanningException;
 use App\Settings\HouseholdSettings;
+use App\Support\DatabaseErrors;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * The meal picker, as the rest of the app uses it.
@@ -40,9 +42,11 @@ use Illuminate\Support\Facades\DB;
  *
  * Every one of those that can change what is for dinner also makes the grocery
  * list again (MM-7), because "the list matches the plan" is a property of the
- * app rather than something each caller has to remember. The list reconciles
- * rather than being replaced, so the ticks that still mean something survive a
- * re-roll — see GroceryListBuilder::rebuild().
+ * app rather than something each caller has to remember. It does so after the
+ * change is saved, never inside it, so a list that cannot be made cannot undo the
+ * dinner (MM-24) — see keepGroceriesInStep(). The list reconciles rather than
+ * being replaced, so the ticks that still mean something survive a re-roll — see
+ * GroceryListBuilder::rebuild().
  */
 final class MealPlanner
 {
@@ -134,7 +138,7 @@ final class MealPlanner
 
         $this->recordPastNightsAsCooked();
 
-        return DB::transaction(function () use ($window, $seed, $replan) {
+        [$plan, $gaveNightsUp] = DB::transaction(function () use ($window, $seed, $replan) {
             $plan = $this->savePlan($window);
 
             // The plans that gave nights up need their lists made again too: they
@@ -143,10 +147,12 @@ final class MealPlanner
             $this->syncNightsWith($plan, $window);
             $this->fillNights($plan, $seed, $replan);
 
-            $this->keepGroceriesInStep($plan, ...$gaveNightsUp);
-
-            return $plan->load(['nights.recipe', 'nights.freezerItem']);
+            return [$plan, $gaveNightsUp];
         });
+
+        $this->keepGroceriesInStep($plan, ...$gaveNightsUp);
+
+        return $plan->load(['nights.recipe', 'nights.freezerItem']);
     }
 
     /**
@@ -228,7 +234,7 @@ final class MealPlanner
 
         $this->refuseIfPast($night);
 
-        return DB::transaction(function () use ($night, $seed) {
+        DB::transaction(function () use ($night, $seed) {
             if (PlanNight::query()->whereKey($night->getKey())->lockForUpdate()->firstOrFail()->is_locked) {
                 // Keep the caller's model honest about why it was refused.
                 $night->is_locked = true;
@@ -260,11 +266,11 @@ final class MealPlanner
                     $previousMeal,
                 )));
             }
-
-            $this->keepGroceriesInStep($this->planOf($night));
-
-            return $night;
         });
+
+        $this->keepGroceriesInStep($this->planOf($night));
+
+        return $night;
     }
 
     /**
@@ -306,7 +312,7 @@ final class MealPlanner
     {
         $this->refuseIfPast($night);
 
-        return DB::transaction(function () use ($night, $meal, $lock) {
+        $night = DB::transaction(function () use ($night, $meal, $lock) {
             // First, so swapping a freezer meal for itself or for another portion
             // of the same item hands the old one back before taking the new one.
             $this->releaseNight($night);
@@ -326,10 +332,12 @@ final class MealPlanner
 
             $night->save();
 
-            $this->keepGroceriesInStep($this->planOf($night));
-
             return $night->load(['recipe', 'freezerItem']);
         });
+
+        $this->keepGroceriesInStep($this->planOf($night));
+
+        return $night;
     }
 
     /**
@@ -362,7 +370,7 @@ final class MealPlanner
             return $night;
         }
 
-        return DB::transaction(function () use ($night, $cook, $timeBudget, $note, $repick) {
+        DB::transaction(function () use ($night, $cook, $timeBudget, $note, $repick) {
             $night->cook = $cook ?? $night->cook;
             $night->time_budget = $timeBudget ?? $night->time_budget;
             $night->override_note = match (true) {
@@ -376,11 +384,11 @@ final class MealPlanner
             if ($repick) {
                 $this->repickIfNeeded($night);
             }
-
-            $this->keepGroceriesInStep($this->planOf($night));
-
-            return $night;
         });
+
+        $this->keepGroceriesInStep($this->planOf($night));
+
+        return $night;
     }
 
     /**
@@ -388,7 +396,7 @@ final class MealPlanner
      */
     public function clearOverride(PlanNight $night, bool $repick = true): PlanNight
     {
-        return DB::transaction(function () use ($night, $repick) {
+        DB::transaction(function () use ($night, $repick) {
             $brief = $this->schedule()->nightOn($night->date);
 
             $night->cook = $brief->cook;
@@ -400,11 +408,11 @@ final class MealPlanner
             if ($repick) {
                 $this->repickIfNeeded($night);
             }
-
-            $this->keepGroceriesInStep($this->planOf($night));
-
-            return $night;
         });
+
+        $this->keepGroceriesInStep($this->planOf($night));
+
+        return $night;
     }
 
     // -----------------------------------------------------------------
@@ -987,7 +995,25 @@ final class MealPlanner
     }
 
     /**
-     * Make the grocery list again for every plan a change touched.
+     * Make the grocery list again for every plan a change touched, once the change
+     * is saved and not as part of it (MM-24).
+     *
+     * The household's dinner is the thing they asked for, and the list is worked
+     * out from it. So the dinner is committed first, and the list is made in its
+     * own transaction after that (GroceryListBuilder::rebuild() is all or nothing).
+     * A failure there is reported, not thrown: the household keeps the dinner, the
+     * list stays as it was last made, and the next read of it
+     * (GroceryListBuilder::currentFor()) makes it again and says on the page if it
+     * still cannot. docs/decisions.md ("What MM-24 added") has the reasoning.
+     *
+     * One exception. A true deadlock (MySQL 1213) raised while this runs inside a
+     * caller's own transaction (Retirement, MM-15) has already rolled that whole
+     * transaction back. The caller must not carry on and commit what is left of
+     * it, so the deadlock is rethrown, and the caller's own DB::transaction rolls
+     * back the change it made. A lock-wait timeout (1205) is not a deadlock: MySQL
+     * rolls back only the statement, so it is reported like any other failure,
+     * even though Laravel rethrows it as a DeadlockException when nested. See
+     * App\Support\DatabaseErrors, and docs/decisions.md ("What MM-24 added").
      *
      * Nulls are allowed through so a caller does not have to prove a night still
      * has a plan, and rebuilding is idempotent: a change that left the meals alone
@@ -996,7 +1022,15 @@ final class MealPlanner
     private function keepGroceriesInStep(?Plan ...$plans): void
     {
         foreach (array_filter($plans) as $plan) {
-            $this->groceries()->rebuild($plan);
+            try {
+                $this->groceries()->rebuild($plan);
+            } catch (Throwable $failure) {
+                if (DatabaseErrors::isDeadlock($failure) && DB::transactionLevel() > 0) {
+                    throw $failure;
+                }
+
+                report($failure);
+            }
         }
     }
 

@@ -268,6 +268,13 @@ it('refuses a bad ingredient amount, like the recipe editor does', function () {
         ->assertSee('Give the amount as a number');
 });
 
+it('refuses an amount bigger than the column holds, like the recipe editor does', function () {
+    aProjectForm(['ingredients.0.quantity' => '1000000'])
+        ->call('save')
+        ->assertHasErrors('ingredients.0.quantity')
+        ->assertSee('That is a bigger amount than the list can hold.');
+});
+
 it('writes nothing at all when one field is wrong', function () {
     $project = KitchenProject::factory()->withIngredients(2)->create([
         'name' => 'Fresh hummus',

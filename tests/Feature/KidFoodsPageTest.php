@@ -135,6 +135,18 @@ it('refuses the same new name twice in one form', function () {
     expect(KidBackupFood::query()->count())->toBe(0);
 });
 
+it('refuses an amount bigger than the column holds', function () {
+    KidBackupFood::factory()->create(['name' => 'Bread', 'quantity' => 1, 'unit' => 'loaf']);
+
+    Livewire::test(KidFoods::class)
+        ->set('rows.0.quantity', '1000000')
+        ->call('save')
+        ->assertHasErrors('rows.0.quantity')
+        ->assertSee('That is a bigger amount than the list can hold.');
+
+    expect(KidBackupFood::query()->firstWhere('name', 'Bread')->quantity)->toBe(1.0);
+});
+
 it('refuses an amount that is not a number', function (string $value, string $message) {
     KidBackupFood::factory()->create(['name' => 'Bread', 'quantity' => 1, 'unit' => 'loaf']);
 

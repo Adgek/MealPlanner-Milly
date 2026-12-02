@@ -33,7 +33,7 @@ class PlanWindowCommand extends Command
 
     public function handle(): int
     {
-        $planner = new MealPlanner;
+        $planner = app(MealPlanner::class);
         $seed = $this->option('seed') === null ? null : (int) $this->option('seed');
         $dryRun = (bool) $this->option('dry-run');
         $replan = (bool) $this->option('replan');
@@ -41,9 +41,10 @@ class PlanWindowCommand extends Command
         try {
             $window = $this->window($planner);
 
+            $plan = $dryRun ? null : $planner->planWindow($window, $seed, $replan);
             $picks = $dryRun
                 ? $planner->previewWindow($window, $seed, $replan)
-                : $planner->picksFor($planner->planWindow($window, $seed, $replan));
+                : $planner->picksFor($plan);
         } catch (Throwable $exception) {
             $this->components->error($exception->getMessage());
 
@@ -55,7 +56,11 @@ class PlanWindowCommand extends Command
             ['Night', 'Cook', 'Time', 'Dinner', 'Note'],
             array_map(fn (Pick $pick) => $this->row($pick), $picks),
         );
-        $this->footer($picks, $dryRun);
+        // The dinners are saved even when the list is not (MM-24): say so, rather
+        // than printing "Planned" as though the shop were ready.
+        $listBehind = $plan !== null && $planner->groceries()->isStale($plan);
+
+        $this->footer($picks, $dryRun, $listBehind);
 
         return self::SUCCESS;
     }
@@ -131,7 +136,7 @@ class PlanWindowCommand extends Command
     /**
      * @param  array<int, Pick>  $picks
      */
-    private function footer(array $picks, bool $dryRun): void
+    private function footer(array $picks, bool $dryRun, bool $listBehind): void
     {
         $unfilled = array_filter(
             $picks,
@@ -152,6 +157,11 @@ class PlanWindowCommand extends Command
         if (array_filter($picks, fn (Pick $pick) => $pick->night->overridesSchedule) !== []) {
             $this->newLine();
             $this->line('  * Just this date: your one-off change and your reason for it. The normal week is untouched.');
+        }
+
+        if ($listBehind) {
+            $this->newLine();
+            $this->components->warn('The shopping list could not be made just now, so it is the one last made. /plan will try again when it is opened.');
         }
 
         if (! $dryRun) {

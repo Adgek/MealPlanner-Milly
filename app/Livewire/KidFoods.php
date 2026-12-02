@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Grocery\AmountLimits;
 use App\Livewire\Concerns\EditsRows;
 use App\Models\KidBackupFood;
 use Closure;
@@ -48,7 +49,7 @@ class KidFoods extends Component
      */
     protected function rules(): array
     {
-        $rules = ['rows' => ['array', 'max:60']];
+        $rules = ['rows' => ['array', 'max:'.AmountLimits::KID_FOOD_ROWS_MAX]];
 
         foreach ($this->rows as $index => $row) {
             $rules["rows.{$index}.name"] = [
@@ -63,7 +64,7 @@ class KidFoods extends Component
             // puts the two side by side — including "more than zero", since a
             // zero would put a line on the list telling the household to buy none
             // of it.
-            $rules["rows.{$index}.quantity"] = ['nullable', 'numeric', 'min:0.01', 'max:999999.99', 'decimal:0,2'];
+            $rules["rows.{$index}.quantity"] = ['nullable', 'numeric', 'min:0.01', 'max:'.AmountLimits::ENTERED_MAX, 'decimal:0,2'];
             $rules["rows.{$index}.unit"] = ['nullable', 'string', 'max:40'];
         }
 

@@ -20,7 +20,6 @@ use App\Review\NightCard;
 use App\Review\Refusal;
 use App\Settings\HouseholdSettings;
 use Closure;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
 use Livewire\Attributes\Title;
@@ -464,13 +463,15 @@ class Plan extends Component
     {
         try {
             return $this->groceries()->currentFor($plan);
-        } catch (QueryException $failure) {
+        } catch (Throwable $failure) {
+            // Not a 500 (MM-24): the planner has already saved the dinner, and the
+            // list is what could not be made. Anything that is not a lock conflict
+            // is reported rather than hidden, with what a 500 would have logged.
             if (! Refusal::isLockConflict($failure)) {
-                throw $failure;
+                report($failure);
             }
 
-            $this->problem ??= 'The list was being made again just then, so this is the stored one. '
-                .'It catches up by itself.';
+            $this->problem ??= Refusal::listNotMade($failure);
 
             return $this->groceries()->listFor($plan);
         }
@@ -887,6 +888,7 @@ class Plan extends Component
      */
     private function groceries(): GroceryListBuilder
     {
-        return $this->groceries ??= new GroceryListBuilder(planner: $this->planner());
+        // From the container, so a test can stand in a list that cannot be made.
+        return $this->groceries ??= app(GroceryListBuilder::class);
     }
 }

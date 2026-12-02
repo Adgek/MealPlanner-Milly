@@ -524,8 +524,9 @@ database.
 
 - **`MealPlanner` keeps the list in step, so no caller has to remember.**
   `planWindow()`, `rerollNight()`, `chooseMeal()`, `setOverride()` and
-  `clearOverride()` each make the list again inside their own transaction —
-  including for a plan that just gave nights up to the window being planned, which
+  `clearOverride()` each make the list again **once the change is saved** (changed
+  in MM-24 — it used to be inside the same transaction, which let a list failure
+  undo the dinner; see "What MM-24 added") — including for a plan that just gave nights up to the window being planned, which
   is now buying for one night fewer. A rebuild is idempotent, so a change that left
   the meals alone (a note-only override, a lock) writes nothing and stamps nothing.
   Model events on `PlanNight` would have been the tempting way to do this and are
@@ -832,8 +833,8 @@ rather than a condition in a template (AGENTS.md).
 
 - **What it writes.** Every change to a night goes through `MealPlanner`
   (`rerollNight`, `lockNight`, `unlockNight`, `chooseMeal`, `setOverride`,
-  `clearOverride`), which makes the grocery list again inside its own transaction
-  — so "the list matches the plan" stays a property of the app rather than
+  `clearOverride`), which makes the grocery list again after the change is saved
+  (MM-24) — so "the list matches the plan" stays a property of the app rather than
   something this page remembers to do. A night off is `setOverride(cook: Nobody)`,
   which is what the plan records a night off as, and the page reads the outcome
   back off the night afterwards rather than promising one: a re-roll that found
@@ -1043,3 +1044,127 @@ it. Demo: [`docs/demos/MM-20.md`](demos/MM-20.md).
   it never turns pounds into grams) or a fixed unit picker on MM-15's editors. The
   household should choose, because the picker means they can no longer type a unit
   of their own.
+
+## What MM-24 added (a list that cannot be made cannot undo a dinner)
+
+The planner used to make the grocery list **inside** its own transaction, so an
+exception while the list was written rolled back the dinner the household had just
+chosen. The input that showed it is two dinners that each need the largest amount the
+editors accept: `ingredients.quantity` is `decimal(8,2)`, the two sum to 1,999,999.98,
+and the list's column could not hold that — MySQL raised SQLSTATE 22003 out of
+`chooseMeal()`. The amount was garbage, so the realism was low; the coupling was the
+finding. Demo: [`docs/demos/MM-24.md`](demos/MM-24.md).
+
+MM-11 and MM-12 add work to the same list, so **this is the decision they build on**.
+
+- **What the planner owes the list: the dinner first, the list after, and a failed
+  list is reported rather than thrown.** Every change that can alter what is for
+  dinner commits first. Then the list is made again in its own transaction
+  (`GroceryListBuilder::rebuild()`, all or nothing). If that fails, the failure is
+  reported, the dinner stays, and the stored list stays exactly as it was last made.
+  The next read — `GroceryListBuilder::currentFor()`, which the plan page calls on
+  every render — makes it again. If it still cannot, the page says so:
+  *"The shopping list could not be made again just now, so this is the list as it was
+  last made. Nothing you chose has been lost."* (`Refusal::listNotMade()`, MM-8's
+  pattern). `MealPlanner::keepGroceriesInStep()` is the one place this happens.
+
+  The options the ticket listed, and why this one:
+
+  - *Keep the rebuild in the transaction and make it unable to fail.* Not possible
+    for a sum, which nobody types. And every addition to that transaction (MM-11's
+    split notes, MM-12's project ingredients) would be another way for a dinner to
+    fail. Rejected.
+  - *Throw after the commit and let each caller decide.* Rejected. The Retirement
+    flow (MM-15) calls `rerollNight()` inside its own transaction, so a thrown
+    exception rolls back the caller's work as well, and every future caller would
+    have to handle "the dinner saved, but…". The household needs that sentence on
+    the one page that shows the list, not in a stack of callers.
+  - *Make the list after the commit and accept a stale list.* Chosen, with the
+    failure reported and the staleness said out loud on the page.
+
+- **The accepted cost: the list can lag, and the after-the-shop warning can be late.**
+  A failed rebuild does not move the stored list, so `grocery_list_changed_at` does
+  not move either, and MM-8's after-the-shop warning waits until a rebuild succeeds.
+  The dinner is right at once; the shopping list is right when it can be made.
+  `milly:plan` still saves the dinners and still exits 0, because the plan it
+  printed is saved and right, but it now says on a footer line that the list could
+  not be made and that `/plan` will try again. It asks `isStale()` for that, which is
+  true exactly when the stored list is not what the window asks for. The failure
+  itself is also in the log (`report()`). `milly:groceries` runs the rebuild itself,
+  so it fails loudly.
+
+- **The one exception: a true deadlock inside a caller's own transaction.** The
+  planner can run nested in a caller's transaction (Retirement). A **deadlock**
+  (MySQL 1213) makes MySQL roll that whole transaction back. Laravel then rethrows
+  it as `DeadlockException` rather than rolling the caller back, so carrying on
+  would commit the caller without the rest of its work. `keepGroceriesInStep()`
+  therefore rethrows a deadlock, and the caller's own `DB::transaction` rolls back
+  the change it made.
+
+  A **lock-wait timeout** (MySQL 1205) is different. With `innodb_rollback_on_timeout`
+  off, MySQL rolls back only the failed statement, so the caller's transaction is
+  intact. Laravel nonetheless classes 1205 as a concurrency error and rethrows it as
+  a `DeadlockException` when nested, so the class cannot tell them apart. Rethrowing
+  on the class alone undid a removal the household had asked for (MM-24 review).
+  So the planner reads the driver's number instead, through
+  `App\Support\DatabaseErrors::isDeadlock()`: 1213, or the SQLSTATE 40001 every
+  deadlock carries. A 1205 is reported like any other failure and the change stands.
+  A `DeadlockException` with no driver number at all is still treated as a deadlock,
+  because losing a caller's work on a guess is the worse mistake.
+
+  `DatabaseErrors::isLockConflict()` covers both numbers and the class. It is what
+  the page sentences use, so a removal that collides with the other phone shows
+  "Nothing changed. Both phones were changing the plan…" on the recipe and freezer
+  pages (`Recipes::retire()`, `Kitchen::retire()`, which now catch and show it)
+  instead of an error.
+
+- **Amounts: the list's column is wider, and the bound is written down, not guessed.**
+  `plan_grocery_items.quantity` is now `decimal(12,2)` (migration
+  `2026_12_03_000001`). The ingredient and kid-food columns stay `decimal(8,2)`, and
+  the editors still refuse any amount past 999,999.99 where it is typed (MM-15), so a
+  person still cannot enter an amount the app cannot store. The overflow was a *sum*,
+  so the list's column has to hold the sum. `App\Grocery\AmountLimits::worstLine()` is
+  the arithmetic: a window is at most 7 nights, a recipe at most 80 ingredient rows
+  (`EditsIngredients`), the kid off-ramp at most 60 foods, each at 999,999.99, which is
+  about 6.2 × 10⁸ and fits `decimal(12,2)` with room. `AmountLimits` holds the limits
+  and the editors read them from there, so `AmountLimitsTest` moves when one of them
+  does. Clamping in `toRow()` was rejected: it writes a shopping amount nobody typed,
+  and says nothing about it.
+
+- **For MM-11 and MM-12.** New work on the list goes through `GroceryListBuilder` and
+  the planner's list step, not into the dinner's transaction, and the failure
+  contract above then applies to it. **MM-12 has to revisit the bound:** a due
+  project's ingredients land in the same merged lines, and `worstLine()` counts recipe
+  and kid rows only. MM-12 should count project rows in it, or cap the projects that
+  can be due, and extend `AmountLimitsTest` to match.
+
+- **`GroceryListBuilder` is no longer `final`,** so a test can stand in a list that
+  cannot be made (`aListThatCannotBeMade()` in `tests/Pest.php`). The plan page takes
+  its list from the container for the same reason.
+
+- **What is proved, and where.** `tests/Feature/Planning/DinnerSurvivesListFailureTest.php`:
+  a planned window, a re-roll, a hand-picked dinner (locked or not), a night off and a
+  cleared override all survive the list failing; the next read makes it again; a
+  dinner change inside the caller's transaction survives. The **real** rebuild, failing
+  part way through its write (one line inserted, the next refused by the column), leaves
+  the stored rows exactly as they were and keeps the dinner; the test counts the
+  attempted writes, so it shows the failure came after one. Nested, a true deadlock
+  (1213) is rethrown, and a lock-wait timeout (1205) is reported and the change kept.
+  `tests/Feature/Vault/RetirementTest.php` pins both for the removal itself:
+  a 1205 keeps the retirement, a 1213 rolls it back. `RecipesPageTest` and
+  `KitchenPageTest` show the sentence on a collision, with the item kept.
+  `tests/Feature/Console/PlanWindowCommandTest.php` has the `milly:plan` footer, and
+  its absence when the list was made. `tests/Unit/Support/DatabaseErrorsTest.php`
+  pins which numbers are which, `tests/Feature/Grocery/AmountColumnWidthTest.php`
+  reads the real widths from the schema and checks them against `AmountLimits`.
+  `tests/Feature/Grocery/GroceryAmountTest.php`: two dinners at the editors' maximum
+  make a 1,999,999.98 line — the input that used to fail. `tests/Feature/PlanPageTest.php`:
+  the page says the list could not be made and shows the one last made, not a 500.
+  The amount refusal is tested where it is typed: recipe (`RecipeEditorTest`, already
+  there), project (`ProjectEditorTest`) and kid food (`KidFoodsPageTest`).
+
+- **Known and accepted, not fixed here.** A failing list is logged on every 10-second
+  poll while it persists, which is noisy on purpose: the cause should be fixed, not
+  hidden. Every test runs inside the suite's own transaction, so the planner always
+  takes its "nested" branch under test; the top-level branch (a deadlock with no
+  caller transaction, which is reported) is checked by reading the code, not by a test.

@@ -4,6 +4,8 @@ use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\Weekday;
+use App\Grocery\GroceryListBuilder;
+use App\Grocery\GroceryListUpdate;
 use App\Grocery\IngredientNeed;
 use App\Models\CookScheduleNight;
 use App\Models\FreezerItem;
@@ -21,7 +23,9 @@ use App\Planning\RecipeOption;
 use App\Planning\ShoppingCalendar;
 use App\Planning\WeeklyCookSchedule;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /*
@@ -240,6 +244,61 @@ function aPlannedWindowOf(Recipe|FreezerItem ...$dinners): Plan
     }
 
     return $plan->refresh();
+}
+
+/**
+ * A grocery list builder whose list cannot be made: the stand-in for any
+ * exception while the list is written (MM-24).
+ */
+function aListThatCannotBeMade(): GroceryListBuilder
+{
+    return new class extends GroceryListBuilder
+    {
+        public function rebuild(Plan $plan): GroceryListUpdate
+        {
+            throw new RuntimeException('The grocery list could not be written.');
+        }
+    };
+}
+
+/**
+ * A MySQL error the way PDO hands it over: SQLSTATE and the driver's own number in
+ * errorInfo, wrapped by a QueryException the way Laravel wraps it (MM-24 review).
+ */
+function aMysqlError(int $number, string $sqlState, string $message): QueryException
+{
+    $driver = new PDOException($message);
+    $driver->errorInfo = [$sqlState, $number, $message];
+
+    return new QueryException(
+        'mysql',
+        'update `plan_grocery_items` set `quantity` = ? where `id` = ?',
+        [1, 1],
+        $driver,
+    );
+}
+
+/**
+ * A grocery list whose write throws the given error from inside its own
+ * transaction, the way MySQL's errors arrive from a real rebuild. Nested in a
+ * caller's transaction, Laravel classes some of them as a DeadlockException.
+ */
+function aListWhoseWriteFails(Throwable $error): GroceryListBuilder
+{
+    return new class($error) extends GroceryListBuilder
+    {
+        public function __construct(private readonly Throwable $error)
+        {
+            parent::__construct();
+        }
+
+        public function rebuild(Plan $plan): GroceryListUpdate
+        {
+            return DB::transaction(function () {
+                throw $this->error;
+            });
+        }
+    };
 }
 
 /**

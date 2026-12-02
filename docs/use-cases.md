@@ -31,8 +31,8 @@ the ticket that gives them a surface, and the table says where the logic already
 lives, so nobody rebuilds it. Keeping that distinction is the reason this page was
 checked against the code instead of against the board.
 
-**Built does not mean right.** Three merged paths have open fix tickets against them —
-MM-18, MM-21 and MM-24 — and a row that sits on one says so, as
+**Built does not mean right.** Two merged paths have open fix tickets against them —
+MM-18 and MM-21 — and a row that sits on one says so, as
 **fix open: MM-nn**. Don't plan a ticket off a `built` tag without reading the fix
 beside it.
 
@@ -277,9 +277,10 @@ flowchart LR
 
 ## 4. Shopping and the fridge check
 
-The list is built and merged. Nobody can tick anything off it — and **MM-24 is open
-against the way it is saved**: the rebuild runs inside the planner's own transaction,
-so a failure computing a shopping line can roll back the dinner change that caused it.
+The list is built and merged, and it can be ticked off at the fridge. A dinner change
+does not depend on the list any more: the planner saves the dinner first and makes the
+list after it, so a failure computing a shopping line leaves the dinner as it was chosen
+(MM-24).
 
 ```mermaid
 flowchart LR
@@ -327,9 +328,9 @@ flowchart LR
 | See which dinners want a line | built · MM-7 | Ran it: the `(Beef Bulgogi, White Boy Tacos)` suffix, stored in `plan_grocery_items.meals` |
 | Get the same list as plain text, ready to post | built · MM-7, MM-20 | `milly:groceries --text`. Ran it: dinners, then the sections. This is what MM-9 will post — with the after-the-shop warning under the heading when the list moved, and the nights the plan actually holds (MM-20) |
 | Be warned the list changed after the shop | built · MM-7, MM-20 | `Plan::groceryListChangedAfterShopping()`, printed as a warning in the command's footer, on `/plan`, and in `--text` (MM-20) |
-| Cross an item off at the fridge, both phones seeing one tick | built · MM-8, **fix open: MM-24** | `/plan`, the list under the nights: `Plan::tick()` / `untick()` over `PlanGroceryItem::check()`, the page polling so a second phone catches up. Two-tab ticking checked in a real browser by the MM-8 session; not yet on two phones |
+| Cross an item off at the fridge, both phones seeing one tick | built · MM-8 | `/plan`, the list under the nights: `Plan::tick()` / `untick()` over `PlanGroceryItem::check()`, the page polling so a second phone catches up. The tick itself never calls the planner or rebuilds the list, so MM-24's defect (a failed list undoing a dinner) cannot reach it. The page each tick re-draws does read the list: a list that cannot be made shows as a sentence there, not a 500 (MM-24). Two-tab ticking checked in a real browser by the MM-8 session; not yet on two phones |
 | One line survives a re-roll with its tick | built · MM-7, MM-23 | `GroceryListBuilder::rebuild()` reconciles line by line; `unique (plan_id, merge_key)` stops two rebuilds storing one line twice |
-| The list is kept in step when a dinner changes | built · MM-7, **fix open: MM-24** | `MealPlanner` rebuilds inside its own transaction, so no caller has to remember — which is also the defect: a list failure can take the dinner change with it |
+| The list is kept in step when a dinner changes | built · MM-7, MM-24 | `MealPlanner` makes the list again after the dinner is saved, so no caller has to remember, and a list that cannot be made cannot take the dinner change with it. A list that cannot be made is said so on the page. Demo: [`docs/demos/MM-24.md`](demos/MM-24.md) |
 | Read "use half, put the rest back raw" on a line | planned · MM-11 | Not written |
 | Buy the ingredients for a project that is due | planned · MM-12 | Verified absent: both seeded projects read "due now", and none of their ingredients — carrots, celery, cannellini beans, stock, small pasta — appear in `milly:groceries`. The `ingredients` table is already polymorphic for it |
 | Walk the store in the household's own aisle order | planned · MM-22 | `GrocerySectionOrder` honours `store_section_order`; the setting starts empty, which means alphabetical, and no page can set it |

@@ -122,3 +122,40 @@ it('names nobody at all rather than risk the wrong name', function () {
     expect($text)->toContain('Mon 12 Jan: Chili')
         ->and($text)->not->toContain('Chili (');
 });
+
+it('carries the after-the-shop warning, so a post cannot leave it behind', function () {
+    // MM-20, from the MM-7 review: `--text` is what MM-9 will post, and it left
+    // out the one warning the terminal and the page both give. A list that
+    // changed after the shop, posted without saying so, reads as the list that
+    // was bought.
+    $text = GroceryListText::post(
+        GroceryList::empty(),
+        theWindowMonToWed(),
+        changedAfterShopping: true,
+    );
+
+    expect($text)->toContain('The plan changed after the shop. Anything unticked may still need buying.')
+        // Straight under the heading, where a chat preview still shows it.
+        ->and(explode("\n\n", $text)[1])->toStartWith('The plan changed after the shop.');
+});
+
+it('says nothing about the shop when the list has not moved since', function () {
+    expect(GroceryListText::post(GroceryList::empty(), theWindowMonToWed()))
+        ->not->toContain('changed after the shop');
+});
+
+it('heads the post with the nights the plan holds, not the span around them', function () {
+    // MM-20: a plan that gave a night up to another plan (MM-6) still has the
+    // window's first and last night stored, and "Mon 12 Jan to Wed 14 Jan,
+    // 3 nights" would promise a Tuesday it is not buying for.
+    $text = GroceryListText::post(
+        GroceryList::empty(),
+        theWindowMonToWed(),
+        [
+            Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Chili')),
+            Pick::recipe(aNight('2026-01-14'), aRecipe(2, name: 'Tacos')),
+        ],
+    );
+
+    expect($text)->toStartWith("Groceries for Sun 11 Jan\nMon 12 Jan and Wed 14 Jan, 2 nights");
+});

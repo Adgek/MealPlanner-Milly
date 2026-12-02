@@ -32,12 +32,13 @@ Working today:
   backup inventory. Each list page is also where something gets retired or removed.
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
-  they have, narrowing a solo night, holding a freezer portion — and says why a night
-  came out empty.
+  they have, narrowing a solo night (and printing the time it narrowed it to), holding
+  a freezer portion — and says why a night came out empty, beside your own reason for
+  a night you changed.
 - **The grocery list**, from a terminal: `php artisan milly:groceries` merges the
   window's ingredients (`1 lb + 1 lb` becomes `2 lb`), adds the kid backup foods,
   keeps the pantry basics in a short "check you have" section, and warns when the
-  list has moved since the shop.
+  list has moved since the shop — in `--text`, the version MM-9 will post, too.
 - **Reviewing the window on a phone**, on **Plan** (`/plan`, MM-8): each night's date,
   cook, time, dinner and kid off-ramp; re-roll a night, lock it, hand-pick its dinner,
   change who cooks or the time, or mark it a night off — and the grocery list under it

@@ -31,15 +31,15 @@ the ticket that gives them a surface, and the table says where the logic already
 lives, so nobody rebuilds it. Keeping that distinction is the reason this page was
 checked against the code instead of against the board.
 
-**Built does not mean right.** Four merged paths have open fix tickets against them —
-MM-18, MM-20, MM-21 and MM-24 — and a row that sits on one says so, as
+**Built does not mean right.** Three merged paths have open fix tickets against them —
+MM-18, MM-21 and MM-24 — and a row that sits on one says so, as
 **fix open: MM-nn**. Don't plan a ticket off a `built` tag without reading the fix
 beside it.
 
 Where a built use case has a demo note in [`docs/demos/`](demos/), it is linked.
-**Nothing here links to one yet:** every ticket in the "built" column merged before
-that convention existed, and back-filling a note from memory is worse than no note.
-This ticket's own note is [`docs/demos/MM-26.md`](demos/MM-26.md).
+The first is MM-20's, on the planning rows it fixed. Every ticket in the "built" column
+before it merged before that convention existed, and back-filling a note from memory is
+worse than no note. MM-26's own note is [`docs/demos/MM-26.md`](demos/MM-26.md).
 
 ### How this was checked
 
@@ -262,12 +262,12 @@ flowchart LR
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
-| Plan the next window's dinners | built · MM-6 | `php artisan milly:plan`. Ran it: *"Shopping Sun 29 Nov — 3 nights: Mon 30 Nov to Wed 2 Dec"*, a cook, a time budget and a dinner on each night. The time column has a known defect — see the solo-night row |
+| Plan the next window's dinners | built · MM-6 | `php artisan milly:plan`. Ran it: *"Shopping Sun 29 Nov — 3 nights: Mon 30 Nov to Wed 2 Dec"*, a cook, the time the picker allowed and a dinner on each night. Refuses a `--shopping-date` not written `YYYY-MM-DD` (MM-20) |
 | Match the night's cook and time, and favour what hasn't been cooked lately | built · MM-6 | `app/Planning/` — `NightPicker`, `WindowPicker`, `MealPool`. The variety half weights by days since last cooked, read from `meal_history`, which `planWindow()` fills in as nights pass (group 5) |
-| Narrow a solo night to her quick meals or the freezer | built · MM-6, **fix open: MM-20** | The cap is `PlanningRules::timeAvailableOn()`, called from `NightPicker`. The narrowing is real; `milly:plan` then **prints the night's scheduled time, not the capped one** — a 60-minute Saturday she is on her own for prints as "60-min+ project" (MM-20) |
-| See why a night came out empty | built · MM-6, **fix open: MM-20** | `milly:plan`'s Note column, from the stored `plan_nights.pick_reason` worded by `Pick::explain()`. Ran it: *"Nothing fits a 30-min workhorse night with Together cooking: 1 need more than 30 min; 4 are already spoken for this window…"*. MM-20: a one-off override note can hide the picker's own explanation |
+| Narrow a solo night to her quick meals or the freezer | built · MM-6, MM-20 | The cap is `PlanningRules::timeAvailableOn()`, called from `NightPicker`; the pick carries the result (`Pick::$timeAvailable`). A 60-minute Saturday she is on her own for prints as *"15-min chaos (capped from 60-min+ project)"* in `milly:plan` and on `/plan` — [demo](demos/MM-20.md) |
+| See why a night came out empty | built · MM-6, MM-20 | `milly:plan`'s Note column, from the stored `plan_nights.pick_reason` worded by `Pick::explain()`. Ran it: *"Nothing fits a 30-min workhorse night with Together cooking: 1 need more than 30 min; 4 are already spoken for this window…"*. The household's own reason for a one-off change prints on its own line beside the planner's, never instead of it (MM-20, [demo](demos/MM-20.md)) |
 | Try a roll without saving, or with a fixed seed | built · MM-6 | `milly:plan --dry-run`, `--seed=42`, `--replan`. Ran all three |
-| Review the window — nights, cooks, time, dinners, off-ramps — on a phone | built · MM-8, **fix open: MM-20** | `/plan` (`app/Livewire/Plan.php`, `app/Review/NightCard.php`). Covered by `tests/Feature/PlanPageTest.php`; walked in a browser by the MM-8 session, not yet on two real phones. It shows the same time budget MM-20 says is wrong |
+| Review the window — nights, cooks, time, dinners, off-ramps — on a phone | built · MM-8, MM-20 | `/plan` (`app/Livewire/Plan.php`, `app/Review/NightCard.php`). Covered by `tests/Feature/PlanPageTest.php`; walked in a browser by the MM-8 and MM-20 sessions, not yet on two real phones. Shows the time the picker allowed, and the planner's note and the household's reason as two lines, a night off's reason once (MM-20) |
 | Re-roll a night, lock one, hand-pick a meal | built · MM-8 | `/plan`, each night's Change panel: `Plan::reroll()`, `lock()`, `unlock()`, `choose()` calling the `MealPlanner` night methods. Choosing by hand locks the night. Covered by `tests/Feature/PlanChangesTest.php` |
 | Say one date is different: eating out, travel, leftovers | built · MM-8 | `/plan`, Change panel: `Plan::overrideNight()`, `nightOff()`, `backToTheWeek()` over `MealPlanner::setOverride()` / `clearOverride()`. Covered by `tests/Feature/PlanChangesTest.php` |
 | Buy one bulk pack for two meals, with the split note and the fridge-life check | planned · MM-11 | Not in the picker. The data is ready: `bulk_ingredients`, its `fridge_life_days`, and the tags on each recipe |
@@ -327,8 +327,8 @@ flowchart LR
 | Get the kid backup foods on every list | built · MM-7 | Ran it: the `Kid backup` section, all five, whatever is cooking |
 | Keep pantry basics out of the shopping | built · MM-7 | Ran it: `Check you have  (look, don't buy)` — eight lines |
 | See which dinners want a line | built · MM-7 | Ran it: the `(Beef Bulgogi, White Boy Tacos)` suffix, stored in `plan_grocery_items.meals` |
-| Get the same list as plain text, ready to post | built · MM-7 | `milly:groceries --text`. Ran it: dinners, then the sections. This is what MM-9 will post |
-| Be warned the list changed after the shop | built · MM-7 | `Plan::groceryListChangedAfterShopping()`, printed as a warning in the command's footer |
+| Get the same list as plain text, ready to post | built · MM-7, MM-20 | `milly:groceries --text`. Ran it: dinners, then the sections. This is what MM-9 will post — with the after-the-shop warning under the heading when the list moved, and the nights the plan actually holds (MM-20) |
+| Be warned the list changed after the shop | built · MM-7, MM-20 | `Plan::groceryListChangedAfterShopping()`, printed as a warning in the command's footer, on `/plan`, and in `--text` (MM-20) |
 | Cross an item off at the fridge, both phones seeing one tick | built · MM-8, **fix open: MM-24** | `/plan`, the list under the nights: `Plan::tick()` / `untick()` over `PlanGroceryItem::check()`, the page polling so a second phone catches up. Two-tab ticking checked in a real browser by the MM-8 session; not yet on two phones |
 | One line survives a re-roll with its tick | built · MM-7, MM-23 | `GroceryListBuilder::rebuild()` reconciles line by line; `unique (plan_id, merge_key)` stops two rebuilds storing one line twice |
 | The list is kept in step when a dinner changes | built · MM-7, **fix open: MM-24** | `MealPlanner` rebuilds inside its own transaction, so no caller has to remember — which is also the defect: a list failure can take the dinner change with it |

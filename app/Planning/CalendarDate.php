@@ -4,6 +4,7 @@ namespace App\Planning;
 
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
+use InvalidArgumentException;
 
 /**
  * Calendar dates, kept free of instants.
@@ -60,11 +61,34 @@ final class CalendarDate
     }
 
     /**
-     * A "YYYY-MM-DD" string as a calendar date.
+     * A "YYYY-MM-DD" string as a calendar date — and nothing else.
+     *
+     * Strict on purpose (MM-20). This used to hand the string to
+     * CarbonImmutable::parse(), which reads almost anything: "tomorrow" is a
+     * different day depending on when it is run, and "05/01/2026" is the 1st of
+     * May to PHP and the 5th of January to plenty of people who would type it.
+     * A date a person types is either a real calendar date written one way, or
+     * it is refused and they are told how to write it.
+     *
+     * Surrounding spaces are forgiven; a time, a different order, a missing
+     * leading zero or a day the month does not have ("2026-02-30", which PHP
+     * would quietly roll into March) are not.
+     *
+     * @throws InvalidArgumentException naming the format, so a caller can show it
      */
     public static function parse(string $date): CarbonImmutable
     {
-        return self::of(CarbonImmutable::parse($date));
+        $written = trim($date);
+
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $written, $parts) !== 1
+            || ! checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            throw new InvalidArgumentException(sprintf(
+                '"%s" is not a date written YYYY-MM-DD.',
+                $date,
+            ));
+        }
+
+        return CarbonImmutable::create((int) $parts[1], (int) $parts[2], (int) $parts[3], 0, 0, 0, 'UTC');
     }
 
     /**

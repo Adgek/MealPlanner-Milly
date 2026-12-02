@@ -186,9 +186,63 @@ it('says so when there is nothing to buy', function () {
         ->and($output)->toContain('Nothing to buy for this window');
 });
 
-it('refuses a shopping date it cannot read', function () {
-    [$status, $output] = groceriesWith('--shopping-date=not-a-date');
+it('refuses a shopping date that is not written YYYY-MM-DD', function (string $written) {
+    // MM-20: "tomorrow" and "05/01/2026" were both read as something.
+    [$status, $output] = groceriesWith('--shopping-date='.escapeshellarg($written));
 
     expect($status)->toBe(1)
-        ->and($output)->not->toBeEmpty();
+        ->and($output)->toContain('--shopping-date takes a date written YYYY-MM-DD, like 2026-01-14')
+        ->and($output)->not->toContain('No plan for');
+})->with([
+    'a word' => ['tomorrow'],
+    'US-style slashes' => ['05/01/2026'],
+    'not a date at all' => ['not-a-date'],
+]);
+
+it('carries the after-the-shop warning in the text a chat message carries', function () {
+    // MM-20, from the MM-7 review: `--text` is what MM-9 will post, and it was
+    // the one view of the list that left the warning out.
+    $chili = aDinnerNeeding('Chili', [['Ground beef', 1, 'lb', 'Meat']]);
+    $tacos = aDinnerNeeding('White Boy Tacos', [['Tortillas', 8, 'count', 'Dry goods']]);
+    $plan = aPlannedWindowOf($chili);
+
+    // The Sunday shop is at 10:00 am; this is the afternoon.
+    Carbon::setTestNow(Carbon::parse('2026-01-11 14:00:00', 'America/Toronto'));
+    (new MealPlanner)->chooseMeal(theNight($plan, 0), $tacos);
+
+    [$status, $output] = groceriesWith('--text');
+
+    expect($status)->toBe(0)
+        ->and($output)->toContain('The plan changed after the shop. Anything unticked may still need buying.');
+});
+
+it('says so when looking at the list made and saved it', function () {
+    // MM-20, from the MM-7 review: the first look at a window's list writes it,
+    // which is a read with a write behind it. It still writes — a list nobody
+    // has made is not one anybody is holding — but it no longer does it quietly.
+    $plan = aPlannedWindowOf(aDinnerNeeding('Chili', [['Ground beef', 1, 'lb', 'Meat']]));
+    $plan->forceFill(['grocery_list_changed_at' => null])->save();
+    $plan->groceryItems()->delete();
+
+    [, $output] = groceriesWith();
+
+    expect($output)->toContain('First look at this list, so it was made and saved just now.');
+
+    [, $again] = groceriesWith();
+
+    expect($again)->not->toContain('First look');
+});
+
+it('heads the list with the nights the plan holds, not the span around them', function () {
+    // MM-20: a plan that gave a night in the middle up to another plan (MM-6)
+    // keeps the window's first and last night, which is not a promise that it
+    // holds every night between.
+    $chili = aDinnerNeeding('Chili', [['Ground beef', 1, 'lb', 'Meat']]);
+    $plan = aPlannedWindowOf($chili, $chili, $chili);
+    theNight($plan, 1)->delete();
+
+    [, $output] = groceriesWith();
+
+    expect($output)->toContain('2 nights: Mon 12 Jan and Wed 14 Jan')
+        ->and($output)->not->toContain('3 nights');
 });

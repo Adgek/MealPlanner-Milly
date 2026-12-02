@@ -121,3 +121,65 @@ it('gives a night nothing fitted something to do about it', function () {
     expect(aCard(nothingFits: true)->deadEndAdvice())->toContain('put a dinner on by hand')
         ->and(aCard()->deadEndAdvice())->toBeNull();
 });
+
+it('puts the time the picker allowed beside the cook', function () {
+    // MM-20: the card used to show the week's time — "Milly · 60-min+ project"
+    // over a freezer meal on her solo night, a time the picker never allowed.
+    $card = new NightCard(
+        id: 7,
+        date: 'Sat 17 Jan',
+        cook: 'Milly',
+        timeAvailable: '15-min chaos (capped from 60-min+ project)',
+        dinner: 'Frozen minestrone (from the freezer)',
+    );
+
+    expect($card->cookAndTime())->toBe('Milly · 15-min chaos (capped from 60-min+ project)');
+});
+
+it('gives a night nobody cooks no time', function () {
+    $card = new NightCard(
+        id: 7,
+        date: 'Sun 18 Jan',
+        cook: 'Nobody',
+        timeAvailable: null,
+        dinner: 'Nobody cooking — Out for dinner',
+        overrideNote: 'Out for dinner',
+        overridesSchedule: true,
+        isNightOff: true,
+    );
+
+    expect($card->cookAndTime())->toBe('Nobody');
+});
+
+it('shows the planner’s note and the household’s reason as two things', function () {
+    // MM-20: the command let an override note hide "Kept Quick pasta: nothing
+    // else fits." The card keeps them apart, and labels whose words are whose.
+    $card = new NightCard(
+        id: 7,
+        date: 'Fri 16 Jan',
+        cook: 'Milly',
+        timeAvailable: '15-min chaos',
+        dinner: 'Quick pasta',
+        explanation: 'Kept Quick pasta: nothing else fits.',
+        overrideNote: 'Adrian at football',
+        overridesSchedule: true,
+    );
+
+    expect($card->explanation)->toBe('Kept Quick pasta: nothing else fits.')
+        ->and($card->householdNote())->toBe('Just this date: Adrian at football');
+});
+
+it('does not repeat the reason for a night off, which the dinner line already says', function () {
+    $card = new NightCard(
+        id: 7,
+        date: 'Sun 18 Jan',
+        cook: 'Nobody',
+        timeAvailable: null,
+        dinner: 'Nobody cooking — Out for dinner',
+        overrideNote: 'Out for dinner',
+        overridesSchedule: true,
+        isNightOff: true,
+    );
+
+    expect($card->householdNote())->toBeNull();
+});

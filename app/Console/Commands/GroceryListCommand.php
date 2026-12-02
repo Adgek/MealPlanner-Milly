@@ -2,15 +2,16 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Commands\Concerns\ReadsShoppingDate;
 use App\Grocery\GroceryLine;
 use App\Grocery\GroceryList;
 use App\Grocery\GroceryListBuilder;
+use App\Grocery\GroceryListText;
 use App\Grocery\GroceryListUpdate;
 use App\Grocery\GrocerySection;
 use App\Models\Plan;
-use App\Planning\CalendarDate;
 use App\Planning\MealPlanner;
-use App\Planning\ShoppingWindow;
+use App\Planning\NightRuns;
 use App\Settings\HouseholdSettings;
 use Illuminate\Console\Command;
 use Throwable;
@@ -25,6 +26,8 @@ use Throwable;
  */
 class GroceryListCommand extends Command
 {
+    use ReadsShoppingDate;
+
     protected $signature = 'milly:groceries
         {--shopping-date= : Show the list for this shopping day (YYYY-MM-DD) instead of the next one}
         {--rebuild : Make the list again from the plan as it stands, and say what moved}
@@ -58,7 +61,8 @@ class GroceryListCommand extends Command
         // A list nobody has ever made is not a list somebody is holding, so
         // making it now cannot overwrite anything — and one that has fallen behind
         // an edited recipe or off-ramp is worth correcting before it is read at
-        // the fridge.
+        // the fridge. That makes this read a write, which is a decision (MM-7,
+        // kept in MM-20) and not a secret: the footer says so whenever it wrote.
         $firstMake = ! $plan->hasGroceryList();
         $update = $this->option('rebuild') || $firstMake || $groceries->isStale($plan)
             ? $groceries->rebuild($plan)
@@ -75,25 +79,20 @@ class GroceryListCommand extends Command
         return self::SUCCESS;
     }
 
-    private function window(MealPlanner $planner): ShoppingWindow
-    {
-        $date = $this->option('shopping-date');
-
-        return $date === null
-            ? $planner->nextWindow()
-            : $planner->windowFor(CalendarDate::parse((string) $date));
-    }
-
     private function show(Plan $plan, GroceryList $list, ?GroceryListUpdate $update, bool $firstMake): void
     {
-        $window = $plan->window();
+        // The nights the plan holds, not the span its stored first and last
+        // night describe: a plan that gave a night in the middle up to another
+        // plan is not buying for it (MM-20).
+        $nights = $plan->nights->pluck('date')->all();
 
         $this->newLine();
         $this->line(sprintf(
-            '  <options=bold>Groceries for %s</> — %d nights: %s',
-            $window->shoppingDate->format('D j M'),
-            $window->nightCount(),
-            $window->label(),
+            '  <options=bold>Groceries for %s</> — %d %s: %s',
+            $plan->shopping_date->format('D j M'),
+            NightRuns::count($nights),
+            NightRuns::count($nights) === 1 ? 'night' : 'nights',
+            NightRuns::label($nights),
         ));
 
         if ($list->isEmpty()) {
@@ -150,17 +149,19 @@ class GroceryListCommand extends Command
         ));
 
         // Naming every line of a list that did not exist a moment ago is not
-        // news; being told the window is over and the list was left alone is.
-        if ($update !== null && (! $firstMake || $update->leftAlone !== null)) {
+        // news; being told the window is over and the list was left alone is —
+        // and so is being told that looking just saved something (MM-20).
+        if ($update !== null && $firstMake && $update->leftAlone === null) {
+            $this->line('  <comment>First look at this list, so it was made and saved just now.</comment>');
+        } elseif ($update !== null) {
             $this->line('  <comment>'.$update->summary().'</comment>');
         }
 
-        // The warning MM-8 will show on the page: the list moved after the shop.
+        // The warning the plan page shows too, and `--text` carries: the list
+        // moved after the shop.
         if ($plan->groceryListChangedAfterShopping()) {
             $this->newLine();
-            $this->components->warn(
-                'The plan changed after the shop. Anything unticked may still need buying.',
-            );
+            $this->components->warn(GroceryListText::CHANGED_AFTER_SHOPPING);
         }
 
         $this->newLine();

@@ -220,10 +220,75 @@ it('fails with a readable message when the weekly schedule is incomplete', funct
         ->and(Plan::count())->toBe(0);
 });
 
-it('fails with a readable message on a date it cannot read', function () {
-    [$status] = plannedWith('--shopping-date=not-a-date');
+it('refuses a shopping date that is not written YYYY-MM-DD, and says how to write one', function (string $written) {
+    // MM-20: "tomorrow" was accepted, and "05/01/2026" planned the 1st of May —
+    // PHP reads slashes US-style. Only a string it could not read at all was
+    // refused. Now anything but a real calendar date is refused, out loud, and
+    // nothing is planned.
+    Recipe::factory()->count(3)->create();
 
-    expect($status)->toBe(1);
+    [$status, $output] = plannedWith('--shopping-date='.escapeshellarg($written));
+
+    expect($status)->toBe(1)
+        ->and($output)->toContain('--shopping-date takes a date written YYYY-MM-DD, like 2026-01-14')
+        ->and($output)->toContain('"'.$written.'"')
+        ->and($output)->not->toContain('Shopping ')
+        ->and(Plan::count())->toBe(0);
+})->with([
+    'a word' => ['tomorrow'],
+    'US-style slashes' => ['05/01/2026'],
+    'a day the month does not have' => ['2026-02-30'],
+    'not a date at all' => ['not-a-date'],
+]);
+
+it('prints the time the picker allowed on a capped solo night, and the time it was capped from', function () {
+    // MM-20: a 60-minute Monday my partner is on her own for printed as
+    // "60-min+ project" — while the picker only allowed 15 minutes, which is the
+    // only reason the freezer meal could land on it.
+    theWeekIs([Weekday::Monday->value => [CookAssignment::Partner, EffortTier::Project60]], CookAssignment::Nobody);
+    FreezerItem::factory()->portions(3)->create(['name' => 'Frozen minestrone']);
+
+    [, $output] = plannedWith();
+
+    expect($output)->toContain('Frozen minestrone (from the freezer)')
+        ->and($output)->toContain('15-min chaos (capped from 60-min+ project)')
+        // The week's hour appears only as what it was capped from.
+        ->and(substr_count($output, '60-min+ project'))->toBe(1);
+});
+
+it('prints no time for a night nobody cooks', function () {
+    theWeekIs([Weekday::Monday->value => [CookAssignment::Me, EffortTier::Workhorse30]], CookAssignment::Nobody, EffortTier::Project60);
+    Recipe::factory()->create(['cookable_by' => CookableBy::Me, 'effort_tier' => EffortTier::Workhorse30]);
+
+    [, $output] = plannedWith();
+
+    expect($output)->toContain('30-min workhorse')
+        ->and($output)->not->toContain('60-min+ project');
+});
+
+it('prints the planner’s note on a night that also has the household’s reason', function () {
+    // MM-20: the household's override note was printed instead of the
+    // planner's, so "Kept Quick pasta: nothing else fits." vanished on exactly
+    // the night the household had changed.
+    theWeekIs([], CookAssignment::Partner, EffortTier::Chaos15);
+    Recipe::factory()->count(3)->sequence(
+        ['name' => 'Quick pasta'],
+        ['name' => 'Pupusas'],
+        ['name' => 'Rice and beans'],
+    )->create([
+        'cookable_by' => CookableBy::Partner,
+        'effort_tier' => EffortTier::Chaos15,
+    ]);
+    $planner = new MealPlanner;
+    $plan = $planner->planWindow(seed: 1);
+    $planner->setOverride(theNight($plan, 0), note: 'Adrian at football');
+    $planner->rerollNight(theNight($plan, 0));
+    $kept = theNight($plan, 0)->load('recipe')->recipe->name;
+
+    [, $output] = plannedWith();
+
+    expect($output)->toContain('* Adrian at football')
+        ->and($output)->toContain("Kept {$kept}: nothing else fits.");
 });
 
 it('gives the reason nothing fits in the household’s own words', function () {

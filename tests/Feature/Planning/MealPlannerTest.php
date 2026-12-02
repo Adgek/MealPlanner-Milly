@@ -454,6 +454,41 @@ it('clears a night and its freezer portion when nobody is cooking', function () 
         ->and($soup->refresh()->portions_left)->toBe(1);
 });
 
+it('keeps the household’s reason for a night off out of the planner’s note', function () {
+    // MM-20: `pick_note` is the planner talking and `override_note` the
+    // household (the pick_note migration says so in as many words). A night off
+    // copied one into the other, so every reader printed "Out for dinner" twice.
+    Recipe::factory()->count(3)->create(['effort_tier' => EffortTier::Workhorse30]);
+    $planner = new MealPlanner;
+    $night = $planner->setOverride($planner->planWindow()->nights[0], cook: CookAssignment::Nobody, note: 'Out for dinner');
+
+    expect($night->refresh()->selection)->toBe(NightSelection::NightOff)
+        ->and($night->override_note)->toBe('Out for dinner')
+        ->and($night->pick_note)->toBeNull()
+        ->and($planner->picksFor($night->plan)[0]->explain(HouseholdSettings::cookLabel(...)))->toBeNull();
+
+    // And a week that has nobody cooking says nothing in the planner's voice either.
+    theWeekIs([], CookAssignment::Nobody);
+    $planner->planWindow(replan: true);
+
+    expect(PlanNight::query()->whereNotNull('pick_note')->count())->toBe(0);
+});
+
+it('carries the time the picker allowed onto a saved night', function () {
+    // MM-20: a pick read back off the database knows the solo cap too, so a
+    // saved plan prints the time the picker used, not the week's.
+    theWeekIs([Weekday::Monday->value => [CookAssignment::Partner, EffortTier::Project60]], CookAssignment::Nobody);
+    Recipe::factory()->create(['cookable_by' => CookableBy::Partner, 'effort_tier' => EffortTier::Chaos15]);
+    $planner = new MealPlanner;
+
+    $monday = $planner->picksFor($planner->planWindow())[0];
+
+    expect($monday->night->timeBudget)->toBe(EffortTier::Project60)
+        ->and($monday->timeAvailable)->toBe(EffortTier::Chaos15)
+        ->and($monday->timeLabel())->toBe('15-min chaos (capped from 60-min+ project)')
+        ->and($planner->pickFor(theNight($planner->planFor($planner->nextWindow()), 0))->timeAvailable)->toBe(EffortTier::Chaos15);
+});
+
 it('leaves a locked night alone when its date is overridden', function () {
     // A lock outranks the picking rules: the household wants this dinner on this
     // night, and an override that still leaves somebody cooking does not take it

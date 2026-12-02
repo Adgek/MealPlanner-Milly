@@ -159,10 +159,8 @@ final class NothingFitsReason
         // more useful fact than which nights the freezer is saved for.
         $parts[] = match (true) {
             $this->freezerInStash === 0 => 'the freezer stash is empty',
-            ! $this->freezerAllowed => sprintf(
-                'freezer meals are kept for %s nights',
-                EffortTier::Chaos15->label(),
-            ),
+            // Solo nights and chaos nights, whatever the cap is set to (MM-18).
+            ! $this->freezerAllowed => 'freezer meals are kept for solo nights and 15-min chaos nights',
             $this->freezerTaken > 0 && $this->freezerEmpty === 0 => 'the freezer meals left are already spoken for this window',
             default => 'no freezer meal has a portion left',
         };

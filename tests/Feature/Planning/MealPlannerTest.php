@@ -644,11 +644,11 @@ it('starts with the picking rules docs/decisions.md records', function () {
 
     expect($rules->partnerSoloEffortCap)->toBe(EffortTier::Chaos15)
         ->and($rules->varietyLookbackDays)->toBe(21)
-        ->and($rules->freezerMealsOnChaosNightsOnly)->toBeTrue();
+        ->and($rules->freezerMealsOnSoloOrChaosNightsOnly)->toBeTrue();
 });
 
 it('lets the household open the freezer on any night from Settings', function () {
-    HouseholdSettings::set(HouseholdSettings::KEY_FREEZER_MEALS_ON_CHAOS_NIGHTS_ONLY, false);
+    HouseholdSettings::set(HouseholdSettings::KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY, false);
     theWeekIs([Weekday::Monday->value => [CookAssignment::Me, EffortTier::Project60]], CookAssignment::Nobody);
     FreezerItem::factory()->portions(2)->create(['name' => 'Frozen minestrone']);
 
@@ -795,4 +795,56 @@ it('keeps a locked night that nothing fitted', function () {
     $planner->planWindow();
 
     expect($locked->refresh()->nothingFits())->toBeTrue();
+});
+
+it('keeps the stash open on her solo nights when the household raises the cap', function () {
+    // MM-18: at 30 minutes a solo night with five portions in the freezer and an
+    // empty vault used to come out "nothing fits, freezer meals are kept for 15-min
+    // chaos nights". The stash is for her solo nights whatever the cap is set to.
+    HouseholdSettings::set(HouseholdSettings::KEY_PARTNER_SOLO_EFFORT_CAP, EffortTier::Workhorse30->value);
+    theWeekIs([], CookAssignment::Partner, EffortTier::Project60);
+    FreezerItem::factory()->portions(5)->create(['name' => 'Frozen minestrone']);
+
+    $night = (new MealPlanner)->planWindow()->nights[0];
+
+    expect($night->selection)->toBe(NightSelection::FreezerItem)
+        ->and($night->freezerItem->name)->toBe('Frozen minestrone');
+});
+
+it('says the same time for a raised-cap stash meal as the picker allowed', function () {
+    // MM-20: the time label, the plan page and milly:plan all read the time the
+    // picker allowed. Raising the cap changes that time and nothing else, so the
+    // freezer meal on her 60-minute Saturday reads "30-min workhorse (capped from 60-min+ project)".
+    HouseholdSettings::set(HouseholdSettings::KEY_PARTNER_SOLO_EFFORT_CAP, EffortTier::Workhorse30->value);
+    theWeekIs([], CookAssignment::Partner, EffortTier::Project60);
+    FreezerItem::factory()->portions(5)->create(['name' => 'Frozen minestrone']);
+
+    $planner = new MealPlanner;
+    $plan = $planner->planWindow();
+
+    expect($planner->picksFor($plan)[0]->timeLabel())
+        ->toBe('30-min workhorse (capped from 60-min+ project)');
+});
+
+it('remembers the last night a portion of the stash was spent on', function () {
+    // Recency for a stash item is the night that holds its portion. The pool reads
+    // it straight off the plan, so the next window sees a portion planned on
+    // Wednesday as spent on Wednesday, without waiting for the night to pass.
+    theWeekIs([], CookAssignment::Partner, EffortTier::Chaos15);
+    FreezerItem::factory()->portions(3)->create(['name' => 'Frozen minestrone']);
+    $planner = new MealPlanner;
+    $plan = $planner->planWindow();
+
+    $spentOn = $plan->nights->filter(fn (PlanNight $night) => $night->selection === NightSelection::FreezerItem)
+        ->map(fn (PlanNight $night) => $night->date->toDateString())
+        ->sort()
+        ->last();
+
+    expect($spentOn)->not->toBeNull()
+        ->and(MealPool::fromVault()->freezerMeals()[0]->lastCookedOn()?->toDateString())->toBe($spentOn);
+
+    // Releasing the portion (a re-roll, or a plan being deleted) takes the spend back out.
+    PlanNight::query()->where('holds_freezer_portion', true)->update(['holds_freezer_portion' => false]);
+
+    expect(MealPool::fromVault()->freezerMeals()[0]->lastCookedOn())->toBeNull();
 });

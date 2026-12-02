@@ -75,7 +75,7 @@ it('offers a typed default for every starting setting', function () {
         'low_freezer_stash_portions',
         'variety_lookback_days',
         'partner_solo_effort_cap',
-        'freezer_meals_on_chaos_nights_only',
+        'freezer_meals_on_solo_or_chaos_nights_only',
         'store_section_order',
     ]);
 });
@@ -92,7 +92,7 @@ it('reads the starting settings without any rows in the table', function () {
         ->and(HouseholdSettings::lowFreezerStashPortions())->toBe(2)
         ->and(HouseholdSettings::varietyLookbackDays())->toBe(21)
         ->and(HouseholdSettings::partnerSoloEffortCap())->toBe(EffortTier::Chaos15)
-        ->and(HouseholdSettings::freezerMealsOnChaosNightsOnly())->toBeTrue()
+        ->and(HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly())->toBeTrue()
         // Empty until the household writes their walk round the store down: the
         // grocery list is alphabetical by section in the meantime (MM-7).
         ->and(HouseholdSettings::storeSectionOrder())->toBe([]);
@@ -194,4 +194,15 @@ it('reads the date it is given, whatever time zone it carries', function () {
     $fromLocal = HouseholdSettings::at('18:00', Carbon::parse('2026-01-14 09:30', 'Europe/Berlin'));
 
     expect($fromDateCast->eq($fromLocal))->toBeTrue();
+});
+
+it('moves a household’s stored freezer choice to the renamed setting', function () {
+    // The rename (MM-18). A household that turned the freezer rule off must keep it
+    // off: the seeder would otherwise write the default `true` under the new key.
+    Setting::query()->create(['key' => 'freezer_meals_on_chaos_nights_only', 'value' => false]);
+
+    (require database_path('migrations/2026_12_04_000001_rename_freezer_setting_for_solo_nights.php'))->up();
+
+    expect(HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly())->toBeFalse()
+        ->and(Setting::query()->where('key', 'freezer_meals_on_chaos_nights_only')->exists())->toBeFalse();
 });

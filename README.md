@@ -33,8 +33,8 @@ Working today:
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
   they have, narrowing a solo night (and printing the time it narrowed it to), holding
-  a freezer portion — and says why a night came out empty, beside your own reason for
-  a night you changed.
+  a freezer portion (on her solo nights, whatever her cap, and on 15-minute nights) —
+  and says why a night came out empty, beside your own reason for a night you changed.
 - **The grocery list**, from a terminal: `php artisan milly:groceries` merges the
   window's ingredients (`1 lb + 1 lb` becomes `2 lb`), adds the kid backup foods,
   keeps the pantry basics in a short "check you have" section, and warns when the

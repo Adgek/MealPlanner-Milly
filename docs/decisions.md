@@ -226,7 +226,9 @@ will be "wrong in a way nobody notices until dinner" are unit-tested on their ow
 
 - **Three more settings, not constants.** `variety_lookback_days` (21),
   `partner_solo_effort_cap` (15-min chaos) and
-  `freezer_meals_on_chaos_nights_only` (true). `PlanningRules::fromSettings()`
+  `freezer_meals_on_chaos_nights_only` (true; MM-18 renamed it
+  `freezer_meals_on_solo_or_chaos_nights_only` and changed what the gate reads, see
+  "What MM-18 added"). `PlanningRules::fromSettings()`
   reads them, and the picker takes them as plain values so a rule can be tested at
   a setting the household hasn't chosen. The Settings page (MM-4) can expose them
   whenever the household wants to turn a dial; nothing breaks until it does.
@@ -1168,3 +1170,103 @@ MM-11 and MM-12 add work to the same list, so **this is the decision they build 
   hidden. Every test runs inside the suite's own transaction, so the planner always
   takes its "nested" branch under test; the top-level branch (a deadlock with no
   caller transaction, which is reported) is checked by reading the code, not by a test.
+
+## What MM-18 added (the stash is spent the way the household would)
+
+MM-6 made a freezer meal weigh as a recipe never cooked, which is the maximum, so it
+came up on about 43% of a chaos night's draws on its own, and it was gated to 15
+minutes while the solo cap was a separate setting. Two measured faults, both fixed
+here: the stash drew at the ceiling on every night, and raising the solo cap to 30
+minutes shut the stash ("freezer meals are kept for 15-min chaos nights" on a solo
+night with five portions in the freezer). Demo: [`docs/demos/MM-18.md`](demos/MM-18.md).
+
+- **"Recently cooked" for a stash item is the last night one of its portions was spent
+  on.** The stash's recency is the latest `plan_nights.date` among the nights that
+  hold one of its portions (`holds_freezer_portion`). `MealPool::fromVault()` reads it,
+  and `FreezerOption::lastCookedOn()` carries it. The weight is the recipes' own
+  formula: one ticket per day since, up to the lookback, and the maximum for a stash
+  item never spent. So a stash item draws like a recipe with the same history.
+
+  **Why this record and not meal history.** It was the MM-3 question the ticket raised,
+  and meal history is the wrong place for it:
+  - `recordPastNightsAsCooked()` writes recipes only, and only for nights that have
+    gone by (it skips freezer nights on purpose; see MM-21's row in
+    `docs/use-cases.md`). A portion planned for Wednesday's night would therefore read
+    as never eaten when the Thursday window is planned on Wednesday, which is the
+    moment the stash drains. The reservation is known the moment it is planned.
+  - The reservation is already the stash's record of spending: the count moves when a
+    night is planned, and a re-roll or a deleted plan gives the portion back. A
+    recency read off the same flag goes back with it. A history row could not be taken
+    back on a re-roll without a second write path.
+  - Making `meal_history` hold freezer rows would make `recipe_id` nullable and add a
+    second writer to record what the holds already say.
+
+  **Known edges, accepted rather than fixed:**
+  - Only the **latest** held night counts. A portion planned for a later night, in a
+    window planned after this one (a re-roll of an earlier night), reads as spent that
+    later day, so the stash is damped for the earlier night as a meal eaten that day
+    would be. An earlier spend underneath a later one is not counted.
+  - Deleting a plan releases its holds, so a portion spent on a deleted plan stops
+    counting. A plan is the record of who cooked, so deleting one forgets that.
+
+- **The gate is "my partner's solo night, or 15 minutes", not "15 minutes".**
+  `PlanningRules::allowsFreezerMealOn(NightBrief)` opens the stash when the cook is
+  my partner alone, and on any night with 15 minutes in it. AppPlan.md says the stash is
+  "for my partner's solo nights or chaos nights", and it is the only place the freezer
+  rule is written down. The gate no longer reads the solo cap at all: the cap sets how
+  much time she has on her own, not whether it is her night.
+
+  **So the two settings do not have to agree, and nothing needs validating together.**
+  Raising `partner_solo_effort_cap` changes the time a solo night is given (and what
+  the picker can fit), never whether the stash is open. On a solo night the time
+  available is at most the cap, so "solo" covers every solo case. A shared night is
+  gated as before: a 30-minute Together night still gets no freezer meal, whatever the
+  cap says.
+
+- **The setting is renamed `freezer_meals_on_solo_or_chaos_nights_only` (default `true`).**
+  `freezer_meals_on_chaos_nights_only` could not say solo nights, and MM-22 would put
+  the wrong words on the Settings page. Migration `2026_12_04_000001` moves a stored
+  value to the new key, so a household that turned the rule off keeps it off: the seeder
+  only ever adds a missing key, so without the copy the new key would come back `true`.
+  Accessor `HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly()`; property
+  `PlanningRules::$freezerMealsOnSoloOrChaosNightsOnly`. `partner_solo_effort_cap` keeps
+  its name and its default (15-min chaos).
+
+- **The reason says what the gate now is.** A night nothing fitted because the stash is
+  shut reads "freezer meals are kept for solo nights and 15-min chaos nights". It names
+  no cook, so it needs no labeller, and the stored reason is unchanged in shape.
+
+- **For MM-22 (the Settings page), what it has to show:**
+  - `freezer_meals_on_solo_or_chaos_nights_only`: a yes/no, default on, labelled for
+    what it does: the freezer is kept for her solo nights and 15-minute nights, and
+    turning it off lets a freezer meal come up on any night. It is seeded and read
+    under the new key; the old key is gone after the migration.
+  - `partner_solo_effort_cap`: say it is the most time she has on her own. Raising it
+    does **not** close the stash any more, so the page need not warn about that.
+  - Both are "next plan" settings, as MM-4 promises for every setting.
+
+- **MM-20 stays consistent without new code.** The time a night is given is still
+  `PlanningRules::timeAvailableOn()`, which this change did not touch. A stash meal on a
+  raised-cap solo night reads `30-min workhorse (capped from 60-min+ project)` on
+  `Pick::timeLabel()`, on `milly:plan`'s Time column, and on the `/plan` card. Tests pin
+  all three (`MealPlannerTest`, `PlanWindowCommandTest`, `PlanPageTest`).
+
+- **What it does not do, and what it does not settle:**
+  - **How fast the stash is spent is now the rotation of the vault, not a fixed rate.**
+    The demo (below) shows it: with four quick partner recipes the stash took two to
+    three of four portions over 14 solo nights before this change and about the same
+    after. What changes is the night after a spend: a portion spent last night is one
+    ticket, not the maximum. AppPlan.md does not say how many portions a fortnight of
+    solo nights should use. If the household wants a ceiling per week, that is a new
+    rule for them to choose, and this ticket does not invent one.
+  - Restocking the stash from kitchen projects is MM-12, and so is the low-stash
+    warning.
+  - Recipes still take recency from meal history, which is written only for nights that
+    have gone by, so a recipe planned on the last night of one window is not yet in
+    history when the next window is planned. This is MM-6's behaviour, not changed here;
+    MM-21 owns the history write.
+  - `milly:plan` and `/plan` show what the picker allowed, and a freezer meal is still
+    chosen only by the weights that the ratio tests pin down (`NightPickerTest`: a stash
+    item spent yesterday draws at about a tenth of a never-cooked recipe; spent three
+    days ago, at the same rate as a recipe eaten three days ago; spent longer ago than
+    the lookback, at the ceiling).

@@ -580,3 +580,19 @@ it('says the list could not be made, and shows the one last made, rather than a 
         ->assertSee('Ground beef — 1 lb')
         ->assertDontSee('Ground beef — 2 lb');
 });
+
+it('shows the same capped time on the plan card for a freezer meal once the solo cap is raised', function () {
+    // MM-18 + MM-20: at 30 minutes the stash stays open, and the card says the time
+    // the picker allowed beside the cook, as it does for a recipe.
+    HouseholdSettings::set(HouseholdSettings::KEY_COOK_NAMES, ['me' => 'Adrian', 'partner' => 'Milly']);
+    HouseholdSettings::set(HouseholdSettings::KEY_PARTNER_SOLO_EFFORT_CAP, EffortTier::Workhorse30->value);
+    theWeekIs([Weekday::Monday->value => [CookAssignment::Partner, EffortTier::Project60]], CookAssignment::Nobody);
+    FreezerItem::factory()->portions(3)->create(['name' => 'Frozen minestrone']);
+
+    (new MealPlanner)->planWindow();
+
+    Livewire::test(Plan::class)
+        ->assertSee('Frozen minestrone')
+        ->assertSee('Milly · 30-min workhorse (capped from 60-min+ project)')
+        ->assertDontSee('Nothing fits');
+});

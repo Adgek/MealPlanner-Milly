@@ -234,11 +234,133 @@ it('lets a household open the freezer on any night', function () {
         aNight('2026-01-12', CookAssignment::Together, EffortTier::Workhorse30),
         [aRecipe(1, name: 'Bulgogi')],
         [aFreezerMeal(1, 4, name: 'Frozen minestrone')],
-        rules: theRules(freezerMealsOnChaosNightsOnly: false),
+        rules: theRules(freezerMealsOnSoloOrChaosNightsOnly: false),
     );
 
     expect($outcomes)->toContain('Bulgogi')
         ->and($outcomes)->toContain('Frozen minestrone');
+});
+
+/**
+ * How often each meal comes up over many seeds, keyed by what the night says.
+ *
+ * Counts rather than the set of outcomes: a ratio test is about how often, and a
+ * set would hide a stash that comes up on every fifth night.
+ *
+ * @return array<string, int>
+ */
+function countOutcomes(NightBrief $night, array $recipes, array $freezerMeals = [], int $rolls = 2000): array
+{
+    $counts = [];
+
+    for ($seed = 1; $seed <= $rolls; $seed++) {
+        $pick = (new NightPicker(theRules()))->pick(
+            $night,
+            new MealPool($recipes, $freezerMeals),
+            new SeededRandom($seed),
+        );
+
+        $name = $pick->selection === NightSelection::NothingFits
+            ? 'nothing fits'
+            : (string) $pick->mealName;
+
+        $counts[$name] = ($counts[$name] ?? 0) + 1;
+    }
+
+    return $counts;
+}
+
+it('does not give a stash item the top of the draw just because nothing records it being eaten', function () {
+    // The MM-18 measurement: one stash item and four quick recipes, all of them
+    // cooked 3 to 9 days ago, on a solo chaos night. The stash used to take 43% of
+    // the nights on its own (it counted as never cooked, the maximum weight). Spent
+    // yesterday it is one ticket, against 4 to 10 for the recipes: about 7%.
+    $counts = countOutcomes(
+        aNight('2026-01-20', CookAssignment::Partner, EffortTier::Chaos15),
+        [
+            aRecipe(1, CookableBy::Partner, EffortTier::Chaos15, lastCookedOn: '2026-01-17', name: 'Pasta'),
+            aRecipe(2, CookableBy::Both, EffortTier::Chaos15, lastCookedOn: '2026-01-15', name: 'Noodles'),
+            aRecipe(3, CookableBy::Both, EffortTier::Chaos15, lastCookedOn: '2026-01-13', name: 'Pupusas'),
+            aRecipe(4, CookableBy::Partner, EffortTier::Chaos15, lastCookedOn: '2026-01-11', name: 'Eggs'),
+        ],
+        [aFreezerMeal(1, 5, name: 'Frozen minestrone', lastSpentOn: '2026-01-19')],
+    );
+
+    $stashShare = ($counts['Frozen minestrone'] ?? 0) / 2000;
+
+    expect($stashShare)->toBeLessThan(0.10)
+        ->and($stashShare)->toBeGreaterThan(0.03);
+});
+
+it('weighs a stash item like a recipe eaten on the same day', function () {
+    // The same history on both sides: a recipe and a stash item each spent three
+    // days before the night. Whatever the draw favours, it favours them equally.
+    $counts = countOutcomes(
+        aNight('2026-01-20', CookAssignment::Together, EffortTier::Chaos15),
+        [aRecipe(1, effort: EffortTier::Chaos15, lastCookedOn: '2026-01-17', name: 'Bulgogi')],
+        [aFreezerMeal(1, 5, name: 'Frozen minestrone', lastSpentOn: '2026-01-17')],
+    );
+
+    $ratio = $counts['Frozen minestrone'] / $counts['Bulgogi'];
+
+    expect($ratio)->toBeGreaterThan(0.85)
+        ->and($ratio)->toBeLessThan(1.15);
+});
+
+it('lets a stash item that was spent yesterday come back far less often than a meal never cooked', function () {
+    // Before MM-18 these two were tied at the maximum: the stash never counted as
+    // spent, so it drew as often as a recipe nobody has ever made.
+    $counts = countOutcomes(
+        aNight('2026-01-20', CookAssignment::Together, EffortTier::Chaos15),
+        [aRecipe(1, effort: EffortTier::Chaos15, name: 'Never cooked')],
+        [aFreezerMeal(1, 5, name: 'Frozen minestrone', lastSpentOn: '2026-01-19')],
+    );
+
+    // Two tickets for the stash against twenty-two for the recipe.
+    expect($counts['Never cooked'] / $counts['Frozen minestrone'])->toBeGreaterThan(5);
+});
+
+it('treats a stash item spent longer ago than the lookback as overdue, like any meal', function () {
+    $counts = countOutcomes(
+        aNight('2026-04-01', CookAssignment::Together, EffortTier::Chaos15),
+        [aRecipe(1, effort: EffortTier::Chaos15, lastCookedOn: '2026-01-01', name: 'Bulgogi')],
+        [aFreezerMeal(1, 5, name: 'Frozen minestrone', lastSpentOn: '2026-01-02')],
+    );
+
+    $ratio = $counts['Frozen minestrone'] / $counts['Bulgogi'];
+
+    expect($ratio)->toBeGreaterThan(0.85)
+        ->and($ratio)->toBeLessThan(1.15);
+});
+
+it('opens the stash on a partner solo night at any solo cap', function () {
+    // The cap sets how much time she gets on her own, not whether it is her night.
+    // Raising it from 15 to 30 or 60 minutes must not shut the stash.
+    foreach ([EffortTier::Chaos15, EffortTier::Workhorse30, EffortTier::Project60] as $cap) {
+        $outcomes = everyOutcome(
+            aNight('2026-01-13', CookAssignment::Partner, EffortTier::Project60),
+            [aRecipe(1, CookableBy::Me, EffortTier::Chaos15, name: 'Not hers')],
+            [aFreezerMeal(1, 3, name: 'Frozen minestrone')],
+            rules: theRules(partnerSoloEffortCap: $cap),
+        );
+
+        expect($outcomes)->toBe(['Frozen minestrone'], "cap {$cap->value}");
+    }
+});
+
+it('keeps the stash shut on a shared night at any solo cap', function () {
+    // The gate is about her solo nights and chaos nights. A shared hour is neither,
+    // however far the cap is raised.
+    foreach ([EffortTier::Chaos15, EffortTier::Workhorse30, EffortTier::Project60] as $cap) {
+        $outcomes = everyOutcome(
+            aNight('2026-01-13', CookAssignment::Together, EffortTier::Project60),
+            [aRecipe(1, effort: EffortTier::Project60, name: 'Bulgogi')],
+            [aFreezerMeal(1, 3, name: 'Frozen minestrone')],
+            rules: theRules(partnerSoloEffortCap: $cap),
+        );
+
+        expect($outcomes)->toBe(['Bulgogi'], "cap {$cap->value}");
+    }
 });
 
 it('does not use a meal the window has already taken', function () {
@@ -406,7 +528,7 @@ it('reads a stored reason back as the reason it was', function () {
         ->toBe($pick->reason->render(fn (CookAssignment $cook) => $cook->label()));
 });
 
-it('says when the freezer is being kept for chaos nights', function () {
+it('says when the freezer is kept for solo and chaos nights', function () {
     $pick = (new NightPicker(theRules()))->pick(
         aNight('2026-01-12', CookAssignment::Me, EffortTier::Workhorse30),
         new MealPool([aRecipe(1, CookableBy::Partner)], [aFreezerMeal(1, 5)]),
@@ -415,7 +537,7 @@ it('says when the freezer is being kept for chaos nights', function () {
 
     expect(theReasonFor($pick))->toBe(
         'Nothing fits a 30-min workhorse night with Me cooking: '
-        .'1 of 1 recipes are not tagged for Me; freezer meals are kept for 15-min chaos nights.'
+        .'1 of 1 recipes are not tagged for Me; freezer meals are kept for solo nights and 15-min chaos nights.'
     );
 });
 

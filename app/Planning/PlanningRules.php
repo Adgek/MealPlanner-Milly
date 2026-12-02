@@ -10,7 +10,7 @@ use App\Settings\HouseholdSettings;
  *
  * Every one of these is a Settings value with a starting default, not a constant
  * (AGENTS.md): how strict my partner's solo nights are, how long a meal counts as
- * recently cooked, and whether the freezer stash is reserved for chaos nights.
+ * recently cooked, and whether the freezer stash is reserved for solo and chaos nights.
  * The picker takes them as plain values so the rules can be tested at any
  * setting, including ones the household hasn't chosen.
  */
@@ -26,9 +26,11 @@ final class PlanningRules
          */
         public readonly int $varietyLookbackDays,
         /**
-         * Spend a freezer portion only on a night with 15 minutes in it.
+         * Spend a freezer portion only on my partner's solo nights and on 15-minute
+         * chaos nights (AppPlan.md: the stash is "for my partner's solo nights or
+         * chaos nights").
          */
-        public readonly bool $freezerMealsOnChaosNightsOnly,
+        public readonly bool $freezerMealsOnSoloOrChaosNightsOnly,
     ) {}
 
     /**
@@ -39,7 +41,7 @@ final class PlanningRules
         return new self(
             partnerSoloEffortCap: HouseholdSettings::partnerSoloEffortCap(),
             varietyLookbackDays: HouseholdSettings::varietyLookbackDays(),
-            freezerMealsOnChaosNightsOnly: HouseholdSettings::freezerMealsOnChaosNightsOnly(),
+            freezerMealsOnSoloOrChaosNightsOnly: HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly(),
         );
     }
 
@@ -63,13 +65,23 @@ final class PlanningRules
 
     /**
      * May a freezer portion be spent on this night?
+     *
+     * With the rule on, yes on my partner's solo nights and on any night with 15
+     * minutes in it. The gate does not read the solo cap: the cap decides how much
+     * time she has on her own, not whether it is her night, so raising it cannot
+     * shut the stash (MM-18). On a solo night the time available is never more
+     * than the cap, so "solo" is the whole of the solo case.
      */
-    public function allowsFreezerMealOn(EffortTier $timeAvailable): bool
+    public function allowsFreezerMealOn(NightBrief $night): bool
     {
-        if (! $this->freezerMealsOnChaosNightsOnly) {
+        if (! $this->freezerMealsOnSoloOrChaosNightsOnly) {
             return true;
         }
 
-        return $timeAvailable->minutes() <= EffortTier::Chaos15->minutes();
+        if ($night->isPartnerSolo()) {
+            return true;
+        }
+
+        return $this->timeAvailableOn($night)->minutes() <= EffortTier::Chaos15->minutes();
     }
 }

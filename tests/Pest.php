@@ -86,12 +86,13 @@ function aRecipe(
     );
 }
 
-function aFreezerMeal(int $id, int $portionsLeft = 2, ?string $name = null): FreezerOption
+function aFreezerMeal(int $id, int $portionsLeft = 2, ?string $name = null, ?string $lastSpentOn = null): FreezerOption
 {
     return new FreezerOption(
         id: $id,
         name: $name ?? "Freezer meal {$id}",
         portionsLeft: $portionsLeft,
+        lastSpentOn: $lastSpentOn === null ? null : CarbonImmutable::parse($lastSpentOn),
     );
 }
 
@@ -152,12 +153,12 @@ function aNothingFitsReason(
 function theRules(
     EffortTier $partnerSoloEffortCap = EffortTier::Chaos15,
     int $varietyLookbackDays = 21,
-    bool $freezerMealsOnChaosNightsOnly = true,
+    bool $freezerMealsOnSoloOrChaosNightsOnly = true,
 ): PlanningRules {
     return new PlanningRules(
         partnerSoloEffortCap: $partnerSoloEffortCap,
         varietyLookbackDays: $varietyLookbackDays,
-        freezerMealsOnChaosNightsOnly: $freezerMealsOnChaosNightsOnly,
+        freezerMealsOnSoloOrChaosNightsOnly: $freezerMealsOnSoloOrChaosNightsOnly,
     );
 }
 

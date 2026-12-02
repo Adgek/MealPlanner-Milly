@@ -4,6 +4,7 @@ namespace App\Planning;
 
 use App\Models\FreezerItem;
 use Carbon\CarbonImmutable;
+use DateTimeInterface;
 
 /**
  * One line of the freezer stash, as the picker sees it.
@@ -13,23 +14,32 @@ use Carbon\CarbonImmutable;
  * and reheating is a chaos-night job by definition (AppPlan.md, "Time / Effort
  * Tier"). What it does have is a portion count, and planning a night spends one.
  *
- * It carries no history: meal_history records recipes, and a spent portion is
- * already the record that a freezer meal was used.
+ * Its recency is the last night one of its portions was spent on (MM-18). Meal
+ * history records recipes only, so the stash reads its own record: the night that
+ * holds a portion (`plan_nights.holds_freezer_portion`), which is the same record
+ * the stash count already moves on. A portion planned for a later night reads as
+ * spent that day, the way a recipe eaten that day does.
  */
 final class FreezerOption implements MealOption
 {
+    public readonly ?CarbonImmutable $lastSpentOn;
+
     public function __construct(
         public readonly int $id,
         public readonly string $name,
         public readonly int $portionsLeft,
-    ) {}
+        ?DateTimeInterface $lastSpentOn = null,
+    ) {
+        $this->lastSpentOn = $lastSpentOn === null ? null : CalendarDate::of($lastSpentOn);
+    }
 
-    public static function fromModel(FreezerItem $item): self
+    public static function fromModel(FreezerItem $item, ?DateTimeInterface $lastSpentOn = null): self
     {
         return new self(
             id: $item->id,
             name: $item->name,
             portionsLeft: $item->portions_left,
+            lastSpentOn: $lastSpentOn,
         );
     }
 
@@ -43,8 +53,15 @@ final class FreezerOption implements MealOption
         return $this->name;
     }
 
+    /**
+     * The last night a portion of this was spent on, or null if none ever was.
+     *
+     * The name is the picker's: "last cooked" is what variety is measured against
+     * for every meal, and a stash item's version of it is the last night a portion
+     * was spent on.
+     */
     public function lastCookedOn(): ?CarbonImmutable
     {
-        return null;
+        return $this->lastSpentOn;
     }
 }

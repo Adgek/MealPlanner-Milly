@@ -26,9 +26,11 @@ use Carbon\CarbonImmutable;
  *
  * Nothing fits? Say so, with the reason, and let the rest of the plan go ahead.
  *
- * A freezer meal carries no history, so it weighs the same as a recipe we have
- * never cooked: on a chaos night the stash is what it is for. It is still only
- * one portion per window, because no meal repeats inside a window.
+ * A freezer meal is spent on my partner's solo nights and on chaos nights (the
+ * gate is PlanningRules::allowsFreezerMealOn()). Its recency is the last night
+ * one of its portions was spent on, so a stash item draws like a recipe with the
+ * same history; it is still only one portion per window, because no meal repeats
+ * inside a window.
  */
 final class NightPicker
 {
@@ -92,7 +94,7 @@ final class NightPicker
             $recipes[] = $option;
         }
 
-        $freezerAllowed = $this->rules->allowsFreezerMealOn($timeAvailable);
+        $freezerAllowed = $this->rules->allowsFreezerMealOn($brief);
         $freezerEmpty = 0;
         $freezerTaken = 0;
         $freezerMeals = [];
@@ -166,7 +168,7 @@ final class NightPicker
         return match (true) {
             $option instanceof RecipeOption => $option->cookableOn($brief->cook)
                 && $option->fitsIn($timeAvailable),
-            $option instanceof FreezerOption => $this->rules->allowsFreezerMealOn($timeAvailable),
+            $option instanceof FreezerOption => $this->rules->allowsFreezerMealOn($brief),
             default => false,
         };
     }
@@ -176,8 +178,9 @@ final class NightPicker
      *
      * One more day since we last ate it is one more ticket in the draw, up to the
      * household's lookback; anything older than that, or never cooked at all, is
-     * as favoured as it gets. Everything keeps at least one ticket, so a vault we
-     * cooked through yesterday still produces dinner.
+     * as favoured as it gets. For a freezer meal "last cooked" is the last night a
+     * portion was spent on (MM-18). Everything keeps at least one ticket, so a vault
+     * we cooked through yesterday still produces dinner.
      */
     private function weight(MealOption $option, CarbonImmutable $night): int
     {

@@ -31,8 +31,8 @@ the ticket that gives them a surface, and the table says where the logic already
 lives, so nobody rebuilds it. Keeping that distinction is the reason this page was
 checked against the code instead of against the board.
 
-**Built does not mean right.** Two merged paths have open fix tickets against them —
-MM-18 and MM-21 — and a row that sits on one says so, as
+**Built does not mean right.** A merged path has an open fix ticket against it —
+MM-21 — and a row that sits on one says so, as
 **fix open: MM-nn**. Don't plan a ticket off a `built` tag without reading the fix
 beside it.
 
@@ -382,7 +382,7 @@ flowchart LR
 | --- | --- | --- |
 | Know tonight's dinner and who is cooking | planned · MM-9, MM-14 | The data is there — `plan_nights` for the window — but nothing shows *one night*. `milly:plan` prints the whole window and re-plans as a side effect of being run |
 | Read tonight's kid off-ramp | planned · MM-13, MM-14 | `recipes.kid_off_ramp_note` and `freezer_items.kid_off_ramp` are editable and stored, and the editors show them — `/recipes` even flags a recipe that has none. But **no plan, list or reminder output carries one**: `milly:plan`'s columns are Night, Cook, Time, Dinner, Note, and grep finds no reader in `app/Console/` or `app/Grocery/`. On the night, it is only where somebody went looking for it |
-| Have a solo night come out as a quick meal or a freezer portion | built · MM-6 | `NightPicker` with `partner_solo_effort_cap`; the portion is held on `plan_nights.holds_freezer_portion` and handed back on a re-roll |
+| Have a solo night come out as a quick meal or a freezer portion | built · MM-6, MM-18 | `NightPicker` with `partner_solo_effort_cap`; the stash is open on her solo nights whatever the cap (MM-18); the portion is held on `plan_nights.holds_freezer_portion` and handed back on a re-roll |
 | Be told the night before to thaw it | planned · MM-13 | `freezer_items.thaw_lead_time_hours` is stored and editable on `/kitchen`. Nothing reads it. MM-25 moves its 24-hour default into Settings |
 | Have the dinner recorded, once the night has gone by | built · MM-6, **fix open: MM-21** | `MealPlanner::recordPastNightsAsCooked()`, called from `planWindow()` (`MealPlanner.php:135`) before its transaction, so every plan catches history up. Idempotent, and freezer nights are deliberately not recorded. Checked: backdating this window's three nights and re-running `milly:plan` wrote exactly three `meal_history` rows. **It rides on `milly:plan`, not on the scheduler** — so history advances when somebody plans, and not otherwise. MM-21 is open on its unbounded scan and on the write sitting outside the transaction |
 | Confirm it — "we cooked it", "we ate out" | idea | See [the gaps](#the-gaps). A planned night that has gone by **counts as** cooked; nothing confirms it. MM-9 rules chat buttons out of its own scope |
@@ -466,7 +466,7 @@ flowchart LR
         spend(["Have the planner spend a portion<br/>built · MM-6"])
         done(["Tap 'done' and have the<br/>portions added for us<br/>planned · MM-12"])
         land(["Have a due project land on<br/>the next prep block<br/>planned · MM-12"])
-        drain(["Have the stash spent at a sane rate<br/>planned · MM-18"])
+        drain(["Have a stash item drawn like any other meal<br/>built · MM-18"])
     end
 
     cooks --> projects
@@ -492,10 +492,10 @@ flowchart LR
 | See what is due | built · MM-15 | `/kitchen`. Opened: both seeded projects read *"due now"* — a project never done is due |
 | Keep the freezer stash counts, thaw time and kid off-ramp | built · MM-15 | `/kitchen` → "Freezer stash". Opened: `Frozen minestrone`, 4 portions, 24 thaw hours. The save writes only counts the household actually typed, so it cannot undo the planner |
 | Take a stash item out of play, or bring it back | built · MM-15 | `/kitchen`. `freezer_items.retired_at`; the portions stay counted |
-| Have a planned chaos or solo night hold a portion, and hand it back on a re-roll | built · MM-6, **fix open: MM-18** | `plan_nights.holds_freezer_portion`; `PlanNight::releaseFreezerPortion()`. MM-18 is open on how often the picker reaches for the stash — it drains faster than the household would, and then solo nights come out "nothing fits" |
+| Have a planned chaos or solo night hold a portion, and hand it back on a re-roll | built · MM-6, MM-18 | `plan_nights.holds_freezer_portion`; `PlanNight::releaseFreezerPortion()`. MM-18 gave a stash item its own recency (the last night a portion was spent on) and opened the stash on her solo nights whatever the cap, so raising the cap no longer shuts it |
 | Record a project as done and have the portions added | planned · MM-12 | Today `last_done_on` is a date the household types on the editor — grepped, nothing else writes it. `produces_portions` is stored and *shown* on `/kitchen` ("Makes 6 portions of Frozen minestrone", via `Kitchen::producesLabel()`), but nothing ever adds those portions to the stash |
 | Have a due project land on the next prep block and reach the grocery list | planned · MM-12 | Not built — see group 4 |
-| Have the stash spent at a rate that doesn't empty it | planned · MM-18 | The reservation itself is built (above); MM-18 is the open fix for the rate, and for what "recently cooked" should mean for a stash item |
+| Have a stash item drawn like any other meal, not at the ceiling | built · MM-18 | The reservation is built (above). A stash item's "recently cooked" is the last night a portion was spent on; its weight is the recipes' own formula. How many portions a fortnight should use is not in AppPlan.md, so the rate is what the vault's rotation makes it |
 
 ---
 

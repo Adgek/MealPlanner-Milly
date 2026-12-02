@@ -255,8 +255,7 @@ flowchart LR
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class me,cooks actor
-    class plan,why,preview built
-    class review,reroll,override flight
+    class plan,why,preview,review,reroll,override built
     class pair,refuse planned
 ```
 
@@ -315,8 +314,7 @@ flowchart LR
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class me,cooks actor
-    class list,merge,kid,basics,warn built
-    class tick flight
+    class list,merge,kid,basics,warn,tick built
     class split,proj,aisles planned
 ```
 

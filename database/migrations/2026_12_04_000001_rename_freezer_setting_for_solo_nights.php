@@ -10,14 +10,15 @@ use Illuminate\Support\Facades\DB;
  * and the old name could not say so. The Settings page (MM-22) will show whatever
  * key it is given, so the rename has to happen before it does.
  *
- * The seeder only ever adds a missing setting, so without this a household's stored
- * `false` would be lost: the new key would be written with the default `true`. So
- * the stored value moves to the new key. If the new key is already there (a row
- * written by the new code before this ran), the new key's value wins and the old
- * row is only removed.
+ * The old row's value is the household's choice, and it always wins. The seeder only
+ * ever adds a missing key and writes the default `true` under the new one, so a seed
+ * that runs before this migration leaves the new key saying "on" beside the old one
+ * saying "off". So whenever the old row exists, its value is written to the new key
+ * (creating it if need be) and the old row is removed. Running it again finds no old
+ * row and changes nothing.
  *
- * Nothing to undo: the old key is gone for good, and putting it back would be
- * putting the misleading name back.
+ * down() reverses the rename: the new key's value goes back under the old key, so a
+ * rolled-back copy of the code, which reads the old key, keeps the household's choice.
  */
 return new class extends Migration
 {
@@ -27,25 +28,30 @@ return new class extends Migration
 
     public function up(): void
     {
-        $old = DB::table('settings')->where('key', self::OLD)->first();
+        DB::transaction(function () {
+            $old = DB::table('settings')->where('key', self::OLD)->first();
 
-        if ($old === null) {
-            return;
-        }
+            if ($old === null) {
+                return;
+            }
 
-        $newExists = DB::table('settings')->where('key', self::NEW)->exists();
-
-        if ($newExists) {
+            // The stored JSON text is copied as it is: the household's value, whatever it is.
+            DB::table('settings')->updateOrInsert(['key' => self::NEW], ['value' => $old->value]);
             DB::table('settings')->where('key', self::OLD)->delete();
-
-            return;
-        }
-
-        DB::table('settings')->where('key', self::OLD)->update(['key' => self::NEW]);
+        });
     }
 
     public function down(): void
     {
-        //
+        DB::transaction(function () {
+            $new = DB::table('settings')->where('key', self::NEW)->first();
+
+            if ($new === null) {
+                return;
+            }
+
+            DB::table('settings')->updateOrInsert(['key' => self::OLD], ['value' => $new->value]);
+            DB::table('settings')->where('key', self::NEW)->delete();
+        });
     }
 };

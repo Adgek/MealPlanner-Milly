@@ -1181,11 +1181,14 @@ minutes shut the stash ("freezer meals are kept for 15-min chaos nights" on a so
 night with five portions in the freezer). Demo: [`docs/demos/MM-18.md`](demos/MM-18.md).
 
 - **"Recently cooked" for a stash item is the last night one of its portions was spent
-  on.** The stash's recency is the latest `plan_nights.date` among the nights that
-  hold one of its portions (`holds_freezer_portion`). `MealPool::fromVault()` reads it,
-  and `FreezerOption::lastCookedOn()` carries it. The weight is the recipes' own
-  formula: one ticket per day since, up to the lookback, and the maximum for a stash
-  item never spent. So a stash item draws like a recipe with the same history.
+  on, before the night being drawn.** The stash's recency is the nights that hold one
+  of its portions (`holds_freezer_portion`), read per night: `FreezerOption::lastCookedBefore($night)`
+  returns the latest of those nights **strictly before** `$night`, or nothing. A hold
+  for the night itself or any later night is not a spend for it. `MealPool::fromVault()`
+  loads the held dates per item. The weight is the recipes' own formula: one ticket per
+  day since, up to the lookback, and the maximum for a stash item with no earlier spend.
+  So a stash item draws like a recipe with the same history, and meal history, which
+  never holds a night that has not come yet, needs no such check.
 
   **Why this record and not meal history.** It was the MM-3 question the ticket raised,
   and meal history is the wrong place for it:
@@ -1201,11 +1204,16 @@ night with five portions in the freezer). Demo: [`docs/demos/MM-18.md`](demos/MM
   - Making `meal_history` hold freezer rows would make `recipe_id` nullable and add a
     second writer to record what the holds already say.
 
+  **Holds for later nights are not spends (MM-18 review).** An earlier version took the
+  latest held night over every hold, so a portion held only for next Thursday drew as if
+  it had been eaten yesterday, and a later hold hid an earlier real spend. The reviewer
+  measured it for Thu 3 Dec, four recipes last cooked 24–30 Nov, 2000 seeds: spent 20 Nov drew 33.6%,
+  held only for 10 Dec drew 3.2%, spent 2 Dec drew 7.2%. Now a later hold draws like no
+  hold at all, and an earlier spend counts however many later holds there are
+  (`FreezerOptionTest`, `NightPickerTest`, and the planner test for a window planned
+  ahead of the one being drawn).
+
   **Known edges, accepted rather than fixed:**
-  - Only the **latest** held night counts. A portion planned for a later night, in a
-    window planned after this one (a re-roll of an earlier night), reads as spent that
-    later day, so the stash is damped for the earlier night as a meal eaten that day
-    would be. An earlier spend underneath a later one is not counted.
   - Deleting a plan releases its holds, so a portion spent on a deleted plan stops
     counting. A plan is the record of who cooked, so deleting one forgets that.
 
@@ -1226,8 +1234,12 @@ night with five portions in the freezer). Demo: [`docs/demos/MM-18.md`](demos/MM
 - **The setting is renamed `freezer_meals_on_solo_or_chaos_nights_only` (default `true`).**
   `freezer_meals_on_chaos_nights_only` could not say solo nights, and MM-22 would put
   the wrong words on the Settings page. Migration `2026_12_04_000001` moves a stored
-  value to the new key, so a household that turned the rule off keeps it off: the seeder
-  only ever adds a missing key, so without the copy the new key would come back `true`.
+  value to the new key, so a household that turned the rule off keeps it off. The old
+  row's value always wins: whenever it exists it is written to the new key (creating it
+  if needed) and the old row is removed, so a seed that ran before the migration (which
+  writes `true` under the new key) cannot overrule the household. Running the migration
+  again changes nothing. `down()` writes the new key's value back under the old key, so
+  a rolled-back copy of the code keeps the household's choice (`FreezerSettingRenameTest`).
   Accessor `HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly()`; property
   `PlanningRules::$freezerMealsOnSoloOrChaosNightsOnly`. `partner_solo_effort_cap` keeps
   its name and its default (15-min chaos).

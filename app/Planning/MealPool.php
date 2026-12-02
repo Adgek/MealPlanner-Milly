@@ -86,16 +86,15 @@ final class MealPool
             ))
             ->all();
 
-        // A stash item's recency is the last night a portion of it was spent on: the
-        // nights that hold one (MM-18). A night being re-rolled has already released
-        // its hold by the time this is read (fillNights and rollOneNight release
-        // first), so its own old spend does not count against the new roll.
-        $lastSpent = PlanNight::query()
+        // A stash item's recency is the nights that hold one of its portions (MM-18),
+        // read per night by FreezerOption::lastCookedBefore(). A night being re-rolled
+        // has already released its hold by the time this is read (fillNights and
+        // rollOneNight release first), so its own old spend does not count.
+        $heldNights = PlanNight::query()
             ->where('holds_freezer_portion', true)
             ->whereNotNull('freezer_item_id')
-            ->selectRaw('freezer_item_id, MAX(date) as last_spent_on')
-            ->groupBy('freezer_item_id')
-            ->pluck('last_spent_on', 'freezer_item_id');
+            ->get(['freezer_item_id', 'date'])
+            ->groupBy('freezer_item_id');
 
         $freezerMeals = FreezerItem::query()
             ->inTheVault()
@@ -104,7 +103,7 @@ final class MealPool
             ->get()
             ->map(fn (FreezerItem $item) => FreezerOption::fromModel(
                 $item,
-                ($date = $lastSpent->get($item->id)) ? CalendarDate::parse((string) $date) : null,
+                $heldNights->get($item->id)?->map(fn (PlanNight $night) => $night->date)->all() ?? [],
             ))
             ->all();
 

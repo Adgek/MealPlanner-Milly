@@ -160,7 +160,7 @@ flowchart LR
 | The weekly prep block | built · MM-4 | `/settings` → "The prep block", a weekday and a start/end |
 | Dinner time, plan-post time, daily reminder time, time zone | built · MM-4 | `/settings` → "When things happen". **Stored and read; nothing fires on them yet** (MM-9, MM-13) |
 | Raw-split fridge life, low freezer stash warning | built · MM-4 | `/settings` → "Planning rules" |
-| Variety lookback, partner's solo cap, freezer-on-chaos-nights, store aisle order | planned · MM-22 | The settings exist and the engine reads them (`PlanningRules::fromSettings()`, `GrocerySectionOrder`); the page has no control for them — only the two above appear under "Planning rules" |
+| Variety lookback, partner's solo cap, freezer-on-solo-or-chaos-nights, store aisle order | planned · MM-22 | The settings exist and the engine reads them (`PlanningRules::fromSettings()`, `GrocerySectionOrder`); the page has no control for them — only the two above appear under "Planning rules" |
 | Two prep blocks in one week | idea | `docs/decisions.md` (MM-4) says the setting has to become a list "in its own ticket". No ticket exists |
 
 ---

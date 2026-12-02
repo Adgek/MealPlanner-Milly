@@ -283,7 +283,7 @@ it('does not give a stash item the top of the draw just because nothing records 
             aRecipe(3, CookableBy::Both, EffortTier::Chaos15, lastCookedOn: '2026-01-13', name: 'Pupusas'),
             aRecipe(4, CookableBy::Partner, EffortTier::Chaos15, lastCookedOn: '2026-01-11', name: 'Eggs'),
         ],
-        [aFreezerMeal(1, 5, name: 'Frozen minestrone', lastSpentOn: '2026-01-19')],
+        [aFreezerMeal(1, 5, name: 'Frozen minestrone', spentOn: '2026-01-19')],
     );
 
     $stashShare = ($counts['Frozen minestrone'] ?? 0) / 2000;
@@ -298,7 +298,7 @@ it('weighs a stash item like a recipe eaten on the same day', function () {
     $counts = countOutcomes(
         aNight('2026-01-20', CookAssignment::Together, EffortTier::Chaos15),
         [aRecipe(1, effort: EffortTier::Chaos15, lastCookedOn: '2026-01-17', name: 'Bulgogi')],
-        [aFreezerMeal(1, 5, name: 'Frozen minestrone', lastSpentOn: '2026-01-17')],
+        [aFreezerMeal(1, 5, name: 'Frozen minestrone', spentOn: '2026-01-17')],
     );
 
     $ratio = $counts['Frozen minestrone'] / $counts['Bulgogi'];
@@ -313,7 +313,7 @@ it('lets a stash item that was spent yesterday come back far less often than a m
     $counts = countOutcomes(
         aNight('2026-01-20', CookAssignment::Together, EffortTier::Chaos15),
         [aRecipe(1, effort: EffortTier::Chaos15, name: 'Never cooked')],
-        [aFreezerMeal(1, 5, name: 'Frozen minestrone', lastSpentOn: '2026-01-19')],
+        [aFreezerMeal(1, 5, name: 'Frozen minestrone', spentOn: '2026-01-19')],
     );
 
     // Two tickets for the stash against twenty-two for the recipe.
@@ -324,10 +324,42 @@ it('treats a stash item spent longer ago than the lookback as overdue, like any 
     $counts = countOutcomes(
         aNight('2026-04-01', CookAssignment::Together, EffortTier::Chaos15),
         [aRecipe(1, effort: EffortTier::Chaos15, lastCookedOn: '2026-01-01', name: 'Bulgogi')],
-        [aFreezerMeal(1, 5, name: 'Frozen minestrone', lastSpentOn: '2026-01-02')],
+        [aFreezerMeal(1, 5, name: 'Frozen minestrone', spentOn: '2026-01-02')],
     );
 
     $ratio = $counts['Frozen minestrone'] / $counts['Bulgogi'];
+
+    expect($ratio)->toBeGreaterThan(0.85)
+        ->and($ratio)->toBeLessThan(1.15);
+});
+
+it('draws an item held only for a later night as if it had never been spent', function () {
+    // MM-18 review B1: a portion held for a night that has not come yet is not a
+    // spend. The 25th is after the 20th, so on the 20th this item has never been
+    // spent, and it draws at the same ceiling as a recipe nobody has cooked.
+    $counts = countOutcomes(
+        aNight('2026-01-20', CookAssignment::Together, EffortTier::Chaos15),
+        [aRecipe(1, effort: EffortTier::Chaos15, name: 'Never cooked')],
+        [aFreezerMeal(1, 5, name: 'Frozen minestrone', spentOn: '2026-01-25')],
+    );
+
+    $ratio = $counts['Frozen minestrone'] / $counts['Never cooked'];
+
+    expect($ratio)->toBeGreaterThan(0.85)
+        ->and($ratio)->toBeLessThan(1.15);
+});
+
+it('draws an item by its earlier spend even when a later night holds a portion too', function () {
+    // The reviewer's case in ratio form: spent on the 10th and held again for the
+    // 25th. On the 20th it draws like a recipe cooked on the 10th, not like one
+    // cooked yesterday, because the later hold is not a spend for the 20th.
+    $counts = countOutcomes(
+        aNight('2026-01-20', CookAssignment::Together, EffortTier::Chaos15),
+        [aRecipe(1, effort: EffortTier::Chaos15, lastCookedOn: '2026-01-10', name: 'Cooked the 10th')],
+        [aFreezerMeal(1, 5, name: 'Frozen minestrone', spentOn: ['2026-01-10', '2026-01-25'])],
+    );
+
+    $ratio = $counts['Frozen minestrone'] / $counts['Cooked the 10th'];
 
     expect($ratio)->toBeGreaterThan(0.85)
         ->and($ratio)->toBeLessThan(1.15);

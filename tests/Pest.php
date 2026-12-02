@@ -86,13 +86,16 @@ function aRecipe(
     );
 }
 
-function aFreezerMeal(int $id, int $portionsLeft = 2, ?string $name = null, ?string $lastSpentOn = null): FreezerOption
+/**
+ * @param  string|array<int, string>|null  $spentOn  the night, or nights, a portion is held for
+ */
+function aFreezerMeal(int $id, int $portionsLeft = 2, ?string $name = null, string|array|null $spentOn = null): FreezerOption
 {
     return new FreezerOption(
         id: $id,
         name: $name ?? "Freezer meal {$id}",
         portionsLeft: $portionsLeft,
-        lastSpentOn: $lastSpentOn === null ? null : CarbonImmutable::parse($lastSpentOn),
+        spentOn: array_map(fn (string $date) => CarbonImmutable::parse($date), (array) ($spentOn ?? [])),
     );
 }
 

@@ -185,7 +185,7 @@ final class NightPicker
     private function weight(MealOption $option, CarbonImmutable $night): int
     {
         $lookback = max(0, $this->rules->varietyLookbackDays);
-        $lastCooked = $option->lastCookedOn();
+        $lastCooked = $option->lastCookedBefore($night);
 
         if ($lastCooked === null) {
             return $lookback + 1;

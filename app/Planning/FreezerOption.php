@@ -14,32 +14,46 @@ use DateTimeInterface;
  * and reheating is a chaos-night job by definition (AppPlan.md, "Time / Effort
  * Tier"). What it does have is a portion count, and planning a night spends one.
  *
- * Its recency is the last night one of its portions was spent on (MM-18). Meal
- * history records recipes only, so the stash reads its own record: the night that
- * holds a portion (`plan_nights.holds_freezer_portion`), which is the same record
- * the stash count already moves on. A portion planned for a later night reads as
- * spent that day, the way a recipe eaten that day does.
+ * Its recency is the last night one of its portions was spent on, before the night
+ * being drawn (MM-18). Meal history records recipes only, so the stash reads its own
+ * record: the nights that hold a portion (`plan_nights.holds_freezer_portion`), which
+ * is the same record the stash count already moves on. A hold for a night that has
+ * not come yet is not a spend for any night before it.
  */
 final class FreezerOption implements MealOption
 {
-    public readonly ?CarbonImmutable $lastSpentOn;
+    /**
+     * Every night a portion of this is held for, oldest first.
+     *
+     * @var array<int, CarbonImmutable>
+     */
+    public readonly array $spentOn;
 
+    /**
+     * @param  array<int, DateTimeInterface>  $spentOn  the nights holding a portion
+     */
     public function __construct(
         public readonly int $id,
         public readonly string $name,
         public readonly int $portionsLeft,
-        ?DateTimeInterface $lastSpentOn = null,
+        array $spentOn = [],
     ) {
-        $this->lastSpentOn = $lastSpentOn === null ? null : CalendarDate::of($lastSpentOn);
+        $dates = array_map(fn (DateTimeInterface $date) => CalendarDate::of($date), $spentOn);
+        usort($dates, fn (CarbonImmutable $a, CarbonImmutable $b) => $a <=> $b);
+
+        $this->spentOn = $dates;
     }
 
-    public static function fromModel(FreezerItem $item, ?DateTimeInterface $lastSpentOn = null): self
+    /**
+     * @param  array<int, DateTimeInterface>  $spentOn
+     */
+    public static function fromModel(FreezerItem $item, array $spentOn = []): self
     {
         return new self(
             id: $item->id,
             name: $item->name,
             portionsLeft: $item->portions_left,
-            lastSpentOn: $lastSpentOn,
+            spentOn: $spentOn,
         );
     }
 
@@ -54,14 +68,24 @@ final class FreezerOption implements MealOption
     }
 
     /**
-     * The last night a portion of this was spent on, or null if none ever was.
+     * The latest night strictly before $night that holds a portion of this, or null.
      *
-     * The name is the picker's: "last cooked" is what variety is measured against
-     * for every meal, and a stash item's version of it is the last night a portion
-     * was spent on.
+     * A hold on $night itself, or on any later night, is not a spend for $night: the
+     * portion is not eaten yet. An earlier spend is still counted even when a later
+     * hold exists, so a plan made further ahead cannot hide what was eaten before.
      */
-    public function lastCookedOn(): ?CarbonImmutable
+    public function lastCookedBefore(CarbonImmutable $night): ?CarbonImmutable
     {
-        return $this->lastSpentOn;
+        $before = null;
+
+        foreach ($this->spentOn as $date) {
+            if ($date->greaterThanOrEqualTo($night)) {
+                break;
+            }
+
+            $before = $date;
+        }
+
+        return $before;
     }
 }

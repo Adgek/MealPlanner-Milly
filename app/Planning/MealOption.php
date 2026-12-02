@@ -25,10 +25,11 @@ interface MealOption
     public function name(): string;
 
     /**
-     * When it was last cooked, or null if it never has been.
+     * When it was last cooked before the given night, or null if it never was.
      *
-     * What variety is measured against: the picker favours meals that haven't
-     * come up recently.
+     * What variety is measured against: the picker favours meals that haven't come
+     * up recently. "Before the night" is the question, not "ever": a meal held for a
+     * later night has not been cooked for this one (MM-18 review B1).
      */
-    public function lastCookedOn(): ?CarbonImmutable;
+    public function lastCookedBefore(CarbonImmutable $night): ?CarbonImmutable;
 }

@@ -29,8 +29,18 @@ trait ReadsShoppingDate
     {
         $written = $this->option('shopping-date');
 
-        if ($written === null) {
+        // The flag with no date after it reads as null, exactly like no flag at
+        // all — so ask whether it was typed. Somebody who typed
+        // `--shopping-date` meant a particular shop, and being handed the next
+        // one instead, saved, is the mistake this trait exists to stop.
+        if (! $this->input->hasParameterOption('--shopping-date')) {
             return $planner->nextWindow();
+        }
+
+        if ($written === null || trim((string) $written) === '') {
+            throw new InvalidArgumentException(
+                '--shopping-date takes a date written YYYY-MM-DD, like 2026-01-14, and none was given.',
+            );
         }
 
         try {

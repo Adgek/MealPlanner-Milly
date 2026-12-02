@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Console\Commands\Concerns\ReadsShoppingDate;
 use App\Enums\NightSelection;
 use App\Planning\MealPlanner;
+use App\Planning\NightRuns;
 use App\Planning\Pick;
 use App\Planning\ShoppingWindow;
 use App\Settings\HouseholdSettings;
@@ -63,10 +64,11 @@ class PlanWindowCommand extends Command
     {
         $this->newLine();
         $this->line(sprintf(
-            '  <options=bold>Shopping %s</> — %d nights: %s',
+            '  <options=bold>Shopping %s</> — %d %s: %s',
             $window->shoppingDate->format('D j M'),
             $window->nightCount(),
-            $window->label(),
+            $window->nightCount() === 1 ? 'night' : 'nights',
+            NightRuns::label($window->nights()),
         ));
 
         if ($dryRun) {
@@ -105,7 +107,8 @@ class PlanWindowCommand extends Command
      * nothing else fits." went missing.
      *
      * The household's line carries the same star as the Cook column: it is the
-     * reason for the one-off change. The picker's reason is rendered here rather
+     * reason for the one-off change. Not on a night off, whose dinner line
+     * already says it, as NightCard::householdNote() does on the page. The picker's reason is rendered here rather
      * than stored, with the household's own name for the cook: the enum's label
      * reads fine ("Partner") right up until somebody types their name in
      * Settings (MM-4).
@@ -113,9 +116,14 @@ class PlanWindowCommand extends Command
     private function note(Pick $pick): string
     {
         return implode("\n", array_filter([
-            $pick->night->overridesSchedule
-                ? '* '.($pick->night->note ?? 'one-off change for this date')
-                : null,
+            match (true) {
+                ! $pick->night->overridesSchedule => null,
+                // A night off: the Dinner column already reads "Nobody
+                // cooking — Out for dinner", so the reason is not said twice
+                // on one row. The star in the Cook column still marks it.
+                $pick->selection === NightSelection::NightOff => null,
+                default => '* '.($pick->night->note ?? 'one-off change for this date'),
+            },
             $pick->explain(HouseholdSettings::cookLabel(...)),
         ]));
     }

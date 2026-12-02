@@ -968,7 +968,9 @@ it. Demo: [`docs/demos/MM-20.md`](demos/MM-20.md).
 
   - `milly:plan`'s Note column puts the household's reason on one line, marked `*`
     like the Cook column, and the planner's under it. A legend under the table
-    explains the star;
+    explains the star. On a night off the reason is already in the Dinner column
+    ("Nobody cooking — Out for dinner"), so the Note column leaves it out and the
+    star on the cook is the only mark;
   - `/plan` shows the planner's explanation under the dinner and the household's
     reason as "Just this date: …" (`NightCard::householdNote()`). On a night off
     the household's reason appears once, in "Nobody cooking — Out for dinner";
@@ -984,7 +986,10 @@ it. Demo: [`docs/demos/MM-20.md`](demos/MM-20.md).
   (`App\Console\Commands\Concerns\ReadsShoppingDate`) and refuse with *"--shopping-date
   takes a date written YYYY-MM-DD, like 2026-01-14. "tomorrow" is not one."*, exit
   code 1, nothing planned. Any later command or form that reads a date from a person
-  goes through `CalendarDate::parse()`.
+  goes through `CalendarDate::parse()`. The flag typed with no date at all
+  (`--shopping-date` or `--shopping-date=`) is refused the same way, *"…and none was
+  given."* The option alone cannot tell it apart from no flag, so the trait asks
+  whether it was typed.
 
 - **`plans.first_night` and `plans.last_night` are the first and last nights the plan
   holds, and nothing more.** The ticket asked whether they should mean that or be
@@ -1014,6 +1019,19 @@ it. Demo: [`docs/demos/MM-20.md`](demos/MM-20.md).
   does. It stays, because a list nobody has made is not one anybody is holding. The
   footer now says *"First look at this list, so it was made and saved just now."*,
   as it already reported a stale list being made again.
+
+- **Known and accepted, not fixed** (MM-20 review):
+  - **A Settings change can move the capped time shown for a dinner already
+    picked.** The time available is worked out on read (above), so if the household
+    changes `partner_solo_effort_cap` after a night was planned, the night shows the
+    new cap, which is the time a re-roll would use, not the one the picker had. The
+    dinner itself is not re-checked. That matches MM-4's promise that a setting
+    changes the next plan, and storing the time would trade this for a third column
+    that every write path has to keep in step.
+  - **`--shopping-date` checks the format, not the shopping day.** A real date on a
+    day the household does not shop is accepted and plans the window a shop on that
+    date would cover. MM-6 made that deliberate ("an unplanned mid-week shop still
+    works").
 
 - **Open: unit spellings.** "lb" and "lbs" are still two lines, because MM-7 merges
   on the exact unit and nothing normalises what is typed. This is left for its own

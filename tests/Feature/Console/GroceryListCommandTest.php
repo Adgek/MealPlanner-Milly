@@ -186,17 +186,24 @@ it('says so when there is nothing to buy', function () {
         ->and($output)->toContain('Nothing to buy for this window');
 });
 
-it('refuses a shopping date that is not written YYYY-MM-DD', function (string $written) {
-    // MM-20: "tomorrow" and "05/01/2026" were both read as something.
-    [$status, $output] = groceriesWith('--shopping-date='.escapeshellarg($written));
+it('refuses a shopping date that is not written YYYY-MM-DD', function (string $option, string $named) {
+    // MM-20: "tomorrow" and "05/01/2026" were both read as something, and the
+    // flag with no date read as no flag at all.
+    aPlannedWindowOf(aDinnerNeeding('Chili', [['Ground beef', 1, 'lb', 'Meat']]));
+
+    [$status, $output] = groceriesWith($option);
 
     expect($status)->toBe(1)
         ->and($output)->toContain('--shopping-date takes a date written YYYY-MM-DD, like 2026-01-14')
-        ->and($output)->not->toContain('No plan for');
+        ->and($output)->toContain($named)
+        ->and($output)->not->toContain('No plan for')
+        ->and($output)->not->toContain('Groceries for');
 })->with([
-    'a word' => ['tomorrow'],
-    'US-style slashes' => ['05/01/2026'],
-    'not a date at all' => ['not-a-date'],
+    'a word' => ['--shopping-date=tomorrow', '"tomorrow" is not one'],
+    'US-style slashes' => ['--shopping-date=05/01/2026', '"05/01/2026" is not one'],
+    'not a date at all' => ['--shopping-date=not-a-date', '"not-a-date" is not one'],
+    'the flag with no date' => ['--shopping-date', 'and none was given'],
+    'the flag with an empty date' => ['--shopping-date=', 'and none was given'],
 ]);
 
 it('carries the after-the-shop warning in the text a chat message carries', function () {
@@ -231,6 +238,22 @@ it('says so when looking at the list made and saved it', function () {
     [, $again] = groceriesWith();
 
     expect($again)->not->toContain('First look');
+});
+
+it('does not claim to have saved a first look that wrote nothing', function () {
+    // MM-20 review: a list whose rows were already there but never stamped —
+    // written before the stamp, or by hand — is a first look that changes
+    // nothing. "Made and saved just now" would be untrue.
+    $plan = aPlannedWindowOf(aDinnerNeeding('Chili', [['Ground beef', 1, 'lb', 'Meat']]));
+    $plan->forceFill(['grocery_list_changed_at' => null])->save();
+    $rows = $plan->groceryItems()->count();
+
+    [, $output] = groceriesWith();
+
+    expect($rows)->toBeGreaterThan(0)
+        ->and($plan->groceryItems()->count())->toBe($rows)
+        ->and($output)->not->toContain('made and saved')
+        ->and($output)->toContain('First look at this list: it already matched the plan, so nothing was saved.');
 });
 
 it('heads the list with the nights the plan holds, not the span around them', function () {

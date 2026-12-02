@@ -152,7 +152,12 @@ class GroceryListCommand extends Command
         // news; being told the window is over and the list was left alone is —
         // and so is being told that looking just saved something (MM-20).
         if ($update !== null && $firstMake && $update->leftAlone === null) {
-            $this->line('  <comment>First look at this list, so it was made and saved just now.</comment>');
+            // Only claim a save that happened: rows already stored but never
+            // stamped (written before the stamp, or by hand) can match the plan
+            // exactly, and then this look wrote nothing.
+            $this->line($update->changedAnything()
+                ? '  <comment>First look at this list, so it was made and saved just now.</comment>'
+                : '  <comment>First look at this list: it already matched the plan, so nothing was saved.</comment>');
         } elseif ($update !== null) {
             $this->line('  <comment>'.$update->summary().'</comment>');
         }

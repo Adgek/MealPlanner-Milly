@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\NightSelection;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
@@ -27,7 +26,10 @@ return new class extends Migration
     public function up(): void
     {
         DB::table('plan_nights')
-            ->where('selection', NightSelection::NightOff->value)
+            // The stored value, not NightSelection::NightOff->value: a migration
+            // describes the data as it was on this date, and must not change
+            // meaning if the enum ever does.
+            ->where('selection', 'night_off')
             ->whereNotNull('pick_note')
             ->update(['pick_note' => null]);
     }

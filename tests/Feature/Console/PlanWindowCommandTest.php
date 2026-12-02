@@ -109,11 +109,14 @@ it('prints a freezer meal as coming out of the freezer', function () {
 });
 
 it('prints a night off with the household’s own reason', function () {
-    theWeekIs([], CookAssignment::Nobody, EffortTier::Chaos15);
+    theWeekIs([Weekday::Monday->value => [CookAssignment::Me, EffortTier::Workhorse30]], CookAssignment::Nobody, EffortTier::Chaos15);
+    Recipe::factory()->create(['cookable_by' => CookableBy::Me, 'effort_tier' => EffortTier::Workhorse30]);
+    $planner = new MealPlanner;
+    $planner->setOverride($planner->planWindow()->nights[1], note: 'At her parents’');
 
     [, $output] = plannedWith();
 
-    expect($output)->toContain('Nobody cooking');
+    expect($output)->toContain('Nobody cooking — At her parents’');
 });
 
 it('warns about the nights nothing fits, and still saves the rest', function () {
@@ -205,8 +208,37 @@ it('marks the nights that depart from the normal week', function () {
 
     [, $output] = plannedWith();
 
+    // MM-20 review: the reason is the household's, and the Dinner column
+    // already says it ("Nobody cooking — Out for dinner"). Printed in the Note
+    // column too, it read twice on one row.
     expect($output)->toContain('Nobody *')
-        ->and($output)->toContain('* Out for dinner');
+        ->and($output)->toContain('Nobody cooking — Out for dinner')
+        ->and(substr_count($output, 'Out for dinner'))->toBe(1);
+});
+
+it('still stars the reason for a one-off change on a night somebody cooks', function () {
+    Recipe::factory()->count(6)->create(['effort_tier' => EffortTier::Workhorse30]);
+    $planner = new MealPlanner;
+    $planner->setOverride($planner->planWindow()->nights[0], note: 'Kids at their grandparents’');
+
+    [, $output] = plannedWith();
+
+    expect($output)->toContain('* Kids at their grandparents’');
+});
+
+it('counts one night as one night', function () {
+    // MM-20 review: a window of one night printed "1 nights".
+    HouseholdSettings::set(HouseholdSettings::KEY_SHOPPING_TIMES, [
+        ['weekday' => 'sunday', 'time' => '10:00'],
+        ['weekday' => 'monday', 'time' => '17:30'],
+    ]);
+    Recipe::factory()->count(3)->create(['effort_tier' => EffortTier::Workhorse30]);
+
+    [, $output] = plannedWith();
+
+    expect($output)->toContain('Shopping Sun 11 Jan — 1 night: Mon 12 Jan')
+        ->and($output)->not->toContain('1 nights')
+        ->and($output)->not->toContain('to Mon 12 Jan');
 });
 
 it('fails with a readable message when the weekly schedule is incomplete', function () {
@@ -220,25 +252,30 @@ it('fails with a readable message when the weekly schedule is incomplete', funct
         ->and(Plan::count())->toBe(0);
 });
 
-it('refuses a shopping date that is not written YYYY-MM-DD, and says how to write one', function (string $written) {
+it('refuses a shopping date that is not written YYYY-MM-DD, and says how to write one', function (string $option, string $named) {
     // MM-20: "tomorrow" was accepted, and "05/01/2026" planned the 1st of May —
     // PHP reads slashes US-style. Only a string it could not read at all was
     // refused. Now anything but a real calendar date is refused, out loud, and
     // nothing is planned.
     Recipe::factory()->count(3)->create();
 
-    [$status, $output] = plannedWith('--shopping-date='.escapeshellarg($written));
+    //
+    // The flag with no date at all is refused too (MM-20 review): it used to
+    // read as "no flag" and plan the next window.
+    [$status, $output] = plannedWith($option);
 
     expect($status)->toBe(1)
         ->and($output)->toContain('--shopping-date takes a date written YYYY-MM-DD, like 2026-01-14')
-        ->and($output)->toContain('"'.$written.'"')
+        ->and($output)->toContain($named)
         ->and($output)->not->toContain('Shopping ')
         ->and(Plan::count())->toBe(0);
 })->with([
-    'a word' => ['tomorrow'],
-    'US-style slashes' => ['05/01/2026'],
-    'a day the month does not have' => ['2026-02-30'],
-    'not a date at all' => ['not-a-date'],
+    'a word' => ['--shopping-date=tomorrow', '"tomorrow" is not one'],
+    'US-style slashes' => ['--shopping-date=05/01/2026', '"05/01/2026" is not one'],
+    'a day the month does not have' => ['--shopping-date=2026-02-30', '"2026-02-30" is not one'],
+    'not a date at all' => ['--shopping-date=not-a-date', '"not-a-date" is not one'],
+    'the flag with no date' => ['--dry-run --shopping-date', 'and none was given'],
+    'the flag with an empty date' => ['--shopping-date=', 'and none was given'],
 ]);
 
 it('prints the time the picker allowed on a capped solo night, and the time it was capped from', function () {

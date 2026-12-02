@@ -258,7 +258,8 @@ flowchart LR
 ```
 
 - **The page edits 9 of the 13 settings.** `variety_lookback_days`,
-  `partner_solo_effort_cap`, `freezer_meals_on_chaos_nights_only` and
+  `partner_solo_effort_cap`, `freezer_meals_on_solo_or_chaos_nights_only` (MM-18
+  renamed it from `freezer_meals_on_chaos_nights_only`) and
   `store_section_order` are seeded and read by the engine, and nothing writes them
   (MM-22 puts them on the page).
 - **Four settings are written and never read**: the dinner time, the plan-post time,
@@ -414,7 +415,7 @@ sequenceDiagram
         MP->>DB: plan_nights. One row per night, cook and time copied from cook_schedule_nights
         MP->>MP: choose which nights to roll. Not locked, not passed, and empty or replan
         MP->>DB: release those nights. A held freezer portion goes back
-        MP->>DB: MealPool.fromVault. Recipes and freezer meals not retired, last cooked dates
+        MP->>DB: MealPool.fromVault. Recipes and freezer meals not retired, last cooked dates (for a freezer meal, the last night a portion was spent on, MM-18)
         MP->>WP: pick(briefs, pool, SeededRandom, kept nights)
         WP-->>MP: one Pick per night
         MP->>DB: plan_nights. Write the dinner, note and reason. Freezer pick locks the item and spends a portion
@@ -459,7 +460,7 @@ flowchart TD
     r3 -- yes --> c3["count: already taken"]
     r3 -- no --> cand["Candidate"]
 
-    time --> fz{"Freezer allowed tonight?<br/>only at 15 min or less<br/>while the chaos-only rule is on"}
+    time --> fz{"Freezer allowed tonight?<br/>partner solo, or 15 min or less<br/>while the solo-or-chaos rule is on"}
     fz -- no --> nofz["No freezer candidates"]
     fz -- yes --> f1{"A portion left,<br/>counting this roll's reservations?"}
     f1 -- no --> c4["count: freezer empty"]
@@ -470,7 +471,7 @@ flowchart TD
     cand --> any{"Any candidates?"}
     c1 & c2 & c3 & c4 & c5 & nofz --> any
     any -- no --> nf["Nothing fits<br/>the counts are stored as pick_reason<br/>and worded later with the cook's name"]
-    any -- yes --> w["Weight each candidate<br/>1 + days since last cooked, up to the lookback<br/>never cooked or a freezer meal = the maximum"]
+    any -- yes --> w["Weight each candidate<br/>1 + days since last cooked, up to the lookback<br/>never cooked = the maximum<br/>a freezer meal's last cooked = the last night a portion was spent on (MM-18)"]
     w --> draw["Weighted draw with SeededRandom"]
     draw --> take["Mark it used for the rest of the window.<br/>A freezer meal reserves a portion in memory"]
     take --> done(["Pick: the recipe or the freezer meal"])

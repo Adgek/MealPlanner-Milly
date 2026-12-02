@@ -440,3 +440,17 @@ it('says nothing about the list when it was made', function () {
     expect($status)->toBe(0)
         ->and($output)->not->toContain('could not be made');
 });
+
+it('prints the same capped time for a freezer meal once the solo cap is raised', function () {
+    // MM-18 + MM-20: raising the cap keeps the stash open, and milly:plan says what
+    // the picker allowed the night, not the hour the week gave it.
+    HouseholdSettings::set(HouseholdSettings::KEY_PARTNER_SOLO_EFFORT_CAP, EffortTier::Workhorse30->value);
+    theWeekIs([Weekday::Monday->value => [CookAssignment::Partner, EffortTier::Project60]], CookAssignment::Nobody);
+    FreezerItem::factory()->portions(3)->create(['name' => 'Frozen minestrone']);
+
+    [, $output] = plannedWith();
+
+    expect($output)->toContain('Frozen minestrone (from the freezer)')
+        ->and($output)->toContain('30-min workhorse (capped from 60-min+ project)')
+        ->and($output)->not->toContain('nothing fits');
+});

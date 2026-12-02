@@ -47,7 +47,7 @@ class HouseholdSettings
 
     public const KEY_PARTNER_SOLO_EFFORT_CAP = 'partner_solo_effort_cap';
 
-    public const KEY_FREEZER_MEALS_ON_CHAOS_NIGHTS_ONLY = 'freezer_meals_on_chaos_nights_only';
+    public const KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY = 'freezer_meals_on_solo_or_chaos_nights_only';
 
     public const KEY_STORE_SECTION_ORDER = 'store_section_order';
 
@@ -115,9 +115,11 @@ class HouseholdSettings
             self::KEY_PARTNER_SOLO_EFFORT_CAP => EffortTier::Chaos15->value,
 
             // Keep the 80%-prepped stash for the nights that need it: a freezer
-            // portion is only spent on a 15-minute night. Turn this off to let a
-            // freezer meal come up on any night.
-            self::KEY_FREEZER_MEALS_ON_CHAOS_NIGHTS_ONLY => true,
+            // portion is only spent on my partner's solo nights (whatever the cap)
+            // and on 15-minute chaos nights (AppPlan.md). Turn this off to let a
+            // freezer meal come up on any night. MM-18 renamed it from
+            // freezer_meals_on_chaos_nights_only, which could not say solo nights.
+            self::KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY => true,
 
             // The order the grocery list's sections come out in (MM-7): the
             // household's own walk round their store, as a list of section names.
@@ -302,11 +304,12 @@ class HouseholdSettings
     }
 
     /**
-     * Is a freezer portion only spent on a 15-minute night?
+     * Is a freezer portion only spent on my partner's solo nights and on 15-minute
+     * chaos nights? (MM-18)
      */
-    public static function freezerMealsOnChaosNightsOnly(): bool
+    public static function freezerMealsOnSoloOrChaosNightsOnly(): bool
     {
-        return (bool) self::get(self::KEY_FREEZER_MEALS_ON_CHAOS_NIGHTS_ONLY);
+        return (bool) self::get(self::KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY);
     }
 
     /**

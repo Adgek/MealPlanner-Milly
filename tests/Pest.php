@@ -86,12 +86,16 @@ function aRecipe(
     );
 }
 
-function aFreezerMeal(int $id, int $portionsLeft = 2, ?string $name = null): FreezerOption
+/**
+ * @param  string|array<int, string>|null  $spentOn  the night, or nights, a portion is held for
+ */
+function aFreezerMeal(int $id, int $portionsLeft = 2, ?string $name = null, string|array|null $spentOn = null): FreezerOption
 {
     return new FreezerOption(
         id: $id,
         name: $name ?? "Freezer meal {$id}",
         portionsLeft: $portionsLeft,
+        spentOn: array_map(fn (string $date) => CarbonImmutable::parse($date), (array) ($spentOn ?? [])),
     );
 }
 
@@ -152,12 +156,12 @@ function aNothingFitsReason(
 function theRules(
     EffortTier $partnerSoloEffortCap = EffortTier::Chaos15,
     int $varietyLookbackDays = 21,
-    bool $freezerMealsOnChaosNightsOnly = true,
+    bool $freezerMealsOnSoloOrChaosNightsOnly = true,
 ): PlanningRules {
     return new PlanningRules(
         partnerSoloEffortCap: $partnerSoloEffortCap,
         varietyLookbackDays: $varietyLookbackDays,
-        freezerMealsOnChaosNightsOnly: $freezerMealsOnChaosNightsOnly,
+        freezerMealsOnSoloOrChaosNightsOnly: $freezerMealsOnSoloOrChaosNightsOnly,
     );
 }
 

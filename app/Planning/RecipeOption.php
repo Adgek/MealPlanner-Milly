@@ -47,6 +47,17 @@ final class RecipeOption implements MealOption
         return $this->name;
     }
 
+    /**
+     * The last time it was cooked. Meal history only holds nights that have already
+     * gone by, and nothing still open for a re-roll is before today, so the stored
+     * date is always before any night the picker draws for: the night is not
+     * consulted.
+     */
+    public function lastCookedBefore(CarbonImmutable $night): ?CarbonImmutable
+    {
+        return $this->lastCookedOn;
+    }
+
     public function lastCookedOn(): ?CarbonImmutable
     {
         return $this->lastCookedOn;

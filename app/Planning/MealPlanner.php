@@ -200,6 +200,13 @@ final class MealPlanner
      *
      * A locked night is refused: unlock it first. So is a night that has already
      * gone by, because that is no longer a plan — it is what the household ate.
+     *
+     * The lock is checked twice, and the second one is the one that counts. The
+     * model handed in says what it said when the caller read it — the page that
+     * drew the Re-roll button, the phone that has been in a pocket — so a lock
+     * landing milliseconds earlier from the other phone would be missed, and the
+     * dinner they had just settled would be rolled away. The row is read **for
+     * update** inside the transaction, so one of the two waits for the other.
      */
     public function rerollNight(PlanNight $night, ?int $seed = null): PlanNight
     {
@@ -210,6 +217,13 @@ final class MealPlanner
         $this->refuseIfPast($night);
 
         return DB::transaction(function () use ($night, $seed) {
+            if (PlanNight::query()->whereKey($night->getKey())->lockForUpdate()->firstOrFail()->is_locked) {
+                // Keep the caller's model honest about why it was refused.
+                $night->is_locked = true;
+
+                throw PlanningException::lockedNight($night);
+            }
+
             $previous = [
                 'selection' => $night->selection,
                 'recipe_id' => $night->recipe_id,
@@ -315,6 +329,11 @@ final class MealPlanner
      * "leave that as it is"; clearOverride() is how a night goes back to the
      * normal week.
      *
+     * The note has a third state: an **empty string clears it**, where null
+     * leaves it alone. A caller with a text box needs to be able to say "there is
+     * no reason any more" — without it, a reason typed once could never be taken
+     * back, and MM-8's page reported a change it had not made.
+     *
      * The meal is kept if it still fits the night. If it doesn't — my 60-minute
      * Saturday becoming my partner's solo night, or anybody's night becoming
      * nobody's — the night is rolled again, and the freezer portion goes back if
@@ -334,7 +353,11 @@ final class MealPlanner
         return DB::transaction(function () use ($night, $cook, $timeBudget, $note, $repick) {
             $night->cook = $cook ?? $night->cook;
             $night->time_budget = $timeBudget ?? $night->time_budget;
-            $night->override_note = $note ?? $night->override_note;
+            $night->override_note = match (true) {
+                $note === null => $night->override_note,
+                trim($note) === '' => null,
+                default => trim($note),
+            };
             $night->overrides_schedule = true;
             $night->save();
 
@@ -734,6 +757,13 @@ final class MealPlanner
      * "Nobody cooking" against a dinner on MM-8's page, MM-9's post and MM-14's
      * dashboard, and a freezer portion would be held for a meal nobody will ever
      * eat. The lock itself stands: a settled night off is still settled.
+     *
+     * **A lock keeps a dinner, so a locked night with no dinner keeps nothing.**
+     * That is the state the paragraph above leaves behind: the night off took the
+     * meal and the lock stayed. Put the night back on the week afterwards and it
+     * had somebody cooking, nothing to cook and nothing bought for it — with no
+     * way back, because a locked night is offered no re-roll (MM-8). So the lock
+     * only short-circuits a night that still has a meal to protect.
      */
     private function repickIfNeeded(PlanNight $night): void
     {
@@ -743,7 +773,7 @@ final class MealPlanner
             return;
         }
 
-        if ($night->is_locked && $night->cook->cooks()) {
+        if ($night->is_locked && $night->cook->cooks() && $night->hasMeal()) {
             return;
         }
 

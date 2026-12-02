@@ -301,6 +301,24 @@ it('keeps the dinner it has when a re-roll finds nothing else', function () {
         ->and($rerolled->pick_note)->toStartWith('Kept Chili: nothing else fits.');
 });
 
+it('refuses a re-roll of a night that was locked after the model was read', function () {
+    // Two phones, milliseconds apart: one locks the night while the other presses
+    // re-roll. The guard was read off the model the caller is holding, which says
+    // what it said when their page loaded it — so both could succeed and the
+    // lock lost. The row is read for update inside the transaction instead.
+    Recipe::factory()->count(6)->create(['effort_tier' => EffortTier::Workhorse30]);
+    $planner = new MealPlanner;
+    $night = $planner->planWindow(seed: 1)->nights[0];
+    $dinner = $night->recipe_id;
+
+    PlanNight::query()->whereKey($night->getKey())->update(['is_locked' => true]);
+
+    expect(fn () => $planner->rerollNight($night))
+        ->toThrow(PlanningException::class, 'is locked');
+
+    expect($night->fresh()->recipe_id)->toBe($dinner);
+});
+
 it('locks and unlocks a night', function () {
     Recipe::factory()->count(4)->create();
     $planner = new MealPlanner;
@@ -367,7 +385,7 @@ it('refuses a freezer meal with nothing left in the box', function () {
     $night = $planner->planWindow()->nights[0];
 
     expect(fn () => $planner->chooseMeal($night, $empty))
-        ->toThrow(PlanningException::class, 'no portions of [Frozen minestrone] left');
+        ->toThrow(PlanningException::class, 'no portions of Frozen minestrone left');
 });
 
 it('sets a one-off override for a single date', function () {

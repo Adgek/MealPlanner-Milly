@@ -203,12 +203,18 @@ Tests run against a **separate database** on the same server, `<DB_DATABASE>_tes
 `_test`. That means the suite exercises real MySQL 8.4 — not SQLite — and can never
 touch the household's data.
 
+**One test run at a time.** There is a single `_test` database, and `RefreshDatabase`
+migrates it fresh for each test, so two runs at once (a second terminal, or
+`--parallel`) truncate each other's tables and fail in ways that look like real
+bugs. Wait for a run to finish before starting another.
+
 ## Layout
 
 ```
 app/Livewire/            Livewire page components (Plan, Recipes, Kitchen, Settings, the editors)
 app/Planning/            The meal picker: one class per rule, no database (MM-6)
 app/Grocery/             The grocery list: the merge, the sections, the text (MM-7)
+app/Review/              What the plan page shows and says about one night (MM-8)
 app/Vault/               What retiring or removing a recipe does to a plan (MM-15)
 app/Settings/            HouseholdSettings: every setting's default in one place
 app/Console/Commands/    milly:plan and milly:groceries
@@ -217,7 +223,7 @@ database/migrations/     Laravel's own tables, then the household's (MM-3 onward
 docker/                  Dockerfile support: Apache vhost, php.ini, entrypoint, MySQL init
 resources/views/
   layouts/app.blade.php  The shared shell: head, header, nav, footer
-  components/            Blade components (navigation, page-heading, form fields, panels)
+  components/            Blade components (navigation, page-heading, buttons, form fields, panels)
   livewire/              The page templates
 routes/web.php           / redirects to /plan; the five nav pages and five editors
 routes/console.php       Where scheduled work gets declared
@@ -226,6 +232,13 @@ tests/Feature/           Boots the app and hits MySQL
 compose.yaml             app, db, scheduler
 Makefile                 The wrappers listed above
 ```
+
+**`/plan` is the page the household lives in.** It shows one shopping window — each
+night's date, cook, time available, dinner and kid off-ramp — and under it the
+grocery list with checkboxes that both phones share. A night can be re-rolled,
+locked, given a dinner by hand, handed to a different cook for that date only or
+marked a night off; a night that has gone by is read-only. It refreshes itself
+every ten seconds, so the other phone's ticks arrive without a reload.
 
 ## Troubleshooting
 

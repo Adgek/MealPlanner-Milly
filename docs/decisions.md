@@ -304,6 +304,19 @@ will be "wrong in a way nobody notices until dinner" are unit-tested on their ow
   for a meal nobody would eat. The lock itself stands: a settled night off is
   still settled.
 
+  **A lock keeps a dinner, so a locked night with no dinner keeps nothing**
+  (changed in MM-8). The paragraph above leaves exactly that behind — the night
+  off took the meal and the lock stayed — and `repickIfNeeded()` then short-
+  circuited on "locked and somebody is cooking", so putting the night back on the
+  normal week returned a cooking night with nothing to cook, nothing bought for
+  it and no re-roll button, because a locked night is offered none. The
+  short-circuit now needs a meal to protect.
+
+  **A re-roll re-reads the lock inside its own transaction** (added in MM-8). The
+  guard was read off the model the caller handed in, which says what it said when
+  their page loaded it, so a lock landing milliseconds earlier on the other phone
+  was missed and the dinner it had just settled was rolled away.
+
 - **A night that has gone by is history, and the planner will not touch it.**
   "Until you shop, you can re-roll, lock or swap any night" — and only until then.
   The rule is `CalendarDate::hasPassed()`, asked of a row as
@@ -778,3 +791,142 @@ convenience rather than the only way in. The screens are:
   item back brings the loop back with it, and the warning says the project will go on
   restocking it until the household changes it. MM-8's plan page is where a locked
   night gets unlocked, which is what the locked-night warning sends the household to.
+
+## What MM-8 added (the plan page)
+
+`/plan` is now the page the ticket asked for: the nights of one shopping window
+with everything the household needs to review them, and under that the grocery
+list with checkboxes both phones share. `App\Livewire\Plan` is the page;
+`App\Review\NightCard` is what one night offers and says, as a plain value with
+no database behind it, so "a past night is read-only" is a rule with a unit test
+rather than a condition in a template (AGENTS.md).
+
+- **The page is about two windows, and opens on the one the next shop is for.**
+  That is the window it is mostly used for: review the meals the evening before,
+  tick the list off at the fridge in the morning. But on a Tuesday the household
+  wants tonight's dinner, which is in the window they are cooking *out of*
+  (`MealPlanner::currentWindow()`), so both are offered and the page opens on the
+  next shop's window unless that has not been planned yet and the current one
+  has. The current window is also the only place a night that has gone by ever
+  appears.
+
+  A window with no plan offers to roll one, because until MM-13 schedules it
+  `milly:plan` is the only thing that makes a plan, and a page that could only
+  show one would be useless the first time it was opened.
+
+- **What it reads, and does not re-derive.** The nights come through
+  `MealPlanner` — `planFor()` for the plan, `picksFor()` for the dinners — keyed
+  by date, because `plan_nights.date` holds one row per night across every plan
+  (MM-6). Cooks are named with `HouseholdSettings::cookLabel()`, and a night's
+  explanation is `Pick::explain()` with the same labeller, so renaming a cook in
+  Settings renames them here too (MM-4).
+
+  The list is read with **`GroceryListBuilder::currentFor()`, never
+  `listFor()`**. Editing a recipe's ingredients or the kid off-ramp inventory
+  touches no plan at all (MM-15), so a page reading the stored list exactly as
+  stored would show a list quietly older than the edit — and with nothing to warn
+  about, because nothing stamped the plan. `currentFor()` corrects it, keeps every
+  tick that still means something, and stamps. The after-the-shop warning is then
+  `Plan::groceryListChangedAfterShopping()`, asked **after** that read; no
+  timestamps are compared on the page or in the view.
+
+- **What it writes.** Every change to a night goes through `MealPlanner`
+  (`rerollNight`, `lockNight`, `unlockNight`, `chooseMeal`, `setOverride`,
+  `clearOverride`), which makes the grocery list again inside its own transaction
+  — so "the list matches the plan" stays a property of the app rather than
+  something this page remembers to do. A night off is `setOverride(cook: Nobody)`,
+  which is what the plan records a night off as, and the page reads the outcome
+  back off the night afterwards rather than promising one: a re-roll that found
+  nothing better keeps the dinner it had, an override that no longer suits the
+  meal changes it, and a night left with somebody cooking and nothing that fits
+  says so instead of reading like a success.
+
+  A tick is `PlanGroceryItem::check()`, which settles two phones in the database.
+  **Crossing off and putting back are two actions rather than one toggle**, so
+  what the household taps is what the request asks for: a toggle would send
+  "whatever it is now, make it the other thing", and the phone whose screen was a
+  few seconds old would take a line the other phone had just crossed off and put
+  it back on the list.
+
+- **Choosing a dinner by hand locks that night.** MM-6 says the household's own
+  choice does not answer to the picking rules; the lock is what makes that true of
+  the other phone as well. Without it a tab still showing the Re-roll button from
+  a minute ago rolled the choice away, and a one-off change to who cooks had the
+  picker quietly swap a 60-minute project off a 30-minute night — the rules
+  undoing the household by the back door. A lock is exactly the sentence "this is
+  the dinner for this date", which is what choosing one by hand means. The page
+  says so when it does it, and the unlock is on the same card. The planner's own
+  `chooseMeal()` keeps its `lock:` argument and its default: nothing else changes
+  behaviour.
+
+- **An empty reason box clears the reason.** `setOverride()` reads an empty
+  string as "there is no reason any more" and null as "leave what is there" — the
+  third state a text box needs. Without it a reason typed once could never be
+  taken back, while the page reported a change it had not made. "Night off" with
+  an empty box stores nothing at all: "Leftovers or eating out" is the page's way
+  of describing the button, and writing it into the night as though the household
+  had typed it put words in their mouth and came back in the box.
+
+- **A grocery checkbox is keyed on its own tick.** Livewire patches the `checked`
+  attribute, and a box the browser has already toggled keeps the state it was
+  given — so a line the other phone put back could still show crossed off, and the
+  next tap did the opposite of what the box showed, which is how something goes
+  unbought. The key moves with the state, so the morph replaces the element. The
+  page also polls **while a night's controls are open**: that phone is the one
+  whose list would otherwise go stale. Nothing typed is lost, because a deferred
+  `wire:model` holds the value on the phone and sends it with the next request,
+  poll included.
+
+- **A failure the household can do something about becomes a sentence**
+  (`App\Review\Refusal`): the planner refusing, a row the other phone removed
+  (`ModelNotFoundException`), and both phones writing at once — a deadlock or a
+  lock-wait timeout against the rebuild holding the window's rows. Anything else
+  is left to be a 500, because an error nobody can see is how a bug lives for
+  months (MM-23). The read on every poll is covered too: `currentFor()` writes, so
+  it can lose that race, and then the page shows the stored list **and says that
+  is what it is showing** rather than a white screen on a timer. That is the one
+  place `listFor()` is used, out loud.
+
+- **The planner's refusals are written for a person**, so MM-8 put the dates into
+  the format the rest of the app writes ("Mon 12 Jan", not "2026-01-12") and took
+  the brackets off a freezer meal's name. MM-19 owns the wider contract.
+
+- **What it refuses, in words the household can act on.** Every change to a night
+  that has gone by — including the lock and the one-off override the planner
+  itself would allow. MM-6 lets the household record that they were away last
+  Tuesday; this page does not, because the window it shows is one being reviewed
+  and bought for, and a night behind the kitchen clock is the record of what was
+  cooked. Past nights are rendered read-only with no controls at all, which is the
+  other half of the same rule: nothing is offered that would be refused.
+
+  The planner's own refusals are exceptions today (`PlanningException`: a locked
+  night re-rolled, the last freezer portion taken by the other phone), so the page
+  catches that one type at its boundary and shows the sentence. **MM-19 is to
+  redesign that contract**; until it does, this is the only place the page knows
+  about it. A dinner retired while the picker was open, a line that has left the
+  list, and a night id from another window are each refused the same way: a
+  sentence, and nothing written.
+
+- **A dinner the household retired stays visible, and says so.** A locked night
+  keeps a retired recipe or stash item on purpose (MM-15), so the card carries
+  "Out of the vault" or "Out of the stash" and says what is keeping it there —
+  and offers the **unlock**, which is the control MM-15's locked-night warning
+  sends the household to. Retired meals are not offered in the hand-pick, and
+  neither is a stash item with no portions left.
+
+- **Phone-first, and not yet seen on a phone.** Every control is a 44px tap
+  target, every field is full width at 16px so iOS Safari does not zoom, a
+  grocery checkbox's whole line is the target, one night's controls are open at a
+  time, and a sticky bar keeps the way back to the list and the "n of m crossed
+  off" count a thumb away. The page polls every 10 seconds so both phones agree
+  about the ticks — it is LAN-only (MM-1), so this is a few requests on the home
+  network. **Re-roll sits apart from the controls beside it**, last and 16px
+  below them: it is the one control that changes what is for dinner, it has no
+  undo, and on a phone the buttons stack where a thumb can miss.
+  `PhoneLayoutTest` pins all of that in the markup, which is not the same as
+  having looked at it: **somebody still has to open it on a real phone, with two
+  of them, before this is trusted at the fridge.**
+
+- **Deliberately not here:** the kitchen dashboard (MM-14), the Slack post and its
+  link (MM-9), the reminders (MM-13) and bulk-buy pairing (MM-11). The page does
+  not change any picking rule; it only calls the planner.

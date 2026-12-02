@@ -1,0 +1,123 @@
+<?php
+
+use App\Review\NightCard;
+
+/*
+ * What one night of the plan page offers, and what it says.
+ *
+ * The rules are here rather than in the view because the view cannot be asked a
+ * question: a page that offered a re-roll on a night that has gone by would
+ * render perfectly and then be refused by the planner (MM-6), and a retired
+ * dinner shown as a normal one would be read as a normal one. No database and no
+ * framework (AGENTS.md).
+ */
+
+function aCard(
+    bool $hasPassed = false,
+    bool $isLocked = false,
+    bool $overridesSchedule = false,
+    bool $nothingFits = false,
+    ?string $retiredFrom = null,
+    string $dinner = 'Chili',
+): NightCard {
+    return new NightCard(
+        id: 7,
+        date: 'Mon 12 Jan',
+        cook: 'Milly',
+        timeAvailable: '30-min workhorse',
+        dinner: $dinner,
+        hasPassed: $hasPassed,
+        isLocked: $isLocked,
+        overridesSchedule: $overridesSchedule,
+        nothingFits: $nothingFits,
+        retiredFrom: $retiredFrom,
+    );
+}
+
+it('offers every change on a night that has not happened yet', function () {
+    $card = aCard();
+
+    expect($card->isReadOnly())->toBeFalse()
+        ->and($card->canReroll())->toBeTrue()
+        ->and($card->canChoose())->toBeTrue()
+        ->and($card->canLock())->toBeTrue()
+        ->and($card->canUnlock())->toBeFalse()
+        ->and($card->canOverride())->toBeTrue()
+        ->and($card->canChange())->toBeTrue();
+});
+
+it('offers nothing at all on a night that has gone by', function () {
+    // The planner refuses a re-roll or a hand-pick on a past night, and this page
+    // refuses the rest: the night is the record of what was cooked.
+    $card = aCard(hasPassed: true);
+
+    expect($card->isReadOnly())->toBeTrue()
+        ->and($card->canReroll())->toBeFalse()
+        ->and($card->canChoose())->toBeFalse()
+        ->and($card->canLock())->toBeFalse()
+        ->and($card->canUnlock())->toBeFalse()
+        ->and($card->canOverride())->toBeFalse()
+        ->and($card->canChange())->toBeFalse()
+        ->and($card->canGoBackToTheWeek())->toBeFalse();
+});
+
+it('offers nothing on a past night even when it was locked and overridden', function () {
+    $card = aCard(hasPassed: true, isLocked: true, overridesSchedule: true);
+
+    expect($card->canUnlock())->toBeFalse()
+        ->and($card->canGoBackToTheWeek())->toBeFalse()
+        ->and($card->badges())->toContain('Cooked');
+});
+
+it('swaps the lock for an unlock, and keeps the hand-pick', function () {
+    // A lock is the household's answer, so a re-roll is refused until it is
+    // undone — but choosing a dinner by hand is them answering again.
+    $card = aCard(isLocked: true);
+
+    expect($card->canReroll())->toBeFalse()
+        ->and($card->canLock())->toBeFalse()
+        ->and($card->canUnlock())->toBeTrue()
+        ->and($card->canChoose())->toBeTrue()
+        ->and($card->canOverride())->toBeTrue();
+});
+
+it('only offers the normal week back to a night that left it', function () {
+    expect(aCard()->canGoBackToTheWeek())->toBeFalse()
+        ->and(aCard(overridesSchedule: true)->canGoBackToTheWeek())->toBeTrue();
+});
+
+it('says what makes a night unlike the others', function () {
+    expect(aCard()->badges())->toBe([])
+        ->and(aCard(isLocked: true, overridesSchedule: true)->badges())
+        ->toBe(['Locked', 'Just this date']);
+});
+
+it('says a retired dinner is out of the vault, and what is keeping it there', function () {
+    $card = aCard(isLocked: true, retiredFrom: NightCard::VAULT);
+
+    expect($card->badges())->toContain('Out of the vault')
+        ->and($card->retirementNote())
+        ->toContain('Out of the vault')
+        ->toContain('unlock it');
+});
+
+it('tells a retired dinner nothing is holding to re-roll the night', function () {
+    expect(aCard(retiredFrom: NightCard::STASH)->retirementNote())
+        ->toContain('Out of the stash')
+        ->toContain('Re-roll the night');
+});
+
+it('reads a retired dinner on a past night as the record of having cooked it', function () {
+    expect(aCard(hasPassed: true, retiredFrom: NightCard::VAULT)->retirementNote())
+        ->toContain('record of having cooked it');
+});
+
+it('says nothing about retirement for a dinner still in the vault', function () {
+    expect(aCard()->retirementNote())->toBeNull()
+        ->and(aCard()->badges())->not->toContain('Out of the vault');
+});
+
+it('gives a night nothing fitted something to do about it', function () {
+    expect(aCard(nothingFits: true)->deadEndAdvice())->toContain('put a dinner on by hand')
+        ->and(aCard()->deadEndAdvice())->toBeNull();
+});

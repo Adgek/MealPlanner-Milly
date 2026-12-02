@@ -20,13 +20,13 @@ Every use case carries a ticket and a state.
 | Tag | What it means |
 | --- | --- |
 | **built** | The code does it today, from the route or the command named beside it. |
-| **in flight** | A ticket is being worked now — in Doing or Needs Review — and its code is not on `main`. That covers both MM-8, whose branch is written and under review, and MM-5, which is open and waiting on the household. |
+| **in flight** | A ticket is being worked now — in Doing or Needs Review — and its code is not on `main`. Today that is MM-5, which is open and waiting on the household. |
 | **planned** | A ticket exists, in the backlog. Nothing is written. |
 | **idea** | `AppPlan.md` or the parking lot in `docs/decisions.md` asks for it. No ticket. |
 
 **Built means a person can reach it.** Several rules the picker and the grocery list
-already enforce have no surface anybody can touch — the planner can lock a night and
-tick an item off, but nothing a person can press calls either. Those are tagged with
+already enforce have no surface anybody can touch — the low-stash check, a prep
+step's lead time — and nothing a person can press calls them. Those are tagged with
 the ticket that gives them a surface, and the table says where the logic already
 lives, so nobody rebuilds it. Keeping that distinction is the reason this page was
 checked against the code instead of against the board.
@@ -220,9 +220,9 @@ flowchart LR
 
 ## 3. Planning a shopping window
 
-The picker works, and every rule in it is unit-tested. What it has no surface for is
-the household *changing its mind* — the whole "until you shop, you can re-roll, lock
-or swap any night" promise is engine-only today.
+The picker works, and every rule in it is unit-tested. Since MM-8, the household
+*changing its mind* has a surface too: "until you shop, you can re-roll, lock or swap
+any night" happens on `/plan`.
 
 ```mermaid
 flowchart LR
@@ -234,9 +234,9 @@ flowchart LR
         plan(["Plan the next window's dinners<br/>built · MM-6"])
         why(["See why a night came out empty<br/>built · MM-6"])
         preview(["Try a roll without saving it<br/>built · MM-6"])
-        review(["Review the window on a phone<br/>in flight · MM-8"])
-        reroll(["Re-roll a night, lock one,<br/>or hand-pick the meal<br/>in flight · MM-8"])
-        override(["Say one date is different:<br/>eating out, travel, leftovers<br/>in flight · MM-8"])
+        review(["Review the window on a phone<br/>built · MM-8"])
+        reroll(["Re-roll a night, lock one,<br/>or hand-pick the meal<br/>built · MM-8"])
+        override(["Say one date is different:<br/>eating out, travel, leftovers<br/>built · MM-8"])
         pair(["Pair two meals that split a bulk pack<br/>planned · MM-11"])
         refuse(["Be told why a hand-pick is refused<br/>planned · MM-19"])
     end
@@ -267,9 +267,9 @@ flowchart LR
 | Narrow a solo night to her quick meals or the freezer | built · MM-6, **fix open: MM-20** | The cap is `PlanningRules::timeAvailableOn()`, called from `NightPicker`. The narrowing is real; `milly:plan` then **prints the night's scheduled time, not the capped one** — a 60-minute Saturday she is on her own for prints as "60-min+ project" (MM-20) |
 | See why a night came out empty | built · MM-6, **fix open: MM-20** | `milly:plan`'s Note column, from the stored `plan_nights.pick_reason` worded by `Pick::explain()`. Ran it: *"Nothing fits a 30-min workhorse night with Together cooking: 1 need more than 30 min; 4 are already spoken for this window…"*. MM-20: a one-off override note can hide the picker's own explanation |
 | Try a roll without saving, or with a fixed seed | built · MM-6 | `milly:plan --dry-run`, `--seed=42`, `--replan`. Ran all three |
-| Review the window — nights, cooks, time, dinners, off-ramps — on a phone | in flight · MM-8 | **`/plan` is a placeholder.** Opened it: *"Nothing planned yet. ARRIVES IN MM-8"*, beside a kitchen clock — with a planned window already in the database. MM-8 is in Needs Review and not merged |
-| Re-roll a night, lock one, hand-pick a meal | in flight · MM-8 | `MealPlanner::rerollNight()`, `lockNight()`, `unlockNight()`, `chooseMeal()` all exist and are tested. Grepped: outside `MealPlanner` itself, only `App\Vault\Retirement` calls `rerollNight()` — **no page or command reaches any of the others** |
-| Say one date is different: eating out, travel, leftovers | in flight · MM-8 | `MealPlanner::setOverride()` / `clearOverride()` and `plan_nights.overrides_schedule`. Called by nothing outside `MealPlanner` |
+| Review the window — nights, cooks, time, dinners, off-ramps — on a phone | built · MM-8, **fix open: MM-20** | `/plan` (`app/Livewire/Plan.php`, `app/Review/NightCard.php`). Covered by `tests/Feature/PlanPageTest.php`; walked in a browser by the MM-8 session, not yet on two real phones. It shows the same time budget MM-20 says is wrong |
+| Re-roll a night, lock one, hand-pick a meal | built · MM-8 | `/plan`, each night's Change panel: `Plan::reroll()`, `lock()`, `unlock()`, `choose()` calling the `MealPlanner` night methods. Choosing by hand locks the night. Covered by `tests/Feature/PlanChangesTest.php` |
+| Say one date is different: eating out, travel, leftovers | built · MM-8 | `/plan`, Change panel: `Plan::overrideNight()`, `nightOff()`, `backToTheWeek()` over `MealPlanner::setOverride()` / `clearOverride()`. Covered by `tests/Feature/PlanChangesTest.php` |
 | Buy one bulk pack for two meals, with the split note and the fridge-life check | planned · MM-11 | Not in the picker. The data is ready: `bulk_ingredients`, its `fridge_life_days`, and the tags on each recipe |
 | Be refused a hand-pick in words, not a 500 | planned · MM-19 | `PlanningException` exists; the contract for what a hand-pick may override does not |
 | The plan the picker made is the one night per date, across every plan | built · MM-6 | `planWindow()` claims nights from an older plan; `tests/Feature/Planning/OneDinnerPerNightTest.php` |
@@ -294,7 +294,7 @@ flowchart LR
         kid(["Get the kid backups on every list<br/>built · MM-7"])
         basics(["Keep pantry basics in a<br/>short 'check you have' section<br/>built · MM-7"])
         warn(["Be warned the list moved<br/>after the shop<br/>built · MM-7"])
-        tick(["Cross items off at the fridge,<br/>both phones seeing one tick<br/>in flight · MM-8"])
+        tick(["Cross items off at the fridge,<br/>both phones seeing one tick<br/>built · MM-8"])
         split(["Read the raw-split note on a line<br/>planned · MM-11"])
         proj(["Buy for a kitchen project that is due<br/>planned · MM-12"])
         aisles(["Set the order of the aisles<br/>planned · MM-22"])
@@ -329,7 +329,7 @@ flowchart LR
 | See which dinners want a line | built · MM-7 | Ran it: the `(Beef Bulgogi, White Boy Tacos)` suffix, stored in `plan_grocery_items.meals` |
 | Get the same list as plain text, ready to post | built · MM-7 | `milly:groceries --text`. Ran it: dinners, then the sections. This is what MM-9 will post |
 | Be warned the list changed after the shop | built · MM-7 | `Plan::groceryListChangedAfterShopping()`, printed as a warning in the command's footer |
-| Cross an item off at the fridge, both phones seeing one tick | in flight · MM-8 | **No surface.** `plan_grocery_items.checked`/`checked_at` and `PlanGroceryItem::check()` exist and are tested; the command renders `[x]` but cannot set it, and `/plan` is a placeholder. MM-23 made the row unique so one line is one checkbox |
+| Cross an item off at the fridge, both phones seeing one tick | built · MM-8, **fix open: MM-24** | `/plan`, the list under the nights: `Plan::tick()` / `untick()` over `PlanGroceryItem::check()`, the page polling so a second phone catches up. Two-tab ticking checked in a real browser by the MM-8 session; not yet on two phones |
 | One line survives a re-roll with its tick | built · MM-7, MM-23 | `GroceryListBuilder::rebuild()` reconciles line by line; `unique (plan_id, merge_key)` stops two rebuilds storing one line twice |
 | The list is kept in step when a dinner changes | built · MM-7, **fix open: MM-24** | `MealPlanner` rebuilds inside its own transaction, so no caller has to remember — which is also the defect: a list failure can take the dinner change with it |
 | Read "use half, put the rest back raw" on a line | planned · MM-11 | Not written |
@@ -505,12 +505,12 @@ flowchart LR
 | Surface | What is on it |
 | --- | --- |
 | `php artisan milly:plan` | The whole planner: the window, the picks, the reasons |
-| `php artisan milly:groceries` | The whole list: merged, sectioned, tickable only by the engine |
+| `php artisan milly:groceries` | The whole list: merged and sectioned; ticked on `/plan` |
 | `/settings` | Every household value except MM-22's four dials |
 | `/recipes` + 3 editor routes | The vault, the bulk packs, the ingredients, the prep steps |
 | `/kitchen` + 2 editor routes | The projects and the stash counts |
 | `/kid-foods` | The off-ramp inventory |
-| `/plan` | A placeholder and a clock (MM-8) |
+| `/plan` | The window's nights, the one-night changes, and the tickable list (MM-8) |
 | The kitchen tablet | No page of its own (MM-14) |
 | Slack | Nothing (MM-9, MM-13) |
 | The scheduler | Running, with nothing to run (MM-9, MM-13, MM-10) |
@@ -569,7 +569,7 @@ days" — but it is a decision with a named follow-up and no follow-up.
 - **Adding a one-off item to the grocery list** ("we're out of dish soap") is not
   possible and is not asked for: `AppPlan.md` says the list carries the window's
   ingredients plus the kid backups, and the household crosses off by hand. Worth
-  deciding before MM-8 ships a list people will want to add to.
+  deciding now that MM-8 has shipped a list people will want to add to.
 - **No pantry tracking** is deliberate, and `AppPlan.md` is explicit about it.
 - **"Until you shop, you can re-roll"** is enforced as midnight on the night, not as
   the shopping time, so a night can still change after the shop. That is MM-6's

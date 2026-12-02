@@ -16,9 +16,10 @@ Read the diagrams with this key:
 
 Two facts shape everything below:
 
-1. **There are exactly two front doors to the planning logic today:** `milly:plan` and
-   `milly:groceries`, run in a terminal. The pages edit the data the planner reads;
-   no page calls the planner yet (MM-8).
+1. **There are three front doors to the planning logic:** `milly:plan` and
+   `milly:groceries`, run in a terminal, and the Plan page (`/plan`, MM-8), which calls
+   the `MealPlanner` night methods and `GroceryListBuilder::currentFor()`. The other
+   pages edit the data the planner reads.
 2. **`MealPlanner` and `GroceryListBuilder` are the only classes that touch the
    database for planning.** Everything they call (`NightPicker`, `GroceryMerge`, …)
    is plain PHP with no database, which is why it is unit-tested in `tests/Unit`.
@@ -600,9 +601,9 @@ ingredients or the kid backup foods, which is why readers use `currentFor()`.
 `milly:groceries` rebuilds on the first run, on `--rebuild`, or when `isStale()`
 says so.
 
-**Ticking exists and nothing calls it.** `PlanGroceryItem::check()` is a conditional
+**Ticking happens on the plan page.** `PlanGroceryItem::check()` is a conditional
 `UPDATE … WHERE checked = false`, so when two phones tick one line, exactly one wins.
-Only tests call it until the plan page lands (MM-8).
+`Plan::tick()` / `untick()` on `/plan` (MM-8) call it.
 
 ---
 
@@ -655,12 +656,12 @@ flowchart LR
     done -.-> low
 
     classDef notbuilt fill:#f4f4f5,stroke:#71717a,color:#52525b,stroke-dasharray: 4 3
-    class planpage,post,remind,dash,done,slack notbuilt
+    class post,remind,dash,done,slack notbuilt
 ```
 
 | Ticket | What it calls or reads that already exists |
 | --- | --- |
-| **MM-8** plan page | All six `MealPlanner` night methods (they have no caller today), `GroceryListBuilder::currentFor()`, `PlanGroceryItem::check()`, `Plan::groceryListChangedAfterShopping()` |
+| **MM-8** plan page | Built: all six `MealPlanner` night methods, `GroceryListBuilder::currentFor()`, `PlanGroceryItem::check()`, `Plan::groceryListChangedAfterShopping()` |
 | **MM-9** shopping-day post | `GroceryListBuilder::textFor()` (what `milly:groceries --text` prints), the `plan_post_time` setting, `config/services.php`'s Slack token. The first job in `routes/console.php` |
 | **MM-13** reminders | `plan_nights` for tonight, the kid off-ramp columns, `recipe_prep_steps.lead_time_hours` (`RecipePrepStep::isAheadOfTheDay()` has no caller), `freezer_items.thaw_lead_time_hours`, the reminder-time settings |
 | **MM-14** dashboard | The same night data as MM-13, rendered as a page with `wire:poll` |

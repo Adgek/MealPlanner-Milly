@@ -38,12 +38,14 @@ Working today:
   window's ingredients (`1 lb + 1 lb` becomes `2 lb`), adds the kid backup foods,
   keeps the pantry basics in a short "check you have" section, and warns when the
   list has moved since the shop.
+- **Reviewing the window on a phone**, on **Plan** (`/plan`, MM-8): each night's date,
+  cook, time, dinner and kid off-ramp; re-roll a night, lock it, hand-pick its dinner,
+  change who cooks or the time, or mark it a night off — and the grocery list under it
+  follows every change. Both phones on home wifi see the same ticks, and a change made
+  after the shop gets a warning. Not yet tried on two real phones.
 
 Not here yet:
 
-- **The Plan page is still a placeholder** (MM-8). The planner can already re-roll a
-  night, lock one, swap a meal in by hand and tick a grocery line off — but nothing a
-  person can press calls any of it, so the plan is read in a terminal for now.
 - **Nothing posts, and nothing is scheduled.** The `scheduler` container runs with no
   jobs — `artisan schedule:list` says so. The Slack posts (MM-9), the daily and prep
   reminders (MM-13) and the kitchen dashboard for the tablet (MM-14) are all ahead.

@@ -13,9 +13,9 @@ use App\Models\PlanNight;
 use App\Models\Recipe;
 use App\Planning\Exceptions\PlanningException;
 use App\Settings\HouseholdSettings;
+use App\Support\DatabaseErrors;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
-use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -1006,11 +1006,14 @@ final class MealPlanner
      * (GroceryListBuilder::currentFor()) makes it again and says on the page if it
      * still cannot. docs/decisions.md ("What MM-24 added") has the reasoning.
      *
-     * One exception. A deadlock raised while this runs inside a caller's own
-     * transaction (Retirement, MM-15) has already rolled that whole transaction
-     * back, and Laravel rethrows the deadlock rather than rolling the caller back,
-     * so there is nothing left to keep. That one is rethrown so the caller's
-     * transaction sees it. Anywhere else a deadlock is reported like any failure.
+     * One exception. A true deadlock (MySQL 1213) raised while this runs inside a
+     * caller's own transaction (Retirement, MM-15) has already rolled that whole
+     * transaction back. The caller must not carry on and commit what is left of
+     * it, so the deadlock is rethrown, and the caller's own DB::transaction rolls
+     * back the change it made. A lock-wait timeout (1205) is not a deadlock: MySQL
+     * rolls back only the statement, so it is reported like any other failure,
+     * even though Laravel rethrows it as a DeadlockException when nested. See
+     * App\Support\DatabaseErrors, and docs/decisions.md ("What MM-24 added").
      *
      * Nulls are allowed through so a caller does not have to prove a night still
      * has a plan, and rebuilding is idempotent: a change that left the meals alone
@@ -1022,7 +1025,7 @@ final class MealPlanner
             try {
                 $this->groceries()->rebuild($plan);
             } catch (Throwable $failure) {
-                if ($failure instanceof DeadlockException && DB::transactionLevel() > 0) {
+                if (DatabaseErrors::isDeadlock($failure) && DB::transactionLevel() > 0) {
                     throw $failure;
                 }
 

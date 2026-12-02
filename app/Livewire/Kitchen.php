@@ -6,6 +6,7 @@ use App\Livewire\Concerns\EditsRows;
 use App\Models\FreezerItem;
 use App\Models\KitchenProject;
 use App\Planning\CalendarDate;
+use App\Review\Refusal;
 use App\Settings\HouseholdSettings;
 use App\Vault\MealUsage;
 use App\Vault\Retirement;
@@ -18,6 +19,7 @@ use Illuminate\View\View;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Throwable;
 
 /**
  * The kitchen: the recurring projects and the 80%-prepped freezer stash
@@ -173,7 +175,16 @@ class Kitchen extends Component
             return;
         }
 
-        $this->afterRemoving($item, (new Retirement)->retire($model)->describe());
+        try {
+            $removal = (new Retirement)->retire($model);
+        } catch (Throwable $failure) {
+            // Nothing was removed, so the row stays and the page says why (MM-24 review).
+            $this->status = Refusal::of($failure) ?? throw $failure;
+
+            return;
+        }
+
+        $this->afterRemoving($item, $removal->describe());
     }
 
     public function bringBack(int $item): void

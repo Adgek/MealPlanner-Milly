@@ -1086,19 +1086,37 @@ MM-11 and MM-12 add work to the same list, so **this is the decision they build 
   A failed rebuild does not move the stored list, so `grocery_list_changed_at` does
   not move either, and MM-8's after-the-shop warning waits until a rebuild succeeds.
   The dinner is right at once; the shopping list is right when it can be made.
-  `milly:plan` still prints the dinners and does not mention a failed list — the
-  failure is in the log (`report()`). `milly:groceries` runs the rebuild itself, so
-  it fails loudly.
+  `milly:plan` still saves the dinners and still exits 0, because the plan it
+  printed is saved and right, but it now says on a footer line that the list could
+  not be made and that `/plan` will try again. It asks `isStale()` for that, which is
+  true exactly when the stored list is not what the window asks for. The failure
+  itself is also in the log (`report()`). `milly:groceries` runs the rebuild itself,
+  so it fails loudly.
 
-- **The one exception: a deadlock inside a caller's own transaction.** The planner
-  can run nested in a caller's transaction (Retirement). On a deadlock MySQL has
-  already rolled that whole transaction back, and Laravel rethrows the deadlock as
-  `DeadlockException` rather than rolling the caller back. Carrying on would commit
-  the caller without the rest of its work, so `keepGroceriesInStep()` rethrows that
-  one. Any other failure inside a nested call is caught: a failed statement rolls back
-  only its own savepoint, so the caller's transaction is intact. A lock-wait timeout
-  is not a deadlock and does not end the transaction, so it is reported like any
-  failure.
+- **The one exception: a true deadlock inside a caller's own transaction.** The
+  planner can run nested in a caller's transaction (Retirement). A **deadlock**
+  (MySQL 1213) makes MySQL roll that whole transaction back. Laravel then rethrows
+  it as `DeadlockException` rather than rolling the caller back, so carrying on
+  would commit the caller without the rest of its work. `keepGroceriesInStep()`
+  therefore rethrows a deadlock, and the caller's own `DB::transaction` rolls back
+  the change it made.
+
+  A **lock-wait timeout** (MySQL 1205) is different. With `innodb_rollback_on_timeout`
+  off, MySQL rolls back only the failed statement, so the caller's transaction is
+  intact. Laravel nonetheless classes 1205 as a concurrency error and rethrows it as
+  a `DeadlockException` when nested, so the class cannot tell them apart. Rethrowing
+  on the class alone undid a removal the household had asked for (MM-24 review).
+  So the planner reads the driver's number instead, through
+  `App\Support\DatabaseErrors::isDeadlock()`: 1213, or the SQLSTATE 40001 every
+  deadlock carries. A 1205 is reported like any other failure and the change stands.
+  A `DeadlockException` with no driver number at all is still treated as a deadlock,
+  because losing a caller's work on a guess is the worse mistake.
+
+  `DatabaseErrors::isLockConflict()` covers both numbers and the class. It is what
+  the page sentences use, so a removal that collides with the other phone shows
+  "Nothing changed. Both phones were changing the plan…" on the recipe and freezer
+  pages (`Recipes::retire()`, `Kitchen::retire()`, which now catch and show it)
+  instead of an error.
 
 - **Amounts: the list's column is wider, and the bound is written down, not guessed.**
   `plan_grocery_items.quantity` is now `decimal(12,2)` (migration
@@ -1126,9 +1144,19 @@ MM-11 and MM-12 add work to the same list, so **this is the decision they build 
 
 - **What is proved, and where.** `tests/Feature/Planning/DinnerSurvivesListFailureTest.php`:
   a planned window, a re-roll, a hand-picked dinner (locked or not), a night off and a
-  cleared override all survive the list failing; the stored list is unchanged by the
-  failure; the next read makes it again; a dinner change inside the caller's
-  transaction survives; a nested deadlock is still rethrown.
+  cleared override all survive the list failing; the next read makes it again; a
+  dinner change inside the caller's transaction survives. The **real** rebuild, failing
+  part way through its write (one line inserted, the next refused by the column), leaves
+  the stored rows exactly as they were and keeps the dinner; the test counts the
+  attempted writes, so it shows the failure came after one. Nested, a true deadlock
+  (1213) is rethrown, and a lock-wait timeout (1205) is reported and the change kept.
+  `tests/Feature/Vault/RetirementTest.php` pins both for the removal itself:
+  a 1205 keeps the retirement, a 1213 rolls it back. `RecipesPageTest` and
+  `KitchenPageTest` show the sentence on a collision, with the item kept.
+  `tests/Feature/Console/PlanWindowCommandTest.php` has the `milly:plan` footer, and
+  its absence when the list was made. `tests/Unit/Support/DatabaseErrorsTest.php`
+  pins which numbers are which, `tests/Feature/Grocery/AmountColumnWidthTest.php`
+  reads the real widths from the schema and checks them against `AmountLimits`.
   `tests/Feature/Grocery/GroceryAmountTest.php`: two dinners at the editors' maximum
   make a 1,999,999.98 line — the input that used to fail. `tests/Feature/PlanPageTest.php`:
   the page says the list could not be made and shows the one last made, not a 500.

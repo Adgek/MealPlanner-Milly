@@ -15,6 +15,7 @@ use App\Planning\MealPlanner;
 use App\Planning\MealPool;
 use App\Vault\MealUsage;
 use App\Vault\Retirement;
+use Illuminate\Database\DeadlockException;
 
 /*
  * Removing a meal from the vault, against the real foreign keys (MM-15).
@@ -351,4 +352,47 @@ it('reads the stash item’s portions and the projects that restock it', functio
     expect($usage->portionsLeft)->toBe(4)
         ->and($usage->restockedBy)->toBe(['Big batch minestrone'])
         ->and($usage->warnings())->toHaveCount(2);
+});
+
+/*
+|--------------------------------------------------------------------------
+| A list that fails inside the re-pick (MM-24 review)
+|--------------------------------------------------------------------------
+*/
+
+it('keeps the removal when a lock wait times out in the list its re-pick makes', function () {
+    theWeekIs();
+    // 1205 is not a deadlock: MySQL rolls back only the statement, so the
+    // removal the household asked for has to stand.
+    $chili = Recipe::factory()->create(['name' => 'Chili', 'effort_tier' => EffortTier::Workhorse30]);
+    Recipe::factory()->count(3)->create(['effort_tier' => EffortTier::Workhorse30]);
+    $plan = aPlannedWindowOf($chili);
+
+    $timedOut = new MealPlanner(groceries: aListWhoseWriteFails(aMysqlError(
+        1205,
+        'HY000',
+        'SQLSTATE[HY000]: General error: 1205 Lock wait timeout exceeded; try restarting transaction',
+    )));
+
+    (new Retirement($timedOut))->retire($chili);
+
+    expect($chili->fresh()->isRetired())->toBeTrue()
+        ->and($plan->nights->first()->fresh()->recipe_id)->not->toBe($chili->getKey());
+});
+
+it('rolls the removal back when a true deadlock stops its re-pick', function () {
+    theWeekIs();
+    $chili = Recipe::factory()->create(['name' => 'Chili', 'effort_tier' => EffortTier::Workhorse30]);
+    Recipe::factory()->count(3)->create(['effort_tier' => EffortTier::Workhorse30]);
+    aPlannedWindowOf($chili);
+
+    $deadlocked = new MealPlanner(groceries: aListWhoseWriteFails(aMysqlError(
+        1213,
+        '40001',
+        'SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction',
+    )));
+
+    expect(fn () => (new Retirement($deadlocked))->retire($chili))
+        ->toThrow(DeadlockException::class)
+        ->and($chili->fresh()->isRetired())->toBeFalse();
 });

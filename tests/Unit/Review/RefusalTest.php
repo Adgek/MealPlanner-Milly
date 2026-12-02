@@ -4,6 +4,7 @@ use App\Models\FreezerItem;
 use App\Models\PlanNight;
 use App\Planning\Exceptions\PlanningException;
 use App\Review\Refusal;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 
@@ -84,4 +85,12 @@ it('says a list that could not be made again is the one last made, and that the 
 it('says the list was being made just then when two phones collided on it', function () {
     expect(Refusal::listNotMade(aDatabaseError(1205, 'Lock wait timeout exceeded')))
         ->toContain('being made again just then');
+});
+
+it('treats a deadlock as a lock conflict, so both phones get the same sentence (MM-24 review)', function () {
+    $deadlock = new DeadlockException('Deadlock found when trying to get lock');
+
+    expect(Refusal::isLockConflict($deadlock))->toBeTrue()
+        ->and(Refusal::of($deadlock))->toContain('Both phones were changing the plan')
+        ->and(Refusal::listNotMade($deadlock))->toContain('being made again just then');
 });

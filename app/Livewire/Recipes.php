@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Models\Recipe;
+use App\Review\Refusal;
 use App\Settings\HouseholdSettings;
 use App\Vault\MealUsage;
 use App\Vault\Retirement;
@@ -11,6 +12,7 @@ use Illuminate\View\View;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Throwable;
 
 /**
  * The recipe vault (MM-15): what is in it, and the way in and out.
@@ -71,7 +73,17 @@ class Recipes extends Component
             return;
         }
 
-        $this->done((new Retirement)->retire($model)->describe());
+        try {
+            $removal = (new Retirement)->retire($model);
+        } catch (Throwable $failure) {
+            // Nothing was removed (the change is rolled back), so the recipe stays
+            // in the vault and the page says why (MM-24 review).
+            $this->done(Refusal::of($failure) ?? throw $failure);
+
+            return;
+        }
+
+        $this->done($removal->describe());
     }
 
     public function bringBack(int $recipe): void

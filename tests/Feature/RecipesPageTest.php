@@ -291,3 +291,25 @@ it('shrugs at a recipe somebody else has already removed', function () {
 
     $page->call('retire', $chili->id)->assertSee('already gone')->assertOk();
 });
+
+it('says so, and keeps the recipe, when both phones collide while the removal re-plans a night', function () {
+    theWeekIs();
+    // A true deadlock in the re-pick is rethrown by the planner (MM-24). The page
+    // must show it as a sentence, not an error.
+    $chili = Recipe::factory()->create(['name' => 'Chili', 'effort_tier' => EffortTier::Workhorse30]);
+    aPlannedWindowOf($chili);
+
+    app()->instance(MealPlanner::class, new MealPlanner(groceries: aListWhoseWriteFails(aMysqlError(
+        1213,
+        '40001',
+        'SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction',
+    ))));
+
+    Livewire::test(Recipes::class)
+        ->call('confirmRemove', $chili->id)
+        ->call('retire', $chili->id)
+        ->assertSee('Nothing changed. Both phones were changing the plan')
+        ->assertDontSee('is out of the vault');
+
+    expect($chili->fresh()->isRetired())->toBeFalse();
+});

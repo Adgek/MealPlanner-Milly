@@ -3,8 +3,8 @@
 namespace App\Review;
 
 use App\Planning\Exceptions\PlanningException;
+use App\Support\DatabaseErrors;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Database\QueryException;
 use Throwable;
 
 /**
@@ -31,12 +31,6 @@ use Throwable;
  */
 final class Refusal
 {
-    /**
-     * MySQL's two "you were both writing" errors: lock wait timeout exceeded,
-     * and deadlock found.
-     */
-    private const LOCK_CONFLICTS = [1205, 1213];
-
     /**
      * The sentence to show the household, or null when this is not something the
      * page should swallow.
@@ -74,12 +68,11 @@ final class Refusal
     /**
      * Did the database stop this because something else held what it needed?
      *
-     * Read off the driver's error number rather than the message, which is the
-     * only part of a QueryException that is not prose.
+     * Both "you were both writing" errors count: a lock-wait timeout (1205) and a
+     * deadlock (1213), however Laravel wrapped them. The rule is DatabaseErrors'.
      */
     public static function isLockConflict(Throwable $failure): bool
     {
-        return $failure instanceof QueryException
-            && in_array((int) ($failure->errorInfo[1] ?? 0), self::LOCK_CONFLICTS, true);
+        return DatabaseErrors::isLockConflict($failure);
     }
 }

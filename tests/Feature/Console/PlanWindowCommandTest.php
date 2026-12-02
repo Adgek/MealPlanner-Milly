@@ -401,3 +401,42 @@ it('fills a night nothing fitted once the vault has what it asked for', function
         ->and($output)->toContain('Quick pasta')
         ->and(PlanNight::where('selection', NightSelection::NothingFits->value)->count())->toBe(0);
 });
+
+it('says so when the shopping list could not be made, and that the plan page will try again', function () {
+    // The dinners are saved (MM-24); the list is what could not be made. The
+    // command still succeeds, because the plan it printed is saved and right.
+    $recipes = Recipe::factory()->count(5)->create([
+        'cookable_by' => CookableBy::Both,
+        'effort_tier' => EffortTier::Workhorse30,
+    ]);
+
+    // With something to buy: a list with nothing in it cannot fail to be made.
+    foreach ($recipes as $index => $recipe) {
+        $recipe->ingredients()->create(['name' => "Ingredient {$index}", 'quantity' => 1, 'unit' => 'tin', 'store_section' => 'Pantry']);
+    }
+    app()->instance(MealPlanner::class, new MealPlanner(groceries: aListThatCannotBeMade()));
+
+    [$status, $output] = plannedWith();
+
+    expect($status)->toBe(0)
+        ->and($output)->toContain('could not be made just now')
+        ->and($output)->toContain('/plan will try again')
+        ->and(Plan::query()->count())->toBe(1);
+});
+
+it('says nothing about the list when it was made', function () {
+    $recipes = Recipe::factory()->count(5)->create([
+        'cookable_by' => CookableBy::Both,
+        'effort_tier' => EffortTier::Workhorse30,
+    ]);
+
+    // With something to buy: a list with nothing in it cannot fail to be made.
+    foreach ($recipes as $index => $recipe) {
+        $recipe->ingredients()->create(['name' => "Ingredient {$index}", 'quantity' => 1, 'unit' => 'tin', 'store_section' => 'Pantry']);
+    }
+
+    [$status, $output] = plannedWith();
+
+    expect($status)->toBe(0)
+        ->and($output)->not->toContain('could not be made');
+});

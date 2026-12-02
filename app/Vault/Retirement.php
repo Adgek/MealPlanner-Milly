@@ -168,6 +168,7 @@ final class Retirement
 
     private function planner(): MealPlanner
     {
-        return $this->planner ?? new MealPlanner;
+        // From the container, so a page's test can stand in a list that fails.
+        return $this->planner ?? app(MealPlanner::class);
     }
 }

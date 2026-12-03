@@ -412,10 +412,9 @@ sequenceDiagram
     MP->>SC: nextWindow(today in the kitchen)
     SC-->>MP: the shop on or after today, and the nights up to the next shop
     C->>MP: planWindow(window, seed, replan)
-    MP->>DB: meal_history. Record every past night's recipe as cooked
-    Note over MP,DB: this runs before the transaction opens (MM-21)
     rect rgb(236, 253, 245)
         Note over MP,DB: DB transaction
+        MP->>DB: meal_history. Ask which past recipe nights have no row yet, then insert them in one statement (MM-21)
         MP->>DB: plans. Find or create by shopping date, set first and last night
         MP->>DB: plan_nights. Take over this window's nights from any older plan
         MP->>DB: plan_nights. One row per night, cook and time copied from cook_schedule_nights
@@ -433,11 +432,12 @@ sequenceDiagram
     C->>C: print the table. Cook names through cookLabel, reasons through Pick.explain
 ```
 
-- **Everything except the history catch-up and the grocery list is one transaction.**
-  If a freezer portion runs out halfway (`PlanningException::noPortionsLeft`), the
-  whole plan rolls back. The catch-up is outside it, which is one of MM-21's two
-  complaints. The list is made after the commit (MM-24), so a list that cannot be
-  written leaves the plan in place.
+- **Everything except the grocery list is one transaction, history catch-up
+  included.** If a freezer portion runs out halfway (`PlanningException::noPortionsLeft`),
+  the whole plan rolls back, and so does the history it caught up (MM-21). The
+  catch-up is three queries however much history there is: the time zone, one
+  question, one insert. The list is made after the commit (MM-24), so a list that
+  cannot be written leaves the plan in place.
 - **`--dry-run` runs exactly the same code** inside a transaction it always rolls
   back (`previewWindow()`), so the preview can never disagree with the real thing.
 - **The seed is not stored.** `--seed=42` makes a roll repeatable for tests and demos;

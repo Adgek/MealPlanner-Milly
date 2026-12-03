@@ -375,9 +375,12 @@ will be "wrong in a way nobody notices until dinner" are unit-tested on their ow
   same as every other "now" the planner takes (`nextWindow()`,
   `currentWindow()`). Only a date-shaped argument — `windowFor()`'s shopping date,
   `HouseholdSettings::at()`'s date — is read without converting. The difference is
-  a whole day: 8pm in Toronto is already tomorrow in UTC, so MM-13's scheduled
+  a whole day: 8pm in Toronto is already tomorrow in UTC, so a scheduled
   catch-up passing `now()` after 7pm would otherwise record tonight's dinner as
   cooked before anybody ate it.
+
+  *Changed in MM-21:* the catch-up runs inside `planWindow()`'s transaction and is a
+  fixed number of queries. MM-13 does not have to schedule one; see "What MM-21 added".
 
 - **`php artisan milly:plan`** prints the next window from the current data, with
   `--seed`, `--replan`, `--dry-run` and `--shopping-date`. It is the front door
@@ -1725,3 +1728,94 @@ settings. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md).
   component, like MM-4's numbers; the walk's tidy, repeat and contains rules are the plain
   class above. Messages use her name as typed on the form, as the week's pickers do.
 
+
+## What MM-21 added (catching meal history up is cheap, and goes with its plan)
+
+`MealPlanner::recordPastNightsAsCooked()` read every plan night ever written and asked the
+database about each one (`firstOrCreate`), on every `planWindow()`. A year in, that was
+371 queries to record three nights, and 368 to record none. It also ran before
+`planWindow()`'s transaction opened, so a plan that then failed had already written history
+for the nights of the plan it was replacing. Both are fixed. Demo:
+[`docs/demos/MM-21.md`](demos/MM-21.md).
+
+- **The catch-up runs inside the transaction that plans the window.** It is the first thing
+  `planWindow()` does inside `DB::transaction()`. A plan that fails leaves no history; the
+  next plan that saves writes it. The ticket offered two options, and this is the one chosen:
+  - *Inside the transaction.* Chosen. The picker reads history (`MealPool::fromVault()`) a few
+    statements later in the same transaction, so the plan is drawn against the history it
+    just wrote, whether or not anything else ever ran. At three queries (below) there is no
+    cost left to move off this path.
+  - *A separate call owned by MM-13's scheduled job.* Rejected. The variety of a plan would
+    depend on whether a cron job had run since the last dinner. The page's **Plan these
+    nights**, `milly:plan` and MM-9's post would each draw against stale history whenever it
+    had not. And MM-13 does not exist yet, so until it did, nothing would catch history up.
+
+  **So MM-13 owns nothing here.** History is caught up whenever a plan is made: by the plan
+  page, `milly:plan`, or MM-9's post making a missing plan. That is at least once per shop in
+  practice. Between plans it lags, by up to one window. If MM-13 or MM-14 wants history
+  current every morning, `recordPastNightsAsCooked(now())` can be called at any time. It is
+  one atomic write, idempotent, and reads the instant on the kitchen clock (MM-6).
+
+- **It costs three queries, however long the household has used the app.** The kitchen's
+  time zone (which day is today), one question, and one write:
+  - *The question:* which past recipe nights have no history row yet. It is one `SELECT
+    DISTINCT … WHERE NOT EXISTS (meal_history row for that date and recipe)`, so the database
+    answers it, not PHP night by night. A caught-up household gets an empty answer and pays
+    two queries.
+  - *The write:* one `INSERT IGNORE` of the answer, in date and recipe order. The answer is the
+    nights that have gone by since the last catch-up, so a few rows. It is chunked at 1,000 rows only so an import
+    with a huge backlog cannot outgrow one statement's placeholders.
+  - *What MySQL still reads:* the question scans `plan_nights` and probes
+    `meal_history`'s unique key once per past night. With a year of nights (369 rows)
+    `EXPLAIN` shows exactly that, and it took 0.4 ms on the development machine. Rows grow by about 365 a year; queries,
+    round trips and rows written do not. Accepted.
+
+  **What that costs per minute, now that `milly:post-plan` runs every minute (MM-9).**
+  Nothing on an ordinary minute: the command calls `planWindow()` only when a shop's post is
+  due, it holds the claim, and the shop has no plan yet. That is once per shop, plus one retry
+  a minute while a failure keeps giving the claim back. Each of those is three catch-up queries,
+  not one per night ever planned, and when the plan fails the catch-up is rolled back with it.
+  Before, a failing plan retried every minute ran the whole scan every minute, and wrote history
+  outside the failure each time.
+
+- **Why not the other ways to write it:**
+  - *`INSERT … SELECT … WHERE NOT EXISTS`, one statement.* Rejected. In MySQL's
+    repeatable-read mode that takes shared next-key locks on the `plan_nights` rows it reads,
+    held to the end of `planWindow()`'s transaction. That includes the gap up to tonight's
+    row, so a re-roll on the other phone could wait on it. A plain `SELECT` is a consistent
+    read and locks nothing; the write locks only the new history keys.
+  - *A plain `INSERT`.* Rejected. Two catch-ups racing (the page and the post in the same
+    second) would have one fail its whole plan on a duplicate key for a row the other had
+    just written. `INSERT IGNORE` on `(cooked_on, recipe_id)` writes each dinner once.
+    Older data with two plans holding one dinner on one date also makes one row.
+  - *A lower date bound: since the newest history row, or within the variety lookback.*
+    Rejected. It would cut the scan, but either bound can silently skip a night: a plan left
+    unplanned past the lookback, or history written out of date order by a seeder or an
+    import. `MealUsage` counts history for "cooked N times" on `/recipes`, so a skipped night
+    is a wrong number there. 0.4 ms a year is not worth that.
+
+- **Unchanged, on purpose:**
+  - *When a night counts as history.* At midnight on the household's clock, the same fence
+    as `PlanNight::hasPassed()` (MM-6), not at `dinner_time`. Until midnight tonight's dinner
+    can still be re-rolled or swapped. A history row written at 6 pm could then name a dinner
+    the household swapped at 8 pm, and nothing takes a history row back.
+  - *Freezer nights are not recorded.* MM-18 reads the stash's recency from the nights
+    holding a portion, so a freezer night needs no history row. Nights off and nights
+    nothing fitted have no recipe and are not recorded either.
+  - *A recipe on two nights of one window (MM-19's hand-pick)* is two rows, one per night.
+    History is one row per recipe per date.
+  - *`--dry-run` and `previewWindow()`* roll the catch-up back with everything else, as before.
+  - *`rerollNight()` and `chooseMeal()` do not catch history up*, as before (MM-6). A re-roll
+    draws against history as of the last plan. Changing that is the variety rule's business,
+    which this ticket leaves alone.
+
+- **What is proved, and where.** `tests/Feature/Planning/MealHistoryCatchUpTest.php`. With
+  360 recorded nights and three new ones, the catch-up records the three in three queries (the
+  old code took 368) and then does nothing in two. Planning a window takes the same number
+  of queries after a year of history as after a week, with three that touch `meal_history`.
+  A re-plan that MySQL refuses partway (a foreign key, on Wednesday's write) leaves no history
+  for the two nights that had gone by, and the next plan that saves writes them. A night is
+  not history at 23:59:59 in Toronto, by the clock or by the instant passed in UTC, and is at
+  midnight. Two hand-picked nights of one recipe are two rows, two plans holding one dinner on
+  one date are one, and freezer nights and nights off stay out. The earlier tests in
+  `MealPlannerTest`, `PastNightsTest` and `OneDinnerPerNightTest` pass unchanged.

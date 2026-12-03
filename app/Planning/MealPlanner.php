@@ -51,6 +51,13 @@ use Throwable;
 final class MealPlanner
 {
     /**
+     * How many meal-history rows one INSERT carries. Four placeholders a row, so
+     * this stays far inside MySQL's 65,535; a catch-up is a few nights, and only a
+     * backlog (an import) ever needs a second statement.
+     */
+    private const HISTORY_ROWS_PER_INSERT = 1000;
+
+    /**
      * Every collaborator is optional and read from Settings when it is missing,
      * so `new MealPlanner` is the household's own configuration and a test can
      * hand in a different week or a different rule set.
@@ -130,15 +137,17 @@ final class MealPlanner
      * its stored reason is advice, and taking the advice has to be enough.
      *
      * Meal history is caught up first: variety is measured against what we
-     * actually ate, and nothing else in the app does that yet.
+     * actually ate, and nothing else in the app does that yet. It is caught up
+     * inside the plan's own transaction (MM-21), so a plan that fails to save
+     * leaves no history behind, and the picks below read the history it wrote.
      */
     public function planWindow(?ShoppingWindow $window = null, ?int $seed = null, bool $replan = false): Plan
     {
         $window ??= $this->nextWindow();
 
-        $this->recordPastNightsAsCooked();
-
         [$plan, $gaveNightsUp] = DB::transaction(function () use ($window, $seed, $replan) {
+            $this->recordPastNightsAsCooked();
+
             $plan = $this->savePlan($window);
 
             // The plans that gave nights up need their lists made again too: they
@@ -516,35 +525,69 @@ final class MealPlanner
      * recipe comes up again a little later than it might.
      *
      * Freezer meals are not recorded: meal history is recipes, and the portion
-     * that was spent is already the record. Idempotent, so it can run as often as
-     * it likes.
+     * that was spent is already the record (MM-18 reads the stash's recency from
+     * the nights holding portions). Idempotent, so it can run as often as it likes.
+     *
+     * **A fixed number of queries, however long the household has used the app
+     * (MM-21).** The kitchen's time zone, to know which day is today; one
+     * question — which past recipe nights have no history row yet — answered by
+     * the database rather than night by night; and one INSERT for the answer. A
+     * caught-up household pays the first two and writes nothing. The answer is nights since the
+     * last catch-up, so the write stays a few rows; it is chunked only so a huge
+     * backlog (an import) cannot outgrow one statement's placeholders.
+     *
+     * The question is a plain read, not INSERT … SELECT, so it takes no shared
+     * locks on plan_nights inside planWindow()'s transaction, where the other
+     * phone may be re-rolling tonight. The write is INSERT IGNORE on the
+     * (cooked_on, recipe_id) key: two catch-ups racing write each dinner once
+     * rather than one of them failing a plan over a row the other just wrote, and
+     * two plans holding the same dinner on one date (older data) make one row.
+     * Rows go in key order so two racing writers take their locks in the same
+     * order.
+     *
+     * It runs inside planWindow()'s transaction, so a plan that fails leaves no
+     * history. Called on its own it is one atomic statement, so anything else
+     * (a scheduled job) may call it at any time.
      *
      * $now is an instant, like every other "now" on this class, and is read as the
      * date the household is living in. That matters because it is the difference
      * between right and a day early: 8pm in Toronto is already tomorrow in UTC, so
-     * a caller passing `now()` after 7pm all winter — which is exactly what MM-13's
-     * scheduled catch-up is — would otherwise record tonight's dinner as cooked
+     * a caller passing `now()` after 7pm all winter — which is exactly what a
+     * scheduled catch-up would do — would otherwise record tonight's dinner as cooked
      * before anybody ate it, and suppress that recipe for the whole lookback.
      */
     public function recordPastNightsAsCooked(?DateTimeInterface $now = null): int
     {
         $today = $this->dateOf($now);
+        $history = (new MealHistoryEntry)->getTable();
+        $nights = (new PlanNight)->getTable();
 
-        $nights = PlanNight::query()
-            ->where('selection', NightSelection::Recipe->value)
-            ->whereNotNull('recipe_id')
-            ->where('date', '<', $today->toDateString())
+        $missing = PlanNight::query()
+            ->toBase()
+            ->distinct()
+            ->select(["{$nights}.date", "{$nights}.recipe_id"])
+            ->where("{$nights}.selection", NightSelection::Recipe->value)
+            ->whereNotNull("{$nights}.recipe_id")
+            ->where("{$nights}.date", '<', $today->toDateString())
+            ->whereNotExists(fn ($recorded) => $recorded
+                ->selectRaw('1')
+                ->from($history)
+                ->whereColumn("{$history}.cooked_on", "{$nights}.date")
+                ->whereColumn("{$history}.recipe_id", "{$nights}.recipe_id"))
+            ->orderBy("{$nights}.date")
+            ->orderBy("{$nights}.recipe_id")
             ->get();
 
+        $stamp = now();
         $recorded = 0;
 
-        foreach ($nights as $night) {
-            $entry = MealHistoryEntry::query()->firstOrCreate([
-                'cooked_on' => $night->date->toDateString(),
+        foreach ($missing->chunk(self::HISTORY_ROWS_PER_INSERT) as $chunk) {
+            $recorded += MealHistoryEntry::query()->insertOrIgnore($chunk->map(fn (object $night) => [
+                'cooked_on' => $night->date,
                 'recipe_id' => $night->recipe_id,
-            ]);
-
-            $recorded += $entry->wasRecentlyCreated ? 1 : 0;
+                'created_at' => $stamp,
+                'updated_at' => $stamp,
+            ])->values()->all());
         }
 
         return $recorded;

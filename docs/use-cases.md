@@ -31,10 +31,10 @@ the ticket that gives them a surface, and the table says where the logic already
 lives, so nobody rebuilds it. Keeping that distinction is the reason this page was
 checked against the code instead of against the board.
 
-**Built does not mean right.** A merged path has an open fix ticket against it —
-MM-21 — and a row that sits on one says so, as
-**fix open: MM-nn**. Don't plan a ticket off a `built` tag without reading the fix
-beside it.
+**Built does not mean right.** When a merged path has an open fix ticket against
+it, the row that sits on it says so, as **fix open: MM-nn**. Don't plan a ticket off
+a `built` tag without reading the fix beside it. None is open right now: MM-21 closed
+the last one.
 
 Where a built use case has a demo note in [`docs/demos/`](demos/), it is linked.
 The first is MM-20's, on the planning rows it fixed. Every ticket in the "built" column
@@ -387,7 +387,7 @@ flowchart LR
 | Read tonight's kid off-ramp | planned · MM-13, MM-14 | `recipes.kid_off_ramp_note` and `freezer_items.kid_off_ramp` are editable and stored, and the editors show them — `/recipes` even flags a recipe that has none. But **no plan, list or reminder output carries one**: `milly:plan`'s columns are Night, Cook, Time, Dinner, Note, and grep finds no reader in `app/Console/` or `app/Grocery/`. On the night, it is only where somebody went looking for it |
 | Have a solo night come out as a quick meal or a freezer portion | built · MM-6, MM-18 | `NightPicker` with `partner_solo_effort_cap`; the stash is open on her solo nights whatever the cap (MM-18); the portion is held on `plan_nights.holds_freezer_portion` and handed back on a re-roll |
 | Be told the night before to thaw it | planned · MM-13 | `freezer_items.thaw_lead_time_hours` is stored and editable on `/kitchen`. Nothing reads it. MM-25 moves its 24-hour default into Settings |
-| Have the dinner recorded, once the night has gone by | built · MM-6, **fix open: MM-21** | `MealPlanner::recordPastNightsAsCooked()`, called from `planWindow()` (`MealPlanner.php:135`) before its transaction, so every plan catches history up. Idempotent, and freezer nights are deliberately not recorded. Checked: backdating this window's three nights and re-running `milly:plan` wrote exactly three `meal_history` rows. **It rides on `milly:plan`, not on the scheduler** — so history advances when somebody plans, and not otherwise. MM-21 is open on its unbounded scan and on the write sitting outside the transaction |
+| Have the dinner recorded, once the night has gone by | built · MM-6, MM-21 | `MealPlanner::recordPastNightsAsCooked()`, run first inside `planWindow()`'s transaction (MM-21), so every plan catches history up and a plan that fails leaves none. Three queries however long the household has used the app: the kitchen's time zone, one question for the past recipe nights with no history row, and one `INSERT IGNORE`. Idempotent. Freezer nights and nights off are deliberately not recorded. A night counts from midnight on the kitchen clock. **It rides on making a plan, not on the scheduler**: the plan page, `milly:plan`, or MM-9's post making a missing plan. History lags by up to one window between plans, and MM-13 owns nothing here. Demo: [`docs/demos/MM-21.md`](demos/MM-21.md) |
 | Confirm it — "we cooked it", "we ate out" | idea | See [the gaps](#the-gaps). A planned night that has gone by **counts as** cooked; nothing confirms it. MM-9 rules chat buttons out of its own scope |
 | "Did the kids eat it?", to improve the off-ramps | idea | Parking lot |
 
@@ -401,8 +401,9 @@ shop (MM-9). `artisan schedule:list` now shows one entry, `milly:post-plan`, eve
 Everything else below is still waiting for a scheduled job.
 
 One thing that looks like it should be waiting here is not: the meal-history catch-up
-rides on `milly:plan` (group 5), so it already runs. Everything below is genuinely
-waiting on a scheduled job.
+runs inside every plan (group 5, MM-21), including the one MM-9's post makes when a
+shop has none, so it needs no job of its own. Everything below is genuinely waiting
+on a scheduled job.
 
 ```mermaid
 flowchart LR

@@ -5,6 +5,8 @@ namespace App\Planning\Exceptions;
 use App\Enums\Weekday;
 use App\Models\FreezerItem;
 use App\Models\PlanNight;
+use App\Planning\HandPick;
+use Carbon\CarbonImmutable;
 use RuntimeException;
 
 /**
@@ -53,14 +55,25 @@ class PlanningException extends RuntimeException
     /**
      * Planning a freezer meal spends a portion, so there has to be one. Without
      * this the stash count would go negative and MM-12's low-stash warning would
-     * be measuring a number that never happened.
+     * be measuring a number that never happened. The sentence names the meal and
+     * the night, so the household can see which dinner it was and why it failed.
      */
-    public static function noPortionsLeft(FreezerItem $item): self
+    public static function noPortionsLeft(FreezerItem $item, CarbonImmutable $night): self
     {
-        return new self(sprintf(
-            'There are no portions of %s left to plan a night around.',
+        return new self(HandPick::noPortionsLeft(
             $item->name,
+            $night->format('D j M'),
         ));
+    }
+
+    /**
+     * A hand-pick the rules for choosing by hand refuse (MM-19): a meal the
+     * household has taken out of circulation. The sentence is worked out by
+     * HandPick, which is unit-tested on its own; this only carries it.
+     */
+    public static function handPickRefused(string $sentence): self
+    {
+        return new self($sentence);
     }
 
     /**

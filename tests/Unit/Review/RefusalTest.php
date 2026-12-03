@@ -4,6 +4,7 @@ use App\Models\FreezerItem;
 use App\Models\PlanNight;
 use App\Planning\Exceptions\PlanningException;
 use App\Review\Refusal;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
@@ -35,10 +36,12 @@ it('passes the planner’s own refusal on, saying nothing was written', function
     // adds is that nothing happened, which the household cannot see otherwise.
     $refusal = Refusal::of(PlanningException::noPortionsLeft(
         tap(new FreezerItem, fn ($item) => $item->name = 'Frozen minestrone'),
+        CarbonImmutable::parse('2026-01-13'),
     ));
 
     expect($refusal)->toStartWith('Nothing changed.')
-        ->toContain('Frozen minestrone');
+        ->toContain('Frozen minestrone')
+        ->toContain('Tue 13 Jan');
 });
 
 it('says a row somebody removed is no longer there', function () {

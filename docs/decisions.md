@@ -360,8 +360,9 @@ will be "wrong in a way nobody notices until dinner" are unit-tested on their ow
   bulk-buy pairing is a preference and has to work with this**, by leaning on the
   draw rather than overriding it.
 
-  "No meal twice in one window" is the hard rule; being cooked recently is only a
-  thumb on the scale.
+  "No meal twice in one window" is the hard rule **for the picker**; being cooked
+  recently is only a thumb on the scale. A hand-pick may repeat a meal (MM-19), so the
+  rule holds for every draw and gives way to the household's own choice.
 
 - **Meal history is written by `recordPastNightsAsCooked()`, not by planning.**
   Planning a night is not evidence anybody cooked it, so history is recorded once
@@ -892,7 +893,8 @@ rather than a condition in a template (AGENTS.md).
 
 - **The planner's refusals are written for a person**, so MM-8 put the dates into
   the format the rest of the app writes ("Mon 12 Jan", not "2026-01-12") and took
-  the brackets off a freezer meal's name. MM-19 owns the wider contract.
+  the brackets off a freezer meal's name. MM-19 made the wider contract (see
+  "What MM-19 added").
 
 - **What it refuses, in words the household can act on.** Every change to a night
   that has gone by — including the lock and the one-off override the planner
@@ -902,11 +904,11 @@ rather than a condition in a template (AGENTS.md).
   cooked. Past nights are rendered read-only with no controls at all, which is the
   other half of the same rule: nothing is offered that would be refused.
 
-  The planner's own refusals are exceptions today (`PlanningException`: a locked
-  night re-rolled, the last freezer portion taken by the other phone), so the page
-  catches that one type at its boundary and shows the sentence. **MM-19 is to
-  redesign that contract**; until it does, this is the only place the page knows
-  about it. A dinner retired while the picker was open, a line that has left the
+  The planner's own refusals are exceptions (`PlanningException`: a locked night
+  re-rolled, the last freezer portion taken by the other phone), so the page catches
+  that one type at its boundary and shows the sentence. MM-19 kept the exception and
+  added the question to ask before the tap (`handPickChoicesFor()`); see "What MM-19
+  added". A dinner retired while the picker was open, a line that has left the
   list, and a night id from another window are each refused the same way: a
   sentence, and nothing written.
 
@@ -1217,7 +1219,8 @@ night with five portions in the freezer). Demo: [`docs/demos/MM-18.md`](demos/MM
   - Deleting a plan releases its holds, so a portion spent on a deleted plan stops
     counting. A plan is the record of who cooked, so deleting one forgets that.
 
-- **The gate is "my partner's solo night, or 15 minutes", not "15 minutes".**
+- **The gate is "my partner's solo night, or 15 minutes", not "15 minutes".** It binds
+  the picker only: a hand-pick may put a freezer meal on any night (MM-19).
   `PlanningRules::allowsFreezerMealOn(NightBrief)` opens the stash when the cook is
   my partner alone, and on any night with 15 minutes in it. AppPlan.md says the stash is
   "for my partner's solo nights or chaos nights", and it is the only place the freezer
@@ -1282,3 +1285,120 @@ night with five portions in the freezer). Demo: [`docs/demos/MM-18.md`](demos/MM
     item spent yesterday draws at about a tenth of a never-cooked recipe; spent three
     days ago, at the same rate as a recipe eaten three days ago; spent longer ago than
     the lookback, at the ceiling).
+
+## What MM-19 added (a hand-pick overrides the rules, not the box)
+
+MM-8's Choose button caught a `PlanningException` after the tap and showed a sentence,
+so there was no 500, but nothing said what a hand-pick may override. The page learned
+about a refusal only by tapping, and the refusal for an empty box did not say which
+night it was. Two things were probed on `/plan` before this change: the same recipe
+went on Thursday and Friday of one window with no mark, and a freezer meal drained under
+an open panel was refused with "There are no portions of Frozen minestrone left to plan a
+night around", without the night. Demo: [`docs/demos/MM-19.md`](demos/MM-19.md).
+
+- **A hand-pick is the household saying what they want, so it outranks the picking
+  rules.** The cook, the time, the solo-night gate on the stash (MM-18) and the no-repeat
+  rule of the draw do not apply to a choice the household makes by hand. "Until you
+  shop, you can re-roll, lock or swap any night" stays true, and so does MM-8's lock.
+
+- **A hand-pick may repeat a meal in a window.** The same recipe may go on two nights of
+  one window, and the same freezer meal may go on two nights while the box holds two
+  portions. The reasons:
+  - AppPlan.md does not ask for it. It asks that meals be randomised and matched to the
+    cook and the time. "No meal twice" is how MM-6 keeps the draw varied, a rule on the
+    picker and not on the household.
+  - A repeat costs the household nothing physical. The grocery list sums the ingredients
+    (two Chilis are two pounds of beef, which is right), and the household can see the
+    repeat before it commits (below).
+  - The picker still does not repeat on its own. A re-roll of one night avoids a meal the
+    other nights hold, so the variety the draw gives is unchanged.
+
+- **A hand-pick may not spend a portion that is not in the box.** This is the one rule
+  that does not give way. The portion count is the only number the household cannot argue
+  with, and a count that goes below nothing makes MM-12's low-stash warning measure
+  something that never happened. The check reads the box under a lock inside the
+  transaction, after the night has given up the portion it held. The list counts that
+  portion as the night's own too (`HandPick::portionsAvailable()`, the same rule the
+  refusal uses), so the two agree: a night holding the last portion lists its meal as
+  choosable, shows it as "1 portion left", and takes it again. Refused with a sentence that
+  names the meal and the night:
+  *"There are no portions of Frozen minestrone left in the freezer, so it can't go on Tue
+  13 Jan."*
+
+- **A hand-pick may not put on a meal the household has taken out of circulation.**
+  Retiring a meal (MM-15) is the household saying they are not making it again. Choosing it
+  by hand would quietly bring it back. Refused with *"Quick Pasta is out of the vault, so
+  it can't go on Wed 14 Jan. Bring it back to choose it."* (*the stash* for a freezer
+  meal). The page already left retired meals out of the list; the planner now refuses them
+  too, so a stale tab or a second caller gets the same answer.
+
+- **A hand-pick may not change a night that has gone by.** That is MM-6's fence and is
+  unchanged. A past night is refused before anything else is read.
+
+- **Hand-picks bypass the freezer gate.** The solo-or-15-minute gate (MM-18) decides what
+  the picker may draw. A freezer meal the household puts on a shared 30-minute night is
+  the household's choice, the way a 60-minute project on a solo night is. The gate still
+  binds the picker, and nothing about the picker changes.
+
+- **The contract MM-8 and MM-11 build on: ask first, and the planner refuses in words.**
+  - `MealPlanner::handPickChoicesFor(PlanNight $night): array` returns a `HandPickChoice`
+    for every meal in the vault: `refusal` (null when the meal can go on the night, a
+    sentence otherwise), `alreadyOn` (the other nights of the same window that already
+    hold it, as "already on Mon 12 Jan", or several nights joined with "and") and, for a
+    freezer meal, `portionsAvailable` (the box plus the portion this night holds). It is
+    read without a lock, so it can be out of date by the time of a tap. Freezer meals with
+    nothing available come back refused rather than missing, so the caller can say why. The
+    Change panel polls it every 10 seconds, so it reads the kitchen clock once and the other
+    nights with their meals in one query each; it asks the database eight questions whatever
+    the vault holds (`HandPickChoosingTest`).
+  - `MealPlanner::chooseMeal()` is the check that counts. It reads the meal again under a
+    lock inside the transaction, recipe and freezer meal alike (`SELECT … FOR UPDATE`), so a
+    retirement that commits on the other phone first is seen, and one that comes later waits
+    for the pick to finish. It refuses with a `PlanningException` whose message is the
+    sentence. A refusal writes nothing: the night keeps the meal it had, and so does the
+    portion it was holding. `Refusal::of()` passes the sentence on, as MM-8 already does.
+  - The Choose list on `/plan` leaves out a meal that would be refused, so the household is
+    not offered a tap that fails. A meal already on another night of the window stays in the
+    list, labelled "(already on Mon 12 Jan)", because a repeat is theirs to choose.
+  - `PlanningException::noPortionsLeft()` now takes the night, so the refusal names it. The
+    picker's own path still reaches it only if the count changes under it.
+
+- **MM-11 (bulk-buy pairing) must not make a hand-pick refusal.** A pairing is a preference
+  for the draw, like the no-repeat rule was. It can suggest a partner for a meal the
+  household chose, and it can say why, but a hand-pick of a meal on its own still goes
+  through, and a pairing never blocks one.
+
+- **A note does not re-judge a night; a change of cook or time does (decided in the MM-19
+  review).** A hand-picked freezer meal on a shared night was dropped by a note-only edit,
+  because `setOverride()` ran the picker's fit check on every override, and the stash's
+  gate, which is the picker's, said no. A note does not change what fits a night, so the
+  planner now re-judges a meal only when the call changes who cooks or how long they have
+  (`setOverride()`). Nothing else about the rule changes: on a locked night a change of cook
+  or time keeps the dinner, as MM-8 wrote, unless the change leaves nobody cooking.
+
+  The lock is the only record that the household chose a meal, so an **unlocked** hand-pick
+  is the picker's to re-judge when its cook or time changes. That is what unlocking means,
+  and the page says so: "Unlock it to give the night back to the picker". A caller that wants
+  a choice to survive a one-off change locks it, and the page always does. `chooseMeal()`
+  keeps `lock: false` as its default, so the rule has to be read off the lock, not off the
+  call.
+
+- **Known and accepted, not fixed here.**
+  - Two phones can each see a freezer meal as choosable. The second tap is refused by the
+    locked check, and the page says so. The list catches up on its next render, which is
+    every 10 seconds while a night's controls are open.
+
+- **What is proved, and where.** `tests/Unit/Planning/HandPickTest.php`: each refusal's
+  sentence, its order (retired before portions), and the repeat note's wording.
+  `tests/Feature/Planning/HandPickChoosingTest.php`: the same recipe on two nights kept; a
+  picker re-roll still avoids a repeat; a freezer meal with two portions spent on two nights;
+  a third refused with nothing changed and the night keeping its meal; an empty freezer
+  refusal that puts back the portion the night held; a freezer meal on a shared night; a
+  retired meal refused by name; the choice list's repeat marks and its refused meals; and a
+  past night refusing every choice; a night holding the last portion lists and takes it
+  (B1); the recipe row is read `for update` (B2, by capturing the SQL); the list asks the
+  database the same eight questions however many meals the vault holds (N1); and a note
+  alone keeps an unlocked hand-picked freezer meal (N2). `tests/Feature/PlanChangesTest.php`: the Choose list
+  marks a repeat and the repeat is put on; an empty freezer meal is left out; a refusal
+  after the stash drained on the other phone names the night. `tests/Unit/Review/RefusalTest.php`
+  passes the freezer sentence on with the night named.

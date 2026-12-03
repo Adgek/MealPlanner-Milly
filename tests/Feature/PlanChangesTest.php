@@ -380,8 +380,8 @@ it('refuses a dinner the household has taken out of the vault', function () {
 it('turns the planner refusing into a sentence, not a 500', function () {
     // The last portion of the soup, and both phones go for it. Planning a freezer
     // meal spends a portion, so the planner refuses the second one
-    // (PlanningException::noPortionsLeft) — MM-19 is to redesign that contract;
-    // until then the page catches it at the boundary.
+    // (PlanningException::noPortionsLeft), and the page catches it at the boundary.
+    // The list asks first (MM-19), so this is the case where the other phone won.
     $chili = aMeal('Chili', 'Ground beef');
     $soup = FreezerItem::factory()->portions(1)->create(['name' => 'Frozen minestrone']);
 
@@ -402,10 +402,44 @@ it('turns the planner refusing into a sentence, not a 500', function () {
     $theOther->call('choose', $tuesday->id)
         ->assertOk()
         ->assertSee('Nothing changed.')
-        ->assertSee('There are no portions of Frozen minestrone left');
+        ->assertSee('There are no portions of Frozen minestrone left in the freezer, so it can\'t go on Tue 13 Jan.');
 
     expect($soup->refresh()->portions_left)->toBe(0)
         ->and(theNight($plan, 1)->recipe_id)->toBe($chili->id);
+});
+
+it('offers a meal already on another night of the window, marked as such, and puts it on', function () {
+    // The household may have chili on Monday and want it on Tuesday too: the
+    // choice is theirs (MM-19), and the list says where the meal already is.
+    $chili = aMeal('Chili', 'Ground beef');
+    $pasta = aMeal('Quick Pasta', 'Pasta');
+    $plan = aPlannedWindowOf($chili, $pasta);
+    $tuesday = theNight($plan, 1);
+
+    Livewire::test(Plan::class)
+        ->call('change', $tuesday->id)
+        ->assertSee('Chili — 30-min workhorse (already on Mon 12 Jan)')
+        ->assertDontSee('Quick Pasta — 30-min workhorse (already')
+        ->set('meal', 'recipe:'.$chili->id)
+        ->call('choose', $tuesday->id)
+        ->assertSee('Tue 13 Jan is now Chili');
+
+    expect(theNight($plan, 0)->recipe_id)->toBe($chili->id)
+        ->and(theNight($plan, 1)->recipe_id)->toBe($chili->id);
+});
+
+it('leaves a freezer meal with no portions out of the Choose list', function () {
+    // It cannot be chosen, so it is not offered: the list is the page asking
+    // before it offers a choice, not after a tap.
+    $chili = aMeal('Chili', 'Ground beef');
+    FreezerItem::factory()->empty()->create(['name' => 'Frozen minestrone']);
+    FreezerItem::factory()->portions(2)->create(['name' => 'Frozen chili']);
+    $plan = aPlannedWindowOf($chili);
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 1)->id)
+        ->assertSee('Frozen chili — 2 portions left')
+        ->assertDontSee('Frozen minestrone');
 });
 
 /*

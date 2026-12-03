@@ -297,10 +297,21 @@ final class MealPlanner
      *
      * The household's own choice, so the picking rules do not get a vote: if they
      * want the 60-minute project on a Tuesday, that is the plan ("until you shop,
-     * you can re-roll, lock or swap any night", docs/decisions.md). The one thing
-     * that is still enforced is the freezer count — a portion that isn't there
-     * cannot be planned, or MM-12 would be warning about a number that never
-     * happened.
+     * you can re-roll, lock or swap any night", docs/decisions.md). That covers
+     * the cook, the time, the solo-night gate on the stash, and "no meal twice in
+     * one window": the same recipe may go on two nights, and a freezer meal may go
+     * on a shared night.
+     *
+     * Two things are still refused, because neither is a preference (MM-19,
+     * docs/decisions.md "What MM-19 added"):
+     *
+     *   - a freezer meal with no portion in the box. Planning one spends a real
+     *     portion, and the count must not go below nothing;
+     *   - a meal the household has taken out of circulation.
+     *
+     * A refusal is a PlanningException whose message names the meal and the night,
+     * and nothing is written: the night keeps what it had, portion included. A page
+     * that wants to know before it offers a choice asks handPickChoicesFor() instead.
      *
      * Pass lock: true to make the choice survive the next re-plan.
      *
@@ -316,6 +327,10 @@ final class MealPlanner
             // First, so swapping a freezer meal for itself or for another portion
             // of the same item hands the old one back before taking the new one.
             $this->releaseNight($night);
+
+            // Read under a lock, after the release above: a portion this night was
+            // holding is back in the box by now, so re-choosing it is not refused.
+            $this->refuseIfNotChoosable($night, $meal);
 
             if ($meal instanceof FreezerItem) {
                 $this->reservePortionFor($night, $meal->getKey());
@@ -341,6 +356,68 @@ final class MealPlanner
     }
 
     /**
+     * Every meal in the vault, and whether a hand-pick of each would be refused on
+     * this night, asked before anything is offered (MM-19).
+     *
+     * The page leaves out the choices that come back refused and says on the others
+     * which nights already hold the meal. Freezer meals with nothing in the box are
+     * included, refused, so a caller can say why rather than guess. A retired meal is
+     * not in the vault and is not listed at all.
+     *
+     * The answer is read without a lock, so it can be out of date by the time the
+     * household taps. chooseMeal() is the check that counts, and it refuses with the
+     * same sentence this gives.
+     *
+     * @return array<int, HandPickChoice>
+     */
+    public function handPickChoicesFor(PlanNight $night): array
+    {
+        $rules = $this->nightPicker()->rules();
+
+        // Read once, not per meal: the kitchen clock is a settings read, and this
+        // runs on every poll while a night's controls are open.
+        $passed = $night->hasPassed();
+        $refusedAsPast = $passed ? PlanningException::pastNight($night)->getMessage() : null;
+
+        $onOtherNights = [];
+
+        $siblings = PlanNight::query()
+            ->with(['recipe', 'freezerItem'])
+            ->where('plan_id', $night->plan_id)
+            ->whereKeyNot($night->getKey())
+            ->orderBy('date')
+            ->get();
+
+        foreach ($siblings as $sibling) {
+            if (($key = Pick::fromPlanNight($sibling, $rules)->mealKey()) !== null) {
+                $onOtherNights[$key][] = $this->labelOf($sibling);
+            }
+        }
+
+        $meals = [
+            ...Recipe::query()->inTheVault()->orderBy('name')->get()->all(),
+            ...FreezerItem::query()->inTheVault()->orderBy('name')->get()->all(),
+        ];
+
+        $choices = [];
+
+        foreach ($meals as $meal) {
+            $held = $this->nightHolds($night, $meal);
+
+            $choices[] = new HandPickChoice(
+                meal: $meal,
+                refusal: $refusedAsPast ?? $this->refusalFor($night, $meal, $held),
+                alreadyOn: HandPick::alreadyOn($onOtherNights[HandPickChoice::keyFor($meal)] ?? []),
+                portionsAvailable: $meal instanceof FreezerItem
+                    ? HandPick::portionsAvailable($meal->portions_left, $held)
+                    : null,
+            );
+        }
+
+        return $choices;
+    }
+
+    /**
      * Change one date only: who cooks, how long they have, or just why.
      *
      * This is the one-off override — travel, leftovers, eating out — and it lives
@@ -358,6 +435,10 @@ final class MealPlanner
      * Saturday becoming my partner's solo night, or anybody's night becoming
      * nobody's — the night is rolled again, and the freezer portion goes back if
      * there was one. A locked night is left alone.
+     *
+     * Only a change to who cooks or how long they have sends the meal back to the
+     * picker. A note on its own changes nothing about what fits, so it keeps the
+     * meal, as docs/decisions.md ("What MM-19 added") records.
      */
     public function setOverride(
         PlanNight $night,
@@ -371,6 +452,11 @@ final class MealPlanner
         }
 
         DB::transaction(function () use ($night, $cook, $timeBudget, $note, $repick) {
+            // A note does not change what fits a night, so only a change to who cooks
+            // or how long they have sends the meal back to the picker (MM-19).
+            $fitChanged = ($cook !== null && $cook !== $night->cook)
+                || ($timeBudget !== null && $timeBudget !== $night->time_budget);
+
             $night->cook = $cook ?? $night->cook;
             $night->time_budget = $timeBudget ?? $night->time_budget;
             $night->override_note = match (true) {
@@ -381,7 +467,7 @@ final class MealPlanner
             $night->overrides_schedule = true;
             $night->save();
 
-            if ($repick) {
+            if ($repick && $fitChanged) {
                 $this->repickIfNeeded($night);
             }
         });
@@ -918,7 +1004,7 @@ final class MealPlanner
         $item = FreezerItem::query()->lockForUpdate()->findOrFail($freezerItemId);
 
         if (! $item->isAvailable()) {
-            throw PlanningException::noPortionsLeft($item);
+            throw PlanningException::noPortionsLeft($item, $night->date);
         }
 
         $item->decrement('portions_left');
@@ -983,6 +1069,66 @@ final class MealPlanner
         if ($night->hasPassed()) {
             throw PlanningException::pastNight($night);
         }
+    }
+
+    /**
+     * The check a hand-pick cannot skip, read again inside the transaction (MM-19).
+     *
+     * The meal is read fresh and locked, recipe and freezer meal alike, so the other
+     * phone cannot retire the meal or take the last portion between this check and
+     * the write: a retirement that commits first is seen here, and one that comes
+     * after waits for this pick to finish. The model the caller handed in says what
+     * it said when their page loaded it.
+     *
+     * Called after releaseNight(), so the night's own portion is already back in the
+     * box and is not counted as held here.
+     */
+    private function refuseIfNotChoosable(PlanNight $night, Recipe|FreezerItem $meal): void
+    {
+        $current = $meal instanceof FreezerItem
+            ? FreezerItem::query()->lockForUpdate()->findOrFail($meal->getKey())
+            : Recipe::query()->lockForUpdate()->findOrFail($meal->getKey());
+
+        $refusal = $this->refusalFor($night, $current, heldByThisNight: false);
+
+        if ($refusal !== null) {
+            throw PlanningException::handPickRefused($refusal);
+        }
+    }
+
+    /**
+     * Why this meal cannot go on this night by hand, or null when it can. The
+     * rules and their wording are HandPick's; this only reads the row.
+     */
+    private function refusalFor(PlanNight $night, Recipe|FreezerItem $meal, bool $heldByThisNight = false): ?string
+    {
+        return HandPick::refusal(
+            meal: (string) $meal->name,
+            isFreezer: $meal instanceof FreezerItem,
+            night: $this->labelOf($night),
+            isRetired: $meal->isRetired(),
+            portionsLeft: $meal instanceof FreezerItem ? $meal->portions_left : null,
+            heldByThisNight: $heldByThisNight,
+        );
+    }
+
+    /**
+     * Does this night hold one of this freezer meal's portions? Always false for a
+     * recipe. The night's own hold is the one a choice would hand back.
+     */
+    private function nightHolds(PlanNight $night, Recipe|FreezerItem $meal): bool
+    {
+        return $meal instanceof FreezerItem
+            && $night->holdsFreezerPortion()
+            && (int) $night->freezer_item_id === $meal->getKey();
+    }
+
+    /**
+     * A night's date as the household reads it ("Tue 13 Jan"), for a sentence.
+     */
+    private function labelOf(PlanNight $night): string
+    {
+        return $night->date->format('D j M');
     }
 
     /**

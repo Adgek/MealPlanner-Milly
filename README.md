@@ -42,7 +42,9 @@ Working today:
 - **Reviewing the window on a phone**, on **Plan** (`/plan`, MM-8): each night's date,
   cook, time, dinner and kid off-ramp; re-roll a night, lock it, hand-pick its dinner,
   change who cooks or the time, or mark it a night off — and the grocery list under it
-  follows every change. Both phones on home wifi see the same ticks, and a change made
+  follows every change. A hand-picked dinner may repeat a meal already on the window; a
+  freezer meal with no portion left is not offered, and a meal taken out of the vault is
+  refused in words (MM-19). Both phones on home wifi see the same ticks, and a change made
   after the shop gets a warning. Not yet tried on two real phones.
 
 Not here yet:

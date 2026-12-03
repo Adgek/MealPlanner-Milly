@@ -14,8 +14,9 @@ use Throwable;
  *
  *   - **the planner refused** (PlanningException), which is how it says no
  *     today — a locked night re-rolled, a night that has gone by, the last
- *     freezer portion taken by the other phone. MM-19 is to redesign that
- *     contract; until then its sentence is already written for a person;
+ *     freezer portion taken by the other phone, a meal taken out of the vault.
+ *     Its sentence is written for a person, and MM-19 has the page ask before the
+ *     tap as well (`MealPlanner::handPickChoicesFor()`);
  *   - **the row is gone** (ModelNotFoundException): a night, a freezer item or a
  *     grocery line removed on the other phone between the page being drawn and
  *     the button being pressed;

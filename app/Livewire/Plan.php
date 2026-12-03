@@ -230,8 +230,9 @@ class Plan extends Component
      * the sentence "this is the dinner for this date", which is what choosing one
      * by hand means; the page says so, and offers the unlock.
      *
-     * The freezer count is still enforced, which is the one thing that can be
-     * refused here: two phones can each plan the last portion.
+     * What is still refused is what MM-19 keeps: a freezer meal with no portion left
+     * in the box, which two phones can both reach for, and a meal taken out of the
+     * vault. The planner says why in a sentence, and this page shows it.
      */
     public function choose(int $night): void
     {
@@ -805,38 +806,52 @@ class Plan extends Component
     }
 
     /**
-     * Everything that could be put on a night, grouped.
+     * Everything that could be put on this night by hand, grouped (MM-19).
      *
-     * A freezer meal with no portions left is left out: planning one spends a
-     * portion, and the planner refuses when there is none (MM-6).
+     * Asked of the planner before anything is offered: a choice it would refuse is
+     * left out, so the household is not offered a tap that fails. A meal already on
+     * another night of the window is still offered, labelled with where it is, since
+     * a repeat is the household's to choose. Freezer meals with nothing in the box
+     * are left out too, and the hint says so.
      *
      * @return array<string, string|array<string, string>>
      */
     private function mealChoices(): array
     {
-        $recipes = Recipe::query()
-            ->inTheVault()
-            ->orderBy('name')
-            ->get()
-            ->mapWithKeys(fn (Recipe $recipe) => [
-                'recipe:'.$recipe->getKey() => $recipe->name.' — '.$recipe->effort_tier->label(),
-            ])
-            ->all();
+        $night = $this->shownPlan()?->nights()->whereKey($this->changing)->first();
 
-        $freezer = FreezerItem::query()
-            ->inTheVault()
-            ->where('portions_left', '>', 0)
-            ->orderBy('name')
-            ->get()
-            ->mapWithKeys(fn (FreezerItem $item) => [
-                'freezer:'.$item->getKey() => sprintf(
+        if ($night === null || $night->hasPassed()) {
+            return [];
+        }
+
+        $recipes = [];
+        $freezer = [];
+
+        foreach ($this->planner()->handPickChoicesFor($night) as $choice) {
+            if (! $choice->choosable()) {
+                continue;
+            }
+
+            $meal = $choice->meal;
+            $label = $choice->isFreezer()
+                ? sprintf(
                     '%s — %d %s left',
-                    $item->name,
-                    $item->portions_left,
-                    $item->portions_left === 1 ? 'portion' : 'portions',
-                ),
-            ])
-            ->all();
+                    $meal->name,
+                    $choice->portionsAvailable,
+                    $choice->portionsAvailable === 1 ? 'portion' : 'portions',
+                )
+                : $meal->name.' — '.$meal->effort_tier->label();
+
+            if ($choice->alreadyOn !== null) {
+                $label .= ' ('.$choice->alreadyOn.')';
+            }
+
+            if ($choice->isFreezer()) {
+                $freezer[$choice->key()] = $label;
+            } else {
+                $recipes[$choice->key()] = $label;
+            }
+        }
 
         return array_filter([
             '' => 'Pick a dinner…',

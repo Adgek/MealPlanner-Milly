@@ -4,7 +4,8 @@
 which classes a request passes through, in what order, what each one reads and
 writes, and where the rules and the transactions sit. Each section is one part of the
 system, in the order the data flows: the runtime, the tables, the settings, the vault,
-the planner, the grocery list, and then where the parts that aren't built yet plug in.
+the planner, the grocery list, the shopping-day post, and then where the parts that aren't
+built yet plug in.
 
 Read the diagrams with this key:
 
@@ -45,24 +46,22 @@ flowchart LR
             laravel["Laravel<br/>routes/web.php"]
             lw["Full-page Livewire component<br/>app/Livewire/*.php"]
             layout["layouts/app.blade.php<br/>nav + page"]
-            cmd["Artisan commands<br/>milly:plan · milly:groceries"]
+            cmd["Artisan commands<br/>milly:plan · milly:groceries<br/>milly:post-plan"]
             apache --> laravel --> lw --> layout
         end
-        sched["scheduler container<br/>php artisan schedule:work<br/>runs in the household time zone<br/>nothing is scheduled"]
+        sched["scheduler container<br/>php artisan schedule:work<br/>runs in the household time zone<br/>milly:post-plan every minute"]
         db[("db container<br/>MySQL 8.4<br/>volume db_data")]
     end
 
-    slack["Slack<br/>MM-9 · MM-13"]
+    slack["Slack<br/>the plan and list · MM-9<br/>reminders · MM-13"]
 
     phone -- "HTTP on the LAN" --> apache
     term --> cmd
     lw --> db
     cmd --> db
     sched --> db
-    sched -. "posts, not built" .-> slack
+    sched -- "posts when a shop is due" --> slack
 
-    classDef notbuilt fill:#f4f4f5,stroke:#71717a,color:#52525b,stroke-dasharray: 4 3
-    class slack notbuilt
 ```
 
 **On boot, the `app` container** (`docker/entrypoint.sh`) does this, in order: copy
@@ -70,8 +69,8 @@ flowchart LR
 `npm ci` and `npm run build` if the assets are missing → wait for MySQL → `migrate` →
 seed `HouseholdDefaultsSeeder` (it only *adds* settings, so edits survive a restart) →
 start Apache. The **scheduler** waits for the app to be healthy, then runs
-`schedule:work`. `routes/console.php` declares no jobs, so it logs "No scheduled
-commands are ready to run" every minute.
+`schedule:work`. `routes/console.php` declares one job, `milly:post-plan`, which runs every
+minute and posts only when a shop's plan is due (section 7). Nothing else is scheduled yet.
 
 **A page request**: Apache → `public/index.php` → `routes/web.php`, which maps each
 URL straight to a Livewire class (`/recipes` → `App\Livewire\Recipes`) → the
@@ -251,7 +250,8 @@ flowchart LR
     hs --> grocery["Grocery list<br/>store_section_order, cook names"]
     hs --> render["Anything shown to a person<br/>cookLabel(), the time zone"]
     hs --> provider["AppServiceProvider<br/>scheduler time zone"]
-    hs --> unread["dinner_time · plan_post_time ·<br/>daily_dinner_reminder_time · prep_block<br/>read by nothing yet<br/>MM-9 · MM-13"]
+    hs --> post["plan_post_time<br/>read by the shopping-day post<br/>MM-9"]
+    hs --> unread["dinner_time · daily_dinner_reminder_time ·<br/>prep_block<br/>read by nothing yet<br/>MM-13"]
 
     classDef notbuilt fill:#f4f4f5,stroke:#71717a,color:#52525b,stroke-dasharray: 4 3
     class unread notbuilt
@@ -262,9 +262,10 @@ flowchart LR
   renamed it from `freezer_meals_on_chaos_nights_only`) and
   `store_section_order` are seeded and read by the engine, and nothing writes them
   (MM-22 puts them on the page).
-- **Four settings are written and never read**: the dinner time, the plan-post time,
-  the daily reminder time and the prep block. They are waiting for the scheduled jobs
-  (MM-9, MM-13).
+- **The plan-post time is read by the shopping-day post** (`PlanPost`, MM-9), on every
+  minute's run, so a change on the Settings page takes effect without a restart.
+- **Three settings are written and never read**: the dinner time, the daily reminder time
+  and the prep block. They are waiting for the reminders (MM-13).
 - **`cookLabel()`** is how a cook becomes a name on screen: the household's name for
   `me` and `partner`, the enum's own label for `together` and `nobody`. Names are
   applied when something is shown, never stored in a plan, so renaming a cook renames
@@ -607,7 +608,7 @@ flowchart TD
 | `previewFor()` | What the plan asks for right now, without ticks | No |
 | `isStale()` | Compares those two, ignoring ticks | No |
 | `currentFor()` | `listFor()`, but rebuilds first if stale. **What a page should call** | If stale |
-| `textFor()` | `currentFor()` as plain text, the body of the MM-9 post | If stale |
+| `textFor()` | `currentFor()` as plain text, what `milly:groceries --text` prints. The Slack post reads `currentFor()` itself (section 7) | If stale |
 
 A list goes stale without the plan changing whenever somebody edits a recipe's
 ingredients or the kid backup foods, which is why readers use `currentFor()`.
@@ -620,7 +621,67 @@ says so.
 
 ---
 
-## 7. Where the parts that aren't built plug in
+## 7. The shopping-day post
+
+`milly:post-plan` runs every minute in the scheduler (`withoutOverlapping(5)`). It posts a
+shop's plan and list once, from the evening before the shop until the shop's own time, and
+does nothing the rest of the time. Its timing is
+`PlanPostTiming` (plain PHP, unit-tested), its text is `PlanPostMessage` (plain PHP,
+unit-tested), and `PlanPost` is the one class that reads and writes: the plan, the record
+and Slack.
+
+```mermaid
+flowchart TD
+    tick(["scheduler: milly:post-plan, every minute"]) --> due{"PlanPostTiming::due<br/>which shops are due now?<br/>from plan_post_time the evening before,<br/>until the shop's own time"}
+    due -- none --> quiet["Nothing to do"]
+    due -- "each due shop, the earliest first" --> posted{"shopping_day_posts<br/>already posted?"}
+    posted -- yes --> quiet
+    posted -- no --> cfg{"SlackBot::assertConfigured<br/>token and channel usable?"}
+    cfg -- no --> refuse1["One sentence, exit 1<br/>nothing claimed"]
+    cfg -- yes --> claim{"ShoppingDayPost::claim<br/>one atomic write"}
+    claim -- "lost to another run" --> refuse2["PlanAlreadyPosted<br/>posted; under way;<br/>or never confirmed: names --resend"]
+    claim -- won --> plan["MealPlanner::planFor,<br/>or planWindow if there is no plan"]
+    plan --> cards["NightCardBuilder for each night<br/>GroceryListBuilder::currentFor"]
+    cards --> text["PlanPostMessage::compose,<br/>then fit: cut under 39,000 characters"]
+    text --> send{"SlackBot::post<br/>prepare: escaped, no mentions"}
+    send -- "Slack took it" --> mark["markPosted: Slack's ts,<br/>and whether the list was in it"]
+    send -- "Slack said no, or never reached<br/>(DNS, refused, connect timeout)" --> give["release: the claim is given back,<br/>the next minute sends it"]
+    send -- "msg_too_long" --> short["the short form, once"]
+    short --> mark
+    send -- "no answer after sending,<br/>or an unreadable 2xx" --> keep["the claim is kept:<br/>look in the channel, then --resend"]
+    plan -. "a planning failure" .-> give
+    keep -. "a person: --shopping-date= --resend,<br/>answers yes" .-> claim
+```
+
+- **The due rule.** A shop on day S is due from `plan_post_time` on S-1 until S at its own
+  shopping time. A scheduler that was off in the evening posts when it is next up, even on
+  the shop's morning, as long as the shop has not begun. Only today's shop and tomorrow's can
+  be due, and both can be at once (consecutive shops, an early post time); each is posted on
+  its own.
+- **The record is what makes "once" true.** `shopping_day_posts` has one row per shop. A
+  claim is a single insert, or an update of a row that was given back, so two runs cannot
+  both win. The claim is taken before any planning, composing or Slack call, so a run that
+  starts while another waits on Slack is refused.
+- **Three outcomes for the claim.** Nothing can have reached Slack (Slack refused, a 4xx or
+  5xx, the connection never made, or the plan could not be made): the claim is given back and
+  the next minute's run sends it. The post may have landed (no answer after sending, or a 2xx
+  nobody can read): the claim is kept. Posted: the row gets Slack's `ts` and keeps its claim.
+  `SlackBot::nothingWasSent()` draws the line, from cURL's own error number first.
+- **Re-sending.** A kept claim is only re-armed by a person, after looking in the channel:
+  `milly:post-plan --shopping-date=YYYY-MM-DD --resend` asks first, never re-sends a confirmed
+  post, and never touches a claim from the last two minutes. Every refusal of such a shop
+  names that command.
+- **Mentions and length.** `SlackBot::prepare()` escapes the text and neutralises `@channel`,
+  `@here` and `@everyone`, so a dish name cannot ping the channel. `PlanPostMessage::fit()` cuts a
+  post too long for one message at a line and points at the plan; if Slack still says
+  `msg_too_long`, a short form goes out once.
+- **A list that cannot be made** is reported, and the post goes out with the dinners and a
+  sentence in place of the list. The stored list is not used instead, because it may be older
+  than the plan (decisions, MM-9).
+- **`--dry-run`** runs the same composing inside a transaction it rolls back, so it prints
+  exactly what a send would, and saves and sends nothing.
+
+## 8. Where the parts that aren't built plug in
 
 Everything in this diagram's dashed boxes is missing. Everything solid already
 exists and is waiting for it, so each future ticket is mostly wiring.
@@ -642,7 +703,6 @@ flowchart LR
     end
 
     planpage["Plan page<br/>MM-8"]
-    post["Plan and list post<br/>MM-9"]
     remind["Dinner, prep and thaw reminders<br/>MM-13"]
     dash["Kitchen dashboard<br/>MM-14"]
     done["Project done button,<br/>project ingredients on the list,<br/>low-stash warning<br/>MM-12"]
@@ -652,16 +712,12 @@ flowchart LR
     planpage -.-> mp
     planpage -.-> gb
     planpage -.-> check
-    sched -.-> post
     sched -.-> remind
-    post -.-> gb
-    post -.-> times
     remind -.-> nights
     remind -.-> offramp
     remind -.-> prep
     remind -.-> thaw
     remind -.-> times
-    post -.-> slack
     remind -.-> slack
     dash -.-> nights
     dash -.-> offramp
@@ -669,13 +725,12 @@ flowchart LR
     done -.-> low
 
     classDef notbuilt fill:#f4f4f5,stroke:#71717a,color:#52525b,stroke-dasharray: 4 3
-    class post,remind,dash,done,slack notbuilt
+    class remind,dash,done,slack notbuilt
 ```
 
 | Ticket | What it calls or reads that already exists |
 | --- | --- |
 | **MM-8** plan page | Built: all six `MealPlanner` night methods, `GroceryListBuilder::currentFor()`, `PlanGroceryItem::check()`, `Plan::groceryListChangedAfterShopping()` |
-| **MM-9** shopping-day post | `GroceryListBuilder::textFor()` (what `milly:groceries --text` prints), the `plan_post_time` setting, `config/services.php`'s Slack token. The first job in `routes/console.php` |
 | **MM-13** reminders | `plan_nights` for tonight, the kid off-ramp columns, `recipe_prep_steps.lead_time_hours` (`RecipePrepStep::isAheadOfTheDay()` has no caller), `freezer_items.thaw_lead_time_hours`, the reminder-time settings |
 | **MM-14** dashboard | The same night data as MM-13, rendered as a page with `wire:poll` |
 | **MM-12** projects | `KitchenProject::dueOn()` (only the Kitchen page's label reads it), `produces_portions`, `FreezerItem::isRunningLow()`, and the recipe-only filter in `GroceryListBuilder::needsByRecipe()` to widen to projects |

@@ -104,8 +104,8 @@ flowchart LR
 | **Me** | Cook, and the one who runs the planner | The terminal; the vault pages on a phone |
 | **My partner** | Cook, equally a planner. Solo nights are the constraint the picker bends for | The vault and Settings pages on a phone |
 | **The kids** | Never users. They are *served*: every recipe carries a kid off-ramp note and the backup inventory goes on every list | — |
-| **The scheduler** | Runs `schedule:work` in its own container, on the household's clock | Running, with **nothing scheduled** (MM-9, MM-13, MM-10) |
-| **Slack** | The shared household group both cooks read | **Nothing posts to it.** No Slack class, job or call exists in `app/` — only the config placeholders in `config/services.php` (MM-9, MM-13) |
+| **The scheduler** | Runs `schedule:work` in its own container, on the household's clock | Running, with **one job**: `milly:post-plan`, every minute, which posts the shop's plan when it is due (MM-9). Reminders (MM-13) and the backup and missed-post alert (MM-10) are not yet |
+| **Slack** | The shared household group both cooks read | **Posts the plan and the list the evening before each shop** (MM-9), through `App\Slack\SlackBot` with the bot token in `.env`. Nothing else posts yet: the reminders are MM-13 |
 
 The phone layout is real for the pages that exist — `tests/Feature/PhoneLayoutTest.php`
 pins it — and the kitchen tablet has no page of its own yet (MM-14).
@@ -158,7 +158,7 @@ flowchart LR
 | Who cooks each night, and how long | built · MM-4 | `/settings` → "The week", seven rows in `cook_schedule_nights` |
 | The shopping days and times | built · MM-4 | `/settings` → "Shopping days". 1–7 trips; comes back in weekday order (MM-16) — the page showed `Wednesday 5:30 pm · Sunday 10:00 am` |
 | The weekly prep block | built · MM-4 | `/settings` → "The prep block", a weekday and a start/end |
-| Dinner time, plan-post time, daily reminder time, time zone | built · MM-4 | `/settings` → "When things happen". **Stored and read; nothing fires on them yet** (MM-9, MM-13) |
+| Dinner time, plan-post time, daily reminder time, time zone | built · MM-4 | `/settings` → "When things happen". The plan-post time is read by the shopping-day post (MM-9). The dinner and reminder times are **stored and read by nothing yet** (MM-13) |
 | Raw-split fridge life, low freezer stash warning | built · MM-4 | `/settings` → "Planning rules" |
 | Variety lookback, partner's solo cap, freezer-on-solo-or-chaos-nights, store aisle order | planned · MM-22 | The settings exist and the engine reads them (`PlanningRules::fromSettings()`, `GrocerySectionOrder`); the page has no control for them — only the two above appear under "Planning rules" |
 | Two prep blocks in one week | idea | `docs/decisions.md` (MM-4) says the setting has to become a list "in its own ticket". No ticket exists |
@@ -327,7 +327,7 @@ flowchart LR
 | Get the kid backup foods on every list | built · MM-7 | Ran it: the `Kid backup` section, all five, whatever is cooking |
 | Keep pantry basics out of the shopping | built · MM-7 | Ran it: `Check you have  (look, don't buy)` — eight lines |
 | See which dinners want a line | built · MM-7 | Ran it: the `(Beef Bulgogi, White Boy Tacos)` suffix, stored in `plan_grocery_items.meals` |
-| Get the same list as plain text, ready to post | built · MM-7, MM-20 | `milly:groceries --text`. Ran it: dinners, then the sections. This is what MM-9 will post — with the after-the-shop warning under the heading when the list moved, and the nights the plan actually holds (MM-20) |
+| Get the same list as plain text, ready to post | built · MM-7, MM-20 | `milly:groceries --text`. Ran it: dinners, then the sections, with the after-the-shop warning under the heading when the list moved, and the nights the plan actually holds (MM-20). The Slack post (MM-9) carries the same list and warning, with each dinner's kid off-ramp added |
 | Be warned the list changed after the shop | built · MM-7, MM-20 | `Plan::groceryListChangedAfterShopping()`, printed as a warning in the command's footer, on `/plan`, and in `--text` (MM-20) |
 | Cross an item off at the fridge, both phones seeing one tick | built · MM-8 | `/plan`, the list under the nights: `Plan::tick()` / `untick()` over `PlanGroceryItem::check()`, the page polling so a second phone catches up. The tick itself never calls the planner or rebuilds the list, so MM-24's defect (a failed list undoing a dinner) cannot reach it. The page each tick re-draws does read the list: a list that cannot be made shows as a sentence there, not a 500 (MM-24). Two-tab ticking checked in a real browser by the MM-8 session; not yet on two phones |
 | One line survives a re-roll with its tick | built · MM-7, MM-23 | `GroceryListBuilder::rebuild()` reconciles line by line; `unique (plan_id, merge_key)` stops two rebuilds storing one line twice |
@@ -353,7 +353,7 @@ flowchart LR
 
     subgraph app["Tonight"]
         direction TB
-        tonight(["Know what is for dinner tonight<br/>and who is cooking<br/>planned · MM-9, MM-14"])
+        tonight(["Know what is for dinner tonight<br/>and who is cooking<br/>planned · MM-13, MM-14"])
         offramp(["Read tonight's kid off-ramp<br/>planned · MM-13, MM-14"])
         freezer(["Pull the freezer portion the<br/>plan reserved for a solo night<br/>built · MM-6"])
         thaw(["Be told the night before to thaw it<br/>planned · MM-13"])
@@ -381,7 +381,7 @@ flowchart LR
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
-| Know tonight's dinner and who is cooking | planned · MM-9, MM-14 | The data is there — `plan_nights` for the window — but nothing shows *one night*. `milly:plan` prints the whole window and re-plans as a side effect of being run |
+| Know tonight's dinner and who is cooking | planned · MM-13, MM-14 | The data is there — `plan_nights` for the window — but nothing shows *one night*. `milly:plan` prints the whole window and re-plans as a side effect of being run |
 | Read tonight's kid off-ramp | planned · MM-13, MM-14 | `recipes.kid_off_ramp_note` and `freezer_items.kid_off_ramp` are editable and stored, and the editors show them — `/recipes` even flags a recipe that has none. But **no plan, list or reminder output carries one**: `milly:plan`'s columns are Night, Cook, Time, Dinner, Note, and grep finds no reader in `app/Console/` or `app/Grocery/`. On the night, it is only where somebody went looking for it |
 | Have a solo night come out as a quick meal or a freezer portion | built · MM-6, MM-18 | `NightPicker` with `partner_solo_effort_cap`; the stash is open on her solo nights whatever the cap (MM-18); the portion is held on `plan_nights.holds_freezer_portion` and handed back on a re-roll |
 | Be told the night before to thaw it | planned · MM-13 | `freezer_items.thaw_lead_time_hours` is stored and editable on `/kitchen`. Nothing reads it. MM-25 moves its 24-hour default into Settings |
@@ -394,9 +394,9 @@ flowchart LR
 ## 6. The nudges
 
 Nobody should have to open the app to find out what is happening. Today everybody
-has to, because **nothing is scheduled and nothing posts**: `artisan schedule:list`
-says *"No scheduled tasks have been defined."*, and the `scheduler` container logs
-*"No scheduled commands are ready to run."* on its loop.
+has to, because only **one thing posts**: the plan and the list, the evening before each
+shop (MM-9). `artisan schedule:list` now shows one entry, `milly:post-plan`, every minute.
+Everything else below is still waiting for a scheduled job.
 
 One thing that looks like it should be waiting here is not: the meal-history catch-up
 rides on `milly:plan` (group 5), so it already runs. Everything below is genuinely
@@ -408,9 +408,9 @@ flowchart LR
     slack(("Slack"))
     cooks(("Me or<br/>my partner"))
 
-    subgraph app["Nothing is scheduled yet"]
+    subgraph app["Scheduled: one job built, the rest waiting"]
         direction TB
-        post(["Post the plan and the list the<br/>evening before each shop<br/>planned · MM-9"])
+        post(["Post the plan and the list the<br/>evening before each shop<br/>built · MM-9"])
         daily(["Post tonight's dinner, the cook<br/>and the kid off-ramp<br/>planned · MM-13"])
         upstream(["Nudge the upstream prep:<br/>soak the beans tonight<br/>planned · MM-13"])
         blocks(["Remind us of the shopping and<br/>prep blocks, and what is due<br/>planned · MM-13"])
@@ -434,18 +434,19 @@ flowchart LR
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class sched,slack,cooks actor
-    class post,daily,upstream,blocks,low,missed planned
+    class post built
+    class daily,upstream,blocks,low,missed planned
 ```
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
-| The plan and the grocery list, posted the evening before each shop | planned · MM-9 | Nothing. `plan_post_time` (7:00 pm) is set and stored; `milly:groceries --text` already prints the message body |
+| The plan and the grocery list, posted the evening before each shop | built · MM-9 | `milly:post-plan`, run every minute by the scheduler. It posts the shop's window from `plan_post_time` (7:00 pm) the evening before until the shop's own time, once per shop, with each night's dinner, cook and kid off-ramp, the list, and a link to `/plan` that opens on home wifi only. `milly:post-plan --dry-run` prints it without sending; `--shopping-date=… --resend` sends again a post Slack never confirmed, after asking. [demo](demos/MM-9.md), `docs/decisions.md` "What MM-9 added" |
 | Tonight's dinner, the cook and the kid off-ramp, every day | planned · MM-13 | Nothing. `daily_dinner_reminder_time` (3:00 pm) is set and stored |
 | The upstream prep nudge — soak the beans for tomorrow's chili | planned · MM-13 | `recipe_prep_steps.lead_time_hours` is editable and stored (the seeded Chili has two). Nothing reads it |
 | The thaw reminder, and the shopping and prep block reminders | planned · MM-13 | As above. The prep block is a setting; nothing fires on it |
 | The low-stash warning | planned · MM-12 | `FreezerItem::isRunningLow()` and the `low_freezer_stash_portions` setting both exist; grepped — **nothing calls the method** |
 | An alert when a shopping-day post never went out | planned · MM-10 | Nothing. Needs an outside check, since a home machine that is off cannot raise its own alarm |
-| Where they would be declared | — | `routes/console.php`, which is comments only today and names MM-9, MM-13 and MM-10 as its owners |
+| Where they would be declared | — | `routes/console.php`, which holds the one job built (MM-9) and names MM-13 and MM-10 as its owners |
 
 ---
 
@@ -506,14 +507,15 @@ flowchart LR
 | --- | --- |
 | `php artisan milly:plan` | The whole planner: the window, the picks, the reasons |
 | `php artisan milly:groceries` | The whole list: merged and sectioned; ticked on `/plan` |
+| `php artisan milly:post-plan` | The shopping-day post: `--dry-run` prints it, `--now` and `--shopping-date` send it, and the scheduler sends the due one (MM-9) |
 | `/settings` | Every household value except MM-22's four dials |
 | `/recipes` + 3 editor routes | The vault, the bulk packs, the ingredients, the prep steps |
 | `/kitchen` + 2 editor routes | The projects and the stash counts |
 | `/kid-foods` | The off-ramp inventory |
 | `/plan` | The window's nights, the one-night changes, and the tickable list (MM-8) |
 | The kitchen tablet | No page of its own (MM-14) |
-| Slack | Nothing (MM-9, MM-13) |
-| The scheduler | Running, with nothing to run (MM-9, MM-13, MM-10) |
+| Slack | The plan and the list, the evening before each shop (MM-9). Nothing else yet (MM-13) |
+| The scheduler | Running `milly:post-plan` every minute (MM-9). Nothing else yet (MM-13, MM-10) |
 
 ## The gaps
 
@@ -551,7 +553,7 @@ rather than leaving implied.
 
 `AppPlan.md`: "Both partners need full access to the system without relying on a
 personal calendar app." Today that means on home wifi only — MM-1 chose no login
-because the app never leaves the LAN, and MM-9's Slack post will carry a link that
+because the app never leaves the LAN, and MM-9's Slack post carries a link that
 only opens at home. `docs/decisions.md` records this under "Open, not blocking" and
 says MM-10 "can raise this again"; MM-10's own scope is explicitly LAN-only. So the
 question — accept it, or Tailscale plus a login — is recorded and unowned.

@@ -12,6 +12,7 @@ use App\Models\FreezerItem;
 use App\Models\Plan;
 use App\Models\PlanNight;
 use App\Models\Recipe;
+use App\Models\ShoppingDayPost;
 use App\Planning\CalendarDate;
 use App\Planning\FreezerOption;
 use App\Planning\MealPlanner;
@@ -22,10 +23,18 @@ use App\Planning\PlanningRules;
 use App\Planning\RecipeOption;
 use App\Planning\ShoppingCalendar;
 use App\Planning\WeeklyCookSchedule;
+use App\Slack\SlackBot;
 use Carbon\CarbonImmutable;
+use GuzzleHttp\Exception\TransferException;
+use GuzzleHttp\Promise\Create;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /*
@@ -332,4 +341,148 @@ function theWeekIs(
             ],
         );
     }
+}
+
+/*
+|--------------------------------------------------------------------------
+| The shopping-day post (MM-9)
+|--------------------------------------------------------------------------
+|
+| Slack is always faked: nothing in the suite posts to a real channel. These
+| are shared by the post's feature tests, so they live here rather than in
+| one file that the other would have to be loaded after.
+|
+*/
+
+const POST_CHANNEL = '#meal-plan-test';
+const POST_LINK = 'http://192.168.1.50:8000/plan';
+
+/**
+ * The Slack settings and the LAN address the post's tests run with.
+ */
+function slackIsSetUp(): void
+{
+    config([
+        'services.slack.notifications.bot_user_oauth_token' => 'xoxb-test-token',
+        'services.slack.notifications.channel' => POST_CHANNEL,
+        'app.url' => 'http://192.168.1.50:8000',
+    ]);
+}
+
+/**
+ * Slack's answer to every post in the test.
+ */
+function postPlanSlackAnswers(array $body, int $status = 200): void
+{
+    // Fakes stack, and the first one that matches wins, so start from a clean factory.
+    Http::swap(new Factory);
+
+    Http::fake([
+        SlackBot::ENDPOINT => Http::response($body, $status),
+    ]);
+}
+
+/**
+ * Slack's answers, one per call, in order; once they run out, Slack says ok.
+ *
+ * An array is a JSON reply with HTTP 200. A Closure is called with the request and
+ * returns what the fake should (Http::failedConnection(), aTransportFailure()). Anything
+ * else is returned as it is (Http::response(...)).
+ *
+ * Returns every text Slack was asked to post, including the calls that failed, which
+ * Http::recorded() does not always see.
+ *
+ * @return ArrayObject<int, string>
+ */
+function slackAnswersInTurn(mixed ...$answers): ArrayObject
+{
+    $sent = new ArrayObject;
+    $answers = array_values($answers);
+
+    Http::swap(new Factory);
+
+    Http::fake([
+        SlackBot::ENDPOINT => function (Request $request) use (&$answers, $sent) {
+            $sent[] = (string) ($request->data()['text'] ?? '');
+            $answer = array_shift($answers) ?? ['ok' => true, 'ts' => '1768147999.000999'];
+
+            return match (true) {
+                $answer instanceof Closure => $answer($request),
+                is_array($answer) => Http::response($answer),
+                default => $answer,
+            };
+        },
+    ]);
+
+    return $sent;
+}
+
+/**
+ * A transport failure the way Guzzle raises it: the class says the phase (connecting,
+ * or after the request left) and the message carries cURL's own number.
+ *
+ * @param  class-string<TransferException>  $class
+ */
+function aTransportFailure(string $class, string $message): Closure
+{
+    return fn (Request $request) => Create::rejectionFor(
+        new $class($message, $request->toPsrRequest()),
+    );
+}
+
+/**
+ * Five recipes with a shopping line each, so the plan and the list both have something
+ * to say.
+ */
+function postPlanVault(): void
+{
+    Recipe::factory()->count(5)->create([
+        'cookable_by' => CookableBy::Both,
+        'effort_tier' => EffortTier::Workhorse30,
+    ])->each(fn (Recipe $recipe) => $recipe->ingredients()->create([
+        'name' => 'Ground beef',
+        'quantity' => 1,
+        'unit' => 'lb',
+        'store_section' => 'Meat',
+    ]));
+}
+
+/**
+ * @return array{0: int, 1: string} the exit code and everything it printed
+ */
+function postPlanRun(string $arguments = ''): array
+{
+    $status = Artisan::call(trim('milly:post-plan '.$arguments));
+
+    return [$status, Artisan::output()];
+}
+
+function postPlanSentCount(): int
+{
+    return Http::recorded(
+        fn (Request $request) => $request->url() === SlackBot::ENDPOINT,
+    )->count();
+}
+
+function postPlanLastText(): string
+{
+    return Http::recorded(
+        fn (Request $request) => $request->url() === SlackBot::ENDPOINT,
+    )->last()[0]->data()['text'];
+}
+
+/**
+ * The kitchen clock, set to a moment in Toronto.
+ */
+function theKitchenClockSays(string $moment): void
+{
+    Carbon::setTestNow(Carbon::parse($moment, 'America/Toronto'));
+}
+
+/**
+ * The record of a shop's post, read fresh.
+ */
+function thePostRecordFor(string $shoppingDate): ?ShoppingDayPost
+{
+    return ShoppingDayPost::forShop(CarbonImmutable::parse($shoppingDate));
 }

@@ -46,12 +46,19 @@ Working today:
   freezer meal with no portion left is not offered, and a meal taken out of the vault is
   refused in words (MM-19). Both phones on home wifi see the same ticks, and a change made
   after the shop gets a warning. Not yet tried on two real phones.
+- **The shopping-day post** (MM-9): the evening before each shop, the plan goes to the
+  household Slack channel: each night's dinner, who cooks, how long they have, the kid
+  off-ramp, the grocery list, and a link to `/plan`. It goes out once per shop, however
+  often the scheduler runs, and a post Slack never confirmed can be re-sent on purpose with
+  `--resend`. The link opens on home wifi, not on mobile data. Nothing has
+  been posted to a real channel yet: that check is the household's (see
+  [Slack](#the-shopping-day-post-slack)).
 
 Not here yet:
 
-- **Nothing posts, and nothing is scheduled.** The `scheduler` container runs with no
-  jobs — `artisan schedule:list` says so. The Slack posts (MM-9), the daily and prep
-  reminders (MM-13) and the kitchen dashboard for the tablet (MM-14) are all ahead.
+- **The daily dinner and prep reminders** (MM-13), the **kitchen dashboard** for the
+  tablet (MM-14) and the **alert when a post never went out** (MM-10) are all ahead.
+  The only scheduled job today is the shopping-day post.
 - **Bulk-pack pairing** (MM-11) and **kitchen projects reaching the plan and the
   list** (MM-12) are not in the picker yet.
 
@@ -100,6 +107,8 @@ Everything runs inside the containers. `make <target>` is a wrapper — the plai
 | --- | --- | --- |
 | **dev** — start app, db and scheduler | `make dev` | `docker compose up` |
 | **test** — run the Pest suite | `make test` | `docker compose exec app php artisan test` |
+| preview the Slack post, sending nothing | — | `docker compose exec app php artisan milly:post-plan --dry-run` |
+| send the plan now, for testing | — | `docker compose exec app php artisan milly:post-plan --now` |
 | **lint** — check formatting | `make lint` | `docker compose exec app ./vendor/bin/pint --test` |
 | **build** — build front-end assets | `make build` | `docker compose exec app npm run build` |
 | install dependencies | `make install` | `docker compose exec app composer install` and `… npm ci` |
@@ -122,6 +131,60 @@ Front-end assets are built once on first boot, so nothing needs to be running fo
 the app to work. While editing CSS or JS, `make watch` rebuilds them on save —
 refresh the browser to pick them up. There is no Vite dev server and no extra
 published port, so the stack doesn't collide with other projects.
+
+## The shopping-day post (Slack)
+
+`milly:post-plan` posts the plan and the grocery list for a shop to the household
+channel (MM-9). Posting is outbound only: the bot calls Slack over HTTPS, so the home
+machine needs no inbound connection.
+
+**What goes out, and when.** The evening before each shop, at `plan_post_time` (7:00 pm
+by default, on the Settings page), the scheduler posts the window that shop covers: the
+window is planned first if it has not been, and then each night's dinner, cook, time and
+kid off-ramp, the list, and the link to `/plan`. The check runs every minute, so a
+scheduler that was off at 7:00 pm posts as soon as it is back, even on the morning of the
+shop, as long as the shop's own time (Settings → Shopping days) has not come. Each shop is
+posted once: a record of the post is kept in `shopping_day_posts`, so a second run, or a
+retry, cannot send it again. If the wifi is down at 7:00 pm and Slack cannot be reached,
+nothing was sent, and the next minute tries again.
+
+**Setting it up.** Once, by a person:
+
+1. At <https://api.slack.com/apps>, create an app, and under *OAuth & Permissions* add the
+   `chat:write` bot scope. Install it to the workspace and copy the **Bot User OAuth
+   Token**, which starts with `xoxb-`.
+2. In Slack, invite the bot to the household channel: `/invite @` followed by the bot's name.
+3. In `.env`, paste the token into `SLACK_BOT_USER_OAUTH_TOKEN`, and name the channel in
+   `SLACK_BOT_USER_DEFAULT_CHANNEL`. **Quote the channel**, as in `"#meal-plan"`: an
+   unquoted `#` starts a comment in `.env`, and the channel would be read as empty.
+
+Laravel reads `.env` on each run, so nothing needs restarting. Until the token is real,
+every command that would post says so in one sentence and sends nothing.
+
+**Trying it.** `--dry-run` prints the post exactly as it would be sent, and needs no token.
+`--now` sends the next window's plan at once, and `--shopping-date=YYYY-MM-DD` sends the
+one for a named shop. A shop that has been posted is refused with a sentence. A test post
+with `--now` uses up that shop's one post, so test on a channel and a shop you don't need.
+
+**When the post never arrived.** If Slack took the request but never answered (a timeout),
+or the machine stopped halfway, the app cannot know whether the post landed, so it does not
+send it again on its own. Every run then says so, and names the command. Look in the
+channel. If the plan is not there:
+
+```sh
+docker compose exec app php artisan milly:post-plan --shopping-date=2026-01-11 --resend
+```
+
+with the shop's date. It asks you to confirm the plan is missing from the channel, and only
+then sends it. It never re-sends a post Slack confirmed, and it waits two minutes after a
+post started, in case it is still on its way. The runs' messages are in
+`storage/logs/post-plan.log`.
+
+**The link opens on home wifi, not on mobile data.** The plan page is on the home network
+(see `docs/decisions.md`, MM-1), so the link in the post works from a phone on the home
+wifi and nowhere else. The link is built from `APP_URL` in `.env`, so set that to the
+machine's LAN address (for example `http://192.168.1.50:8000`) before the household uses
+the post. Left as `http://localhost:8000`, the link points at the phone itself.
 
 ## How it's wired
 
@@ -167,7 +230,9 @@ are `date` columns, not timestamps, so they cannot slide a day when a zone is
 applied. `HouseholdSettings::at('18:00', $date)` turns a stored time plus a date
 into a real moment in the household's zone.
 
-Scheduled work is declared in `routes/console.php`; MM-9 and MM-13 add the real jobs.
+Scheduled work is declared in `routes/console.php`. The shopping-day post is there
+(`milly:post-plan`, every minute, see [the Slack section](#the-shopping-day-post-slack));
+MM-13 adds the reminders.
 
 ### The database
 
@@ -223,7 +288,8 @@ app/Grocery/             The grocery list: the merge, the sections, the text (MM
 app/Review/              What the plan page shows and says about one night (MM-8)
 app/Vault/               What retiring or removing a recipe does to a plan (MM-15)
 app/Settings/            HouseholdSettings: every setting's default in one place
-app/Console/Commands/    milly:plan and milly:groceries
+app/Console/Commands/    milly:plan, milly:groceries and milly:post-plan
+app/Slack/              The shopping-day post: when it is due, its text, the Slack call (MM-9)
 config/                  Laravel config; livewire.php, database.php and app.php are tweaked
 database/migrations/     Laravel's own tables, then the household's (MM-3 onwards)
 docker/                  Dockerfile support: Apache vhost, php.ini, entrypoint, MySQL init

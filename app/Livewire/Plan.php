@@ -4,7 +4,6 @@ namespace App\Livewire;
 
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
-use App\Enums\NightSelection;
 use App\Grocery\GroceryList;
 use App\Grocery\GroceryListBuilder;
 use App\Models\FreezerItem;
@@ -17,6 +16,7 @@ use App\Planning\MealPlanner;
 use App\Planning\Pick;
 use App\Planning\ShoppingWindow;
 use App\Review\NightCard;
+use App\Review\NightCardBuilder;
 use App\Review\Refusal;
 use App\Settings\HouseholdSettings;
 use Closure;
@@ -499,68 +499,10 @@ class Plan extends Component
 
         foreach ($plan->nights as $night) {
             $pick = $picks[$night->date->toDateString()] ?? $this->planner()->pickFor($night);
-            $cards[] = $this->cardFor($night, $pick);
+            $cards[] = NightCardBuilder::for($night, $pick);
         }
 
         return $cards;
-    }
-
-    private function cardFor(PlanNight $night, Pick $pick): NightCard
-    {
-        return new NightCard(
-            id: (int) $night->getKey(),
-            date: $night->date->format('D j M'),
-            // The household's own name for the cook, so renaming one in Settings
-            // renames them here (MM-4).
-            cook: HouseholdSettings::cookLabel($night->cook),
-            // The time the picker allows, not the week's alone: a solo night
-            // reads "15-min chaos (capped from 60-min+ project)" (MM-20).
-            timeAvailable: $pick->timeLabel(),
-            dinner: $pick->describe(),
-            explanation: $pick->explain(HouseholdSettings::cookLabel(...)),
-            kidOffRamp: $this->kidOffRampOn($night),
-            overrideNote: $night->override_note,
-            hasPassed: $night->hasPassed(),
-            isLocked: $night->is_locked,
-            overridesSchedule: $night->overrides_schedule,
-            isNightOff: $night->selection === NightSelection::NightOff,
-            nothingFits: $night->nothingFits(),
-            retiredFrom: $this->retiredFrom($night),
-            cookChoice: $night->cook->value,
-            timeChoice: $night->time_budget->value,
-        );
-    }
-
-    /**
-     * How the kids get fed from this dinner (AppPlan.md, section 1).
-     */
-    private function kidOffRampOn(PlanNight $night): ?string
-    {
-        $offRamp = trim((string) match ($night->selection) {
-            NightSelection::Recipe => $night->recipe?->kid_off_ramp,
-            NightSelection::FreezerItem => $night->freezerItem?->kid_off_ramp,
-            default => null,
-        });
-
-        return $offRamp === '' ? null : $offRamp;
-    }
-
-    /**
-     * Has the household taken this dinner out of circulation?
-     *
-     * Retiring keeps the row and every night that points at it (MM-15), so a
-     * locked night can still be holding one on purpose. The page says so rather
-     * than showing it as a normal dinner.
-     */
-    private function retiredFrom(PlanNight $night): ?string
-    {
-        return match (true) {
-            $night->selection === NightSelection::Recipe
-                && $night->recipe?->isRetired() === true => NightCard::VAULT,
-            $night->selection === NightSelection::FreezerItem
-                && $night->freezerItem?->isRetired() === true => NightCard::STASH,
-            default => null,
-        };
     }
 
     // -----------------------------------------------------------------

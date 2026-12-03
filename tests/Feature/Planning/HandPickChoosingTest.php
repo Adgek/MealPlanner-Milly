@@ -8,7 +8,9 @@ use App\Models\FreezerItem;
 use App\Models\Recipe;
 use App\Planning\Exceptions\PlanningException;
 use App\Planning\MealPlanner;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /*
  * What a hand-pick may override, against the real database (MM-19, docs/decisions.md
@@ -235,4 +237,97 @@ it('marks every meal as not choosable on a night that has gone by, and says why'
         expect($choice->choosable())->toBeFalse()
             ->and($choice->refusal)->toContain('has already gone by');
     }
+});
+
+it('lists the last portion a night holds as choosable, and takes it again', function () {
+    // B1: the night's own portion is handed back before the choice is checked, so
+    // the list must not refuse what chooseMeal() accepts.
+    $soup = FreezerItem::factory()->portions(1)->create(['name' => 'Frozen minestrone']);
+    aWorkhorse();
+    aWorkhorse();
+    $planner = new MealPlanner;
+    $plan = $planner->planWindow();
+    $planner->chooseMeal(theNight($plan, 0), $soup);
+
+    $choices = collect($planner->handPickChoicesFor(theNight($plan, 0)))
+        ->keyBy(fn ($choice) => $choice->meal->name);
+
+    expect($choices['Frozen minestrone']->choosable())->toBeTrue()
+        ->and($choices['Frozen minestrone']->portionsAvailable)->toBe(1);
+
+    $planner->chooseMeal(theNight($plan, 0), $soup);
+
+    expect($soup->refresh()->portions_left)->toBe(0)
+        ->and(theNight($plan, 0)->freezer_item_id)->toBe($soup->id);
+});
+
+it('reads the recipe row under a lock, so a retirement on the other phone is seen before the pick', function () {
+    // B2: a retirement that commits while this pick is running must make the pick
+    // wait and then refuse, so the recipe is locked as the freezer meal is.
+    $chili = aWorkhorse('Chili');
+    aWorkhorse();
+    aWorkhorse();
+    $planner = new MealPlanner;
+    $plan = $planner->planWindow();
+
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements) {
+        $statements[] = strtolower($query->sql);
+    });
+
+    $planner->chooseMeal(theNight($plan, 2), $chili);
+
+    $recipeReads = array_filter($statements, fn (string $sql) => str_contains($sql, 'from `recipes`'));
+
+    expect($recipeReads)->not->toBeEmpty()
+        ->and(array_filter($recipeReads, fn (string $sql) => str_contains($sql, 'for update')))->not->toBeEmpty();
+});
+
+it('asks the database the same number of questions however many meals the vault holds', function () {
+    // N1: the choice list is read on every poll while a night's controls are open,
+    // so its cost must not grow with the vault (the settings read was per meal).
+    $planner = new MealPlanner;
+    aWorkhorse();
+    aWorkhorse();
+    $plan = $planner->planWindow();
+    $night = theNight($plan, 0);
+
+    $countQuestions = function () use ($planner, $night): int {
+        $count = 0;
+        DB::listen(function () use (&$count) {
+            $count++;
+        });
+
+        $planner->handPickChoicesFor($night);
+
+        return $count;
+    };
+
+    $few = $countQuestions();
+
+    foreach (range(1, 10) as $i) {
+        aWorkhorse();
+    }
+
+    // Eight questions for the night, its siblings and the vault, whatever the vault holds.
+    expect($few)->toBeLessThanOrEqual(8)
+        ->and($countQuestions())->toBe($few);
+});
+
+it('keeps a hand-picked freezer meal through a note-only change, even unlocked', function () {
+    // N2 (decided in docs/decisions.md, "What MM-19 added"): a note does not change
+    // what fits a night, so it does not send the picker back to the night. Only a
+    // change to who cooks or how long they have does.
+    $soup = FreezerItem::factory()->portions(1)->create(['name' => 'Frozen minestrone']);
+    aWorkhorse();
+    aWorkhorse();
+    $planner = new MealPlanner;
+    $plan = $planner->planWindow();
+    $planner->chooseMeal(theNight($plan, 0), $soup);
+
+    $planner->setOverride(theNight($plan, 0), note: 'At her parents’');
+
+    expect(theNight($plan, 0)->freezer_item_id)->toBe($soup->id)
+        ->and(theNight($plan, 0)->holdsFreezerPortion())->toBeTrue()
+        ->and($soup->refresh()->portions_left)->toBe(0);
 });

@@ -1316,9 +1316,12 @@ night around", without the night. Demo: [`docs/demos/MM-19.md`](demos/MM-19.md).
 - **A hand-pick may not spend a portion that is not in the box.** This is the one rule
   that does not give way. The portion count is the only number the household cannot argue
   with, and a count that goes below nothing makes MM-12's low-stash warning measure
-  something that never happened. The check runs under a lock inside the transaction, after
-  the night has given up the portion it held, so re-choosing the portion a night already
-  holds is not refused. Refused with a sentence that names the meal and the night:
+  something that never happened. The check reads the box under a lock inside the
+  transaction, after the night has given up the portion it held. The list counts that
+  portion as the night's own too (`HandPick::portionsAvailable()`, the same rule the
+  refusal uses), so the two agree: a night holding the last portion lists its meal as
+  choosable, shows it as "1 portion left", and takes it again. Refused with a sentence that
+  names the meal and the night:
   *"There are no portions of Frozen minestrone left in the freezer, so it can't go on Tue
   13 Jan."*
 
@@ -1340,12 +1343,18 @@ night around", without the night. Demo: [`docs/demos/MM-19.md`](demos/MM-19.md).
 - **The contract MM-8 and MM-11 build on: ask first, and the planner refuses in words.**
   - `MealPlanner::handPickChoicesFor(PlanNight $night): array` returns a `HandPickChoice`
     for every meal in the vault: `refusal` (null when the meal can go on the night, a
-    sentence otherwise) and `alreadyOn` (the other nights of the same window that already
-    hold it, as "already on Mon 12 Jan", or several nights joined with "and"). It is read
-    without a lock, so it can be out of date by the time of a tap. Freezer meals with
-    nothing in the box come back refused rather than missing, so the caller can say why.
+    sentence otherwise), `alreadyOn` (the other nights of the same window that already
+    hold it, as "already on Mon 12 Jan", or several nights joined with "and") and, for a
+    freezer meal, `portionsAvailable` (the box plus the portion this night holds). It is
+    read without a lock, so it can be out of date by the time of a tap. Freezer meals with
+    nothing available come back refused rather than missing, so the caller can say why. The
+    Change panel polls it every 10 seconds, so it reads the kitchen clock once and the other
+    nights with their meals in one query each; it asks the database eight questions whatever
+    the vault holds (`HandPickChoosingTest`).
   - `MealPlanner::chooseMeal()` is the check that counts. It reads the meal again under a
-    lock inside the transaction and refuses with a `PlanningException` whose message is the
+    lock inside the transaction, recipe and freezer meal alike (`SELECT … FOR UPDATE`), so a
+    retirement that commits on the other phone first is seen, and one that comes later waits
+    for the pick to finish. It refuses with a `PlanningException` whose message is the
     sentence. A refusal writes nothing: the night keeps the meal it had, and so does the
     portion it was holding. `Refusal::of()` passes the sentence on, as MM-8 already does.
   - The Choose list on `/plan` leaves out a meal that would be refused, so the household is
@@ -1359,6 +1368,21 @@ night around", without the night. Demo: [`docs/demos/MM-19.md`](demos/MM-19.md).
   household chose, and it can say why, but a hand-pick of a meal on its own still goes
   through, and a pairing never blocks one.
 
+- **A note does not re-judge a night; a change of cook or time does (decided in the MM-19
+  review).** A hand-picked freezer meal on a shared night was dropped by a note-only edit,
+  because `setOverride()` ran the picker's fit check on every override, and the stash's
+  gate, which is the picker's, said no. A note does not change what fits a night, so the
+  planner now re-judges a meal only when the call changes who cooks or how long they have
+  (`setOverride()`). Nothing else about the rule changes: on a locked night a change of cook
+  or time keeps the dinner, as MM-8 wrote, unless the change leaves nobody cooking.
+
+  The lock is the only record that the household chose a meal, so an **unlocked** hand-pick
+  is the picker's to re-judge when its cook or time changes. That is what unlocking means,
+  and the page says so: "Unlock it to give the night back to the picker". A caller that wants
+  a choice to survive a one-off change locks it, and the page always does. `chooseMeal()`
+  keeps `lock: false` as its default, so the rule has to be read off the lock, not off the
+  call.
+
 - **Known and accepted, not fixed here.**
   - Two phones can each see a freezer meal as choosable. The second tap is refused by the
     locked check, and the page says so. The list catches up on its next render, which is
@@ -1371,7 +1395,10 @@ night around", without the night. Demo: [`docs/demos/MM-19.md`](demos/MM-19.md).
   a third refused with nothing changed and the night keeping its meal; an empty freezer
   refusal that puts back the portion the night held; a freezer meal on a shared night; a
   retired meal refused by name; the choice list's repeat marks and its refused meals; and a
-  past night refusing every choice. `tests/Feature/PlanChangesTest.php`: the Choose list
+  past night refusing every choice; a night holding the last portion lists and takes it
+  (B1); the recipe row is read `for update` (B2, by capturing the SQL); the list asks the
+  database the same eight questions however many meals the vault holds (N1); and a note
+  alone keeps an unlocked hand-picked freezer meal (N2). `tests/Feature/PlanChangesTest.php`: the Choose list
   marks a repeat and the repeat is put on; an empty freezer meal is left out; a refusal
   after the stash drained on the other phone names the night. `tests/Unit/Review/RefusalTest.php`
   passes the freezer sentence on with the night named.

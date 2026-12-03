@@ -80,3 +80,33 @@ it('reads the nights a meal already sits on in plain words, for the choice list'
         ->and(HandPick::alreadyOn(['Mon 12 Jan', 'Tue 13 Jan', 'Thu 15 Jan']))
         ->toBe('already on Mon 12 Jan, Tue 13 Jan and Thu 15 Jan');
 });
+
+it('counts the portion a night already holds as its own, so its own last portion is not refused', function () {
+    // The night is holding the box's last portion. Choosing the same meal again
+    // gives that portion back first, so it is available to this night.
+    expect(HandPick::refusal(
+        meal: 'Frozen minestrone',
+        isFreezer: true,
+        night: 'Mon 12 Jan',
+        isRetired: false,
+        portionsLeft: 0,
+        heldByThisNight: true,
+    ))->toBeNull();
+});
+
+it('still refuses an empty box for a night that holds nothing from it', function () {
+    expect(HandPick::refusal(
+        meal: 'Frozen minestrone',
+        isFreezer: true,
+        night: 'Mon 12 Jan',
+        isRetired: false,
+        portionsLeft: 0,
+        heldByThisNight: false,
+    ))->toBe("There are no portions of Frozen minestrone left in the freezer, so it can't go on Mon 12 Jan.");
+});
+
+it('reads the portions a night can use, with the one it holds counted in', function () {
+    expect(HandPick::portionsAvailable(portionsLeft: 0, heldByThisNight: true))->toBe(1)
+        ->and(HandPick::portionsAvailable(portionsLeft: 2, heldByThisNight: true))->toBe(3)
+        ->and(HandPick::portionsAvailable(portionsLeft: 0, heldByThisNight: false))->toBe(0);
+});

@@ -837,8 +837,8 @@ class Plan extends Component
                 ? sprintf(
                     '%s — %d %s left',
                     $meal->name,
-                    $meal->portions_left,
-                    $meal->portions_left === 1 ? 'portion' : 'portions',
+                    $choice->portionsAvailable,
+                    $choice->portionsAvailable === 1 ? 'portion' : 'portions',
                 )
                 : $meal->name.' — '.$meal->effort_tier->label();
 

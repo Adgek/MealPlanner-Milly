@@ -21,6 +21,11 @@ final readonly class HandPickChoice
         public ?string $refusal = null,
         /** HandPick::alreadyOn() for the other nights holding this meal; null when none do. */
         public ?string $alreadyOn = null,
+        /**
+         * For a freezer meal: the portions this night could take, counting the one it
+         * already holds (HandPick::portionsAvailable()). Null for a recipe.
+         */
+        public ?int $portionsAvailable = null,
     ) {}
 
     public function choosable(): bool
@@ -38,6 +43,15 @@ final readonly class HandPickChoice
      */
     public function key(): string
     {
-        return ($this->isFreezer() ? 'freezer:' : 'recipe:').$this->meal->getKey();
+        return self::keyFor($this->meal);
+    }
+
+    /**
+     * The same key, for a meal before it is wrapped in a choice. The planner groups
+     * the other nights by it, so the two must come from one place.
+     */
+    public static function keyFor(Recipe|FreezerItem $meal): string
+    {
+        return ($meal instanceof FreezerItem ? 'freezer:' : 'recipe:').$meal->getKey();
     }
 }

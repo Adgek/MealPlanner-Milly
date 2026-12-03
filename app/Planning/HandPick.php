@@ -35,7 +35,10 @@ final class HandPick
      * @param  bool  $isFreezer  true for a freezer meal, false for a recipe
      * @param  string  $night  the night, as the page writes it ("Tue 13 Jan")
      * @param  bool  $isRetired  the household has taken the meal out of circulation
-     * @param  int|null  $portionsLeft  portions in the box for a freezer meal; null for a recipe
+     * @param  int|null  $portionsLeft  portions in the box for a freezer meal, as the box stands
+     *                                  (a portion this night holds is not in it); null for a recipe
+     * @param  bool  $heldByThisNight  the night already holds one of this meal's portions. Choosing
+     *                                 the meal again hands that portion back first, so it counts
      */
     public static function refusal(
         string $meal,
@@ -43,6 +46,7 @@ final class HandPick
         string $night,
         bool $isRetired,
         ?int $portionsLeft,
+        bool $heldByThisNight = false,
     ): ?string {
         if ($isRetired) {
             return sprintf(
@@ -53,11 +57,22 @@ final class HandPick
             );
         }
 
-        if ($isFreezer && $portionsLeft !== null && $portionsLeft < 1) {
+        if ($isFreezer && $portionsLeft !== null
+            && self::portionsAvailable($portionsLeft, $heldByThisNight) < 1) {
             return self::noPortionsLeft($meal, $night);
         }
 
         return null;
+    }
+
+    /**
+     * How many portions a night can take from the box: what is in it, plus the one
+     * the night itself is holding, which a choice hands back before it takes one.
+     * The list and the refusal both read it from here, so they cannot disagree.
+     */
+    public static function portionsAvailable(int $portionsLeft, bool $heldByThisNight): int
+    {
+        return $portionsLeft + ($heldByThisNight ? 1 : 0);
     }
 
     /**

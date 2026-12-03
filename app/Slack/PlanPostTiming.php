@@ -2,6 +2,7 @@
 
 namespace App\Slack;
 
+use App\Enums\Weekday;
 use App\Planning\CalendarDate;
 use App\Planning\ShoppingCalendar;
 use App\Planning\ShoppingWindow;
@@ -10,67 +11,87 @@ use DateTimeInterface;
 use InvalidArgumentException;
 
 /**
- * When the plan post for a shop is due, and which shop a given moment is about.
+ * When the plan post for a shop is due, and which shops a given moment is about.
  *
  * The plan goes out the evening before each shopping day, at the household's
- * plan-post time (`plan_post_time`, 7:00 pm by default). So a shop on day S is
- * due from S-1 at that time until S begins. Two things follow:
+ * plan-post time (`plan_post_time`, 7:00 pm by default), and stays due until the
+ * shop's own time (`shopping_times`, Sunday 10:00 by default). Two things follow:
  *
- *   - the post is **late, never early**: a scheduler that was off at 7:00 pm
- *     posts when it next runs, as long as the shop has not started yet;
- *   - the due ranges of two shops never overlap, because each one ends where
- *     its own shop begins. Consecutive shopping days (Mon and Tue) give Monday's
- *     evening to Tuesday's window, and Monday's window is due the evening before.
+ *   - the post is **late, never early**: a scheduler that was off at 7:00 pm posts
+ *     when it next runs, even on the morning of the shop, as long as the household
+ *     has not gone shopping yet. A post time that does not exist on the night the
+ *     clocks go forward resolves to the hour after it, never to the hour before;
+ *   - **two shops can be due at once** when shops are on consecutive days and the
+ *     post time is earlier in the day than the first shop. Both are returned, the
+ *     earlier first, so neither waits on the other.
  *
- * Plain values only: the calendar is handed in, the zone and the post time are
- * arguments, and nothing reads the database. That is what lets every edge of
- * the schedule be unit-tested (AGENTS.md).
+ * Plain values only: the shopping times, the post time and the zone are arguments,
+ * and nothing reads the database. That is what lets every edge of the schedule be
+ * unit-tested (AGENTS.md).
  */
 final class PlanPostTiming
 {
     /**
-     * The window whose post is due at this moment, or null when none is.
+     * The windows whose post is due at this moment, the earliest shop first.
      *
-     * Only the next shop after today can be due: a shop's post is due from the
-     * evening before it, so the shop today has already started and the one after
-     * it is not yet due on any day before its own evening.
+     * Only today's shop and tomorrow's can be due: a shop's post becomes due on the day
+     * before it, and stops when the shop starts.
+     *
+     * @param  array<int, array{weekday: Weekday, time: string}>  $shoppingTimes  as HouseholdSettings::shoppingTimes()
+     * @return array<int, ShoppingWindow>
      */
-    public static function dueAt(
+    public static function due(
         DateTimeInterface $now,
-        ShoppingCalendar $calendar,
+        array $shoppingTimes,
         string $postTime,
         string $timeZone,
-    ): ?ShoppingWindow {
-        $shop = self::nextShopAfter($now, $calendar, $timeZone);
+    ): array {
+        $calendar = ShoppingCalendar::fromShoppingTimes($shoppingTimes);
         $at = CarbonImmutable::instance($now)->setTimezone($timeZone);
+        $today = CalendarDate::in($now, $timeZone);
 
-        if ($at->lessThan(self::postsAt($shop, $postTime, $timeZone))
-            || $at->greaterThanOrEqualTo(self::shopStarts($shop, $timeZone))) {
-            return null;
+        $due = [];
+
+        foreach ([$today, $today->addDay()] as $day) {
+            if (! $calendar->isShoppingDay($day)) {
+                continue;
+            }
+
+            if ($at->greaterThanOrEqualTo(self::postsAt($day, $postTime, $timeZone))
+                && $at->lessThan(self::shopStartsAt($day, $shoppingTimes, $timeZone))) {
+                $due[] = $calendar->windowFor($day);
+            }
         }
 
-        return $calendar->windowFor($shop);
+        return $due;
     }
 
     /**
-     * The next shop the household has not yet reached, and when its post is due.
+     * The next shop whose post has not come due yet, and when it will.
      *
      * Used to say what the scheduler is waiting for when nothing is due.
      *
+     * @param  array<int, array{weekday: Weekday, time: string}>  $shoppingTimes
      * @return array{shop: CarbonImmutable, postsAt: CarbonImmutable}
      */
     public static function nextPost(
         DateTimeInterface $now,
-        ShoppingCalendar $calendar,
+        array $shoppingTimes,
         string $postTime,
         string $timeZone,
     ): array {
-        $shop = self::nextShopAfter($now, $calendar, $timeZone);
+        $calendar = ShoppingCalendar::fromShoppingTimes($shoppingTimes);
+        $at = CarbonImmutable::instance($now)->setTimezone($timeZone);
+        $day = CalendarDate::in($now, $timeZone);
 
-        return [
-            'shop' => $shop,
-            'postsAt' => self::postsAt($shop, $postTime, $timeZone),
-        ];
+        // Eight days always reaches a shopping day whose evening before is still ahead.
+        for ($ahead = 0; $ahead <= 8; $ahead++, $day = $day->addDay()) {
+            if ($calendar->isShoppingDay($day) && self::postsAt($day, $postTime, $timeZone)->greaterThan($at)) {
+                return ['shop' => $day, 'postsAt' => self::postsAt($day, $postTime, $timeZone)];
+            }
+        }
+
+        throw new InvalidArgumentException('There is no shopping day in the coming week to post a plan for.');
     }
 
     /**
@@ -79,34 +100,30 @@ final class PlanPostTiming
      */
     public static function postsAt(DateTimeInterface $shop, string $postTime, string $timeZone): CarbonImmutable
     {
-        return self::momentOn(
-            CalendarDate::of($shop)->subDay(),
-            $postTime,
-            $timeZone,
-        );
+        return self::momentOn(CalendarDate::of($shop)->subDay(), $postTime, $timeZone);
     }
 
     /**
-     * The next shopping day strictly after the kitchen's date today.
+     * When the shop itself begins: its day at the household's time for that weekday.
+     * A post after that would be about a shop the household has already done.
      *
-     * Strictly: on a shopping day the shop is already under way, so the question
-     * is about the next one (ShoppingCalendar::nextShoppingDateAfter()).
+     * @param  array<int, array{weekday: Weekday, time: string}>  $shoppingTimes
      */
-    private static function nextShopAfter(
-        DateTimeInterface $now,
-        ShoppingCalendar $calendar,
-        string $timeZone,
-    ): CarbonImmutable {
-        return $calendar->nextShoppingDateAfter(CalendarDate::in($now, $timeZone));
-    }
-
-    /**
-     * When the shop itself begins: midnight at the start of its day. A post due
-     * after that would be about a shop already under way.
-     */
-    private static function shopStarts(DateTimeInterface $shop, string $timeZone): CarbonImmutable
+    public static function shopStartsAt(DateTimeInterface $shop, array $shoppingTimes, string $timeZone): CarbonImmutable
     {
-        return self::momentOn(CalendarDate::of($shop), '00:00', $timeZone);
+        $date = CalendarDate::of($shop);
+        $weekday = Weekday::fromDate($date);
+
+        foreach ($shoppingTimes as $time) {
+            if ($time['weekday'] === $weekday) {
+                return self::momentOn($date, $time['time'], $timeZone);
+            }
+        }
+
+        throw new InvalidArgumentException(sprintf(
+            '%s is not a shopping day, so it has no shopping time.',
+            $date->format('D j M'),
+        ));
     }
 
     /**

@@ -49,7 +49,8 @@ Working today:
 - **The shopping-day post** (MM-9): the evening before each shop, the plan goes to the
   household Slack channel: each night's dinner, who cooks, how long they have, the kid
   off-ramp, the grocery list, and a link to `/plan`. It goes out once per shop, however
-  often the scheduler runs. The link opens on home wifi, not on mobile data. Nothing has
+  often the scheduler runs, and a post Slack never confirmed can be re-sent on purpose with
+  `--resend`. The link opens on home wifi, not on mobile data. Nothing has
   been posted to a real channel yet: that check is the household's (see
   [Slack](#the-shopping-day-post-slack)).
 
@@ -141,9 +142,11 @@ machine needs no inbound connection.
 by default, on the Settings page), the scheduler posts the window that shop covers: the
 window is planned first if it has not been, and then each night's dinner, cook, time and
 kid off-ramp, the list, and the link to `/plan`. The check runs every minute, so a
-scheduler that was off at 7:00 pm posts as soon as it is back, as long as the shop has
-not started. Each shop is posted once: a record of the post is kept in
-`shopping_day_posts`, so a second run, or a retry, cannot send it again.
+scheduler that was off at 7:00 pm posts as soon as it is back, even on the morning of the
+shop, as long as the shop's own time (Settings → Shopping days) has not come. Each shop is
+posted once: a record of the post is kept in `shopping_day_posts`, so a second run, or a
+retry, cannot send it again. If the wifi is down at 7:00 pm and Slack cannot be reached,
+nothing was sent, and the next minute tries again.
 
 **Setting it up.** Once, by a person:
 
@@ -160,7 +163,22 @@ every command that would post says so in one sentence and sends nothing.
 
 **Trying it.** `--dry-run` prints the post exactly as it would be sent, and needs no token.
 `--now` sends the next window's plan at once, and `--shopping-date=YYYY-MM-DD` sends the
-one for a named shop. A shop that has been posted is refused with a sentence.
+one for a named shop. A shop that has been posted is refused with a sentence. A test post
+with `--now` uses up that shop's one post, so test on a channel and a shop you don't need.
+
+**When the post never arrived.** If Slack took the request but never answered (a timeout),
+or the machine stopped halfway, the app cannot know whether the post landed, so it does not
+send it again on its own. Every run then says so, and names the command. Look in the
+channel. If the plan is not there:
+
+```sh
+docker compose exec app php artisan milly:post-plan --shopping-date=2026-01-11 --resend
+```
+
+with the shop's date. It asks you to confirm the plan is missing from the channel, and only
+then sends it. It never re-sends a post Slack confirmed, and it waits two minutes after a
+post started, in case it is still on its way. The runs' messages are in
+`storage/logs/post-plan.log`.
 
 **The link opens on home wifi, not on mobile data.** The plan page is on the home network
 (see `docs/decisions.md`, MM-1), so the link in the post works from a phone on the home

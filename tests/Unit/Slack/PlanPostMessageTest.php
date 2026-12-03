@@ -225,3 +225,49 @@ it('reads the nights off the window when the plan holds none to read', function 
 
     expect(blocksOf($text)[0])->toBe("Groceries for Sun 11 Jan\nMon 12 Jan to Wed 14 Jan, 3 nights");
 });
+
+/*
+ * One Slack message holds about 40,000 characters (MM-9 review). A post longer than
+ * that is cut at a line, and says where the rest is.
+ */
+
+it('leaves a post that fits exactly as it is', function () {
+    $text = "Groceries for Sun 11 Jan\n\nDinners\nMon 12 Jan: Chili";
+
+    expect(PlanPostMessage::fit($text, POST_URL, 1000))->toBe($text);
+});
+
+it('cuts a post that does not fit at a line, and points at the plan for the rest', function () {
+    $lines = array_map(fn (int $n) => sprintf('[ ] Ingredient number %03d — 1 packet', $n), range(1, 200));
+    $text = "Groceries for Sun 11 Jan\n\nProduce\n".implode("\n", $lines)."\n\nPlan and ticks: ".POST_URL."\n".PlanPostMessage::HOME_WIFI;
+
+    $fitted = PlanPostMessage::fit($text, POST_URL, 1000);
+
+    expect(mb_strlen($fitted))->toBeLessThanOrEqual(1000)
+        ->and($fitted)->toStartWith("Groceries for Sun 11 Jan\n\nProduce\n[ ] Ingredient number 001")
+        ->and($fitted)->toEndWith(PlanPostMessage::TOO_LONG.' '.POST_URL."\n".PlanPostMessage::HOME_WIFI)
+        // Cut between lines, never through one.
+        ->and($fitted)->toMatch('/— 1 packet\n\n'.preg_quote(PlanPostMessage::TOO_LONG, '/').'/u');
+});
+
+it('measures the post as Slack will be sent it, not as it was typed', function () {
+    // Escaping makes an ampersand five characters, so a post that looks short enough can
+    // still be too long once it is prepared.
+    $text = "Groceries for Sun 11 Jan\n".str_repeat("Mac & cheese & peas\n", 40);
+    $asSent = fn (string $t) => mb_strlen(str_replace('&', '&amp;', $t));
+
+    $fitted = PlanPostMessage::fit($text, POST_URL, 1000, $asSent);
+
+    expect(mb_strlen($text))->toBeLessThan(1000)
+        ->and($asSent($fitted))->toBeLessThanOrEqual(1000)
+        ->and($fitted)->toContain(PlanPostMessage::TOO_LONG);
+});
+
+it('has a short form that is only the heading and the way to the plan', function () {
+    $text = PlanPostMessage::short(postWindow(), postNights(), POST_URL);
+
+    expect($text)->toBe(
+        "Groceries for Sun 11 Jan\nMon 12 Jan to Wed 14 Jan, 3 nights\n\n"
+        .PlanPostMessage::TOO_LONG.' '.POST_URL."\n".PlanPostMessage::HOME_WIFI
+    );
+});

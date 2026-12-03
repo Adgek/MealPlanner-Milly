@@ -440,7 +440,7 @@ flowchart LR
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
-| The plan and the grocery list, posted the evening before each shop | built · MM-9 | `milly:post-plan`, run every minute by the scheduler. It posts the shop's window at `plan_post_time` (7:00 pm) the evening before, once per shop, with each night's dinner, cook and kid off-ramp, the list, and a link to `/plan` that opens on home wifi only. `milly:post-plan --dry-run` prints it without sending. [demo](demos/MM-9.md), `docs/decisions.md` "What MM-9 added" |
+| The plan and the grocery list, posted the evening before each shop | built · MM-9 | `milly:post-plan`, run every minute by the scheduler. It posts the shop's window from `plan_post_time` (7:00 pm) the evening before until the shop's own time, once per shop, with each night's dinner, cook and kid off-ramp, the list, and a link to `/plan` that opens on home wifi only. `milly:post-plan --dry-run` prints it without sending; `--shopping-date=… --resend` sends again a post Slack never confirmed, after asking. [demo](demos/MM-9.md), `docs/decisions.md` "What MM-9 added" |
 | Tonight's dinner, the cook and the kid off-ramp, every day | planned · MM-13 | Nothing. `daily_dinner_reminder_time` (3:00 pm) is set and stored |
 | The upstream prep nudge — soak the beans for tomorrow's chili | planned · MM-13 | `recipe_prep_steps.lead_time_hours` is editable and stored (the seeded Chili has two). Nothing reads it |
 | The thaw reminder, and the shopping and prep block reminders | planned · MM-13 | As above. The prep block is a setting; nothing fires on it |

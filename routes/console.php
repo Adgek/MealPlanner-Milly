@@ -32,6 +32,12 @@ use Illuminate\Support\Facades\Schedule;
 // Its output goes to a log, because schedule:work would otherwise discard it: the
 // one sentence that says why a post did not go out. A quiet run prints nothing, so the
 // file only grows when something has been said.
+//
+// withoutOverlapping: a run still waiting on Slack is not joined by the next minute's.
+// The claim already stops a double post; this stops the second run from spending a
+// minute being refused. The lock expires after 5 minutes, not Laravel's default of a
+// day, so a run killed halfway (a restart, out of memory) does not hold it overnight.
 Schedule::command('milly:post-plan')
     ->everyMinute()
+    ->withoutOverlapping(5)
     ->appendOutputTo(storage_path('logs/post-plan.log'));

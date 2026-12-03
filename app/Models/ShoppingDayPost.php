@@ -92,6 +92,24 @@ class ShoppingDayPost extends Model
     }
 
     /**
+     * Give back a claim nobody can still be acting on: one Slack never confirmed,
+     * taken before $claimedBefore. True when it was given back.
+     *
+     * The deliberate re-arm (`milly:post-plan --resend`, MM-9 review). One statement,
+     * so a post that is confirmed, or a claim that is still on its way, is left alone
+     * however the two race.
+     */
+    public static function releaseStale(CarbonImmutable $shoppingDate, CarbonImmutable $claimedBefore): bool
+    {
+        return DB::table('shopping_day_posts')
+            ->where('shopping_date', $shoppingDate->toDateString())
+            ->whereNull('posted_at')
+            ->whereNotNull('claimed_at')
+            ->where('claimed_at', '<=', $claimedBefore->utc())
+            ->update(['claimed_at' => null, 'updated_at' => CarbonImmutable::now()]) === 1;
+    }
+
+    /**
      * Record that Slack took the post.
      */
     public static function markPosted(CarbonImmutable $shoppingDate, string $slackTs, bool $listPosted): void

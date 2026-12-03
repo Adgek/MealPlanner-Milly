@@ -1,9 +1,6 @@
 <?php
 
-use App\Enums\CookableBy;
-use App\Enums\EffortTier;
 use App\Models\Plan;
-use App\Models\Recipe;
 use App\Models\ShoppingDayPost;
 use App\Planning\MealPlanner;
 use App\Settings\HouseholdSettings;
@@ -29,75 +26,16 @@ use Illuminate\Support\Facades\Http;
  * here does (theWeekIs()).
  */
 
-const POST_CHANNEL = '#meal-plan-test';
-const POST_LINK = 'http://192.168.1.50:8000/plan';
-
 beforeEach(function () {
     Carbon::setTestNow(Carbon::parse('2026-01-11 08:00:00', 'America/Toronto'));
     theWeekIs();
 
-    config([
-        'services.slack.notifications.bot_user_oauth_token' => 'xoxb-test-token',
-        'services.slack.notifications.channel' => POST_CHANNEL,
-        'app.url' => 'http://192.168.1.50:8000',
-    ]);
+    slackIsSetUp();
 
     postPlanSlackAnswers(['ok' => true, 'ts' => '1768147200.000100']);
 });
 
 afterEach(fn () => Carbon::setTestNow());
-
-/**
- * Slack's answer to every post in the test.
- */
-function postPlanSlackAnswers(array $body, int $status = 200): void
-{
-    // Fakes stack, and the first one that matches wins, so start from a clean factory.
-    Http::swap(new Factory);
-
-    Http::fake([
-        SlackBot::ENDPOINT => Http::response($body, $status),
-    ]);
-}
-
-/**
- * Five recipes with a shopping line each, so the plan and the list both have something
- * to say.
- */
-function postPlanVault(): void
-{
-    Recipe::factory()->count(5)->create([
-        'cookable_by' => CookableBy::Both,
-        'effort_tier' => EffortTier::Workhorse30,
-    ])->each(fn (Recipe $recipe) => $recipe->ingredients()->create([
-        'name' => 'Ground beef',
-        'quantity' => 1,
-        'unit' => 'lb',
-        'store_section' => 'Meat',
-    ]));
-}
-
-/**
- * @return array{0: int, 1: string} the exit code and everything it printed
- */
-function postPlanRun(string $arguments = ''): array
-{
-    $status = Artisan::call(trim('milly:post-plan '.$arguments));
-
-    return [$status, Artisan::output()];
-}
-
-function postPlanSentCount(): int
-{
-    return Http::recorded(fn (Request $request) => $request->url() === SlackBot::ENDPOINT)->count();
-}
-
-function postPlanLastText(): string
-{
-    return Http::recorded(fn (Request $request) => $request->url() === SlackBot::ENDPOINT)
-        ->last()[0]
-        ->data()['text'];
-}
 
 it('posts the plan and the list once, with each night and its kid off-ramp', function () {
     postPlanVault();
@@ -188,15 +126,6 @@ it('still posts a shop whose evening the scheduler missed, until the shop begins
     postPlanRun();
 
     expect(postPlanSentCount())->toBe(1);
-});
-
-it('does not post a shop once it has begun', function () {
-    postPlanVault();
-
-    Carbon::setTestNow(Carbon::parse('2026-01-11 00:00:00', 'America/Toronto'));
-    postPlanRun();
-
-    expect(postPlanSentCount())->toBe(0);
 });
 
 it('reads the post time from Settings, so a change needs no restart', function () {

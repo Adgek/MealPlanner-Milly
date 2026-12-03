@@ -6,25 +6,28 @@ use App\Console\Commands\Concerns\ReadsShoppingDate;
 use App\Planning\MealPlanner;
 use App\Planning\ShoppingWindow;
 use App\Settings\HouseholdSettings;
-use App\Slack\Exceptions\PlanAlreadyPosted;
 use App\Slack\PlanPost;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
+use InvalidArgumentException;
 use Throwable;
 
 /**
  * Post the plan and the grocery list for a shop to the household channel (MM-9).
  *
- * Three ways to run it:
+ * Four ways to run it:
  *
  *   - **`milly:post-plan`** with no flags is what the scheduler runs every minute. It
- *     posts the shop whose post is due (the evening before it, at `plan_post_time`),
- *     and does nothing when nothing is due or the shop is already posted. Running it
- *     twice, or late, cannot post a shop twice (ShoppingDayPost::claim()).
+ *     posts each shop whose post is due (from the evening before it, at
+ *     `plan_post_time`, until the shop's own time), and does nothing when nothing is
+ *     due or the shop is already posted. Running it twice, or late, cannot post a shop
+ *     twice (ShoppingDayPost::claim()).
  *   - **`--now`** posts the next shop's plan at once, whatever the time. This is the
  *     send-now for testing (docs/demos/MM-9.md).
  *   - **`--shopping-date=`** does the same for the shop on that date, as `milly:plan`
  *     does.
+ *   - **`--shopping-date= --resend`** sends again a post Slack never confirmed, after
+ *     asking whether the household has looked in the channel. Never a confirmed one.
  *
  * **`--dry-run`** prints the post exactly as it would be sent, and saves and sends
  * nothing. It needs no Slack token, so the text can be checked before the household
@@ -34,9 +37,12 @@ class PostPlanCommand extends Command
 {
     use ReadsShoppingDate;
 
+    public const RESEND_QUESTION = 'Is the plan missing from the channel, so it should be sent again?';
+
     protected $signature = 'milly:post-plan
         {--now : Post the next shop\'s plan now, whatever the time is}
         {--shopping-date= : Post the plan for the shop on this date (YYYY-MM-DD) instead of the due one}
+        {--resend : With --shopping-date, send again a post Slack never confirmed (asks first)}
         {--dry-run : Print the post as it would be sent, and send and save nothing}';
 
     protected $description = 'Post the plan and the grocery list for the shop to the household Slack channel';
@@ -48,13 +54,25 @@ class PostPlanCommand extends Command
         $chosen = $this->option('now') || $this->input->hasParameterOption('--shopping-date');
 
         try {
+            if ($this->option('resend') && ! $this->input->hasParameterOption('--shopping-date')) {
+                throw new InvalidArgumentException(
+                    '--resend needs the shop it is for: add --shopping-date=YYYY-MM-DD, the date of the shop whose post never arrived.',
+                );
+            }
+
             if ($this->option('dry-run')) {
                 $this->preview($post, $now, $chosen);
 
                 return self::SUCCESS;
             }
 
-            return $chosen ? $this->sendChosen($post) : $this->sendIfDue($post, $now);
+            if ($this->option('resend')) {
+                return $this->resend($post, $this->window(app(MealPlanner::class)));
+            }
+
+            return $chosen
+                ? $this->send($post, $this->window(app(MealPlanner::class)))
+                : $this->sendWhatIsDue($post, $now);
         } catch (Throwable $exception) {
             // A sentence a person can act on, never a stack trace (MM-9).
             $this->components->error($exception->getMessage());
@@ -64,14 +82,14 @@ class PostPlanCommand extends Command
     }
 
     /**
-     * The scheduled run: post the due shop, once, and say nothing when there is
-     * nothing to do.
+     * The scheduled run: post every due shop, once, and say nothing when there is
+     * nothing to do. One shop's failure does not stop the next.
      */
-    private function sendIfDue(PlanPost $post, CarbonImmutable $now): int
+    private function sendWhatIsDue(PlanPost $post, CarbonImmutable $now): int
     {
-        $window = $post->dueWindow($now);
+        $windows = $post->dueWindows($now);
 
-        if ($window === null) {
+        if ($windows === []) {
             $next = $post->nextPost($now);
 
             $this->whenVerbose(sprintf(
@@ -84,29 +102,64 @@ class PostPlanCommand extends Command
             return self::SUCCESS;
         }
 
-        if ($post->recordFor($window)?->isPosted()) {
-            $this->whenVerbose(sprintf('The plan for the shop on %s is already posted.', $window->shoppingDate->format('D j M')));
+        $status = self::SUCCESS;
 
-            return self::SUCCESS;
+        foreach ($windows as $window) {
+            if ($post->recordFor($window)?->isPosted()) {
+                $this->whenVerbose(sprintf('The plan for the shop on %s is already posted.', $window->shoppingDate->format('D j M')));
+
+                continue;
+            }
+
+            if ($this->send($post, $window) !== self::SUCCESS) {
+                $status = self::FAILURE;
+            }
         }
 
-        return $this->send($post, $window);
+        return $status;
     }
 
     /**
-     * `--now` or `--shopping-date`: post the window the person named, now.
+     * `--resend`: ask first when there is a post to re-arm, then send it.
+     *
+     * The question defaults to no, so a run with nobody to answer it (no terminal, the
+     * scheduler, `-n`) sends nothing.
      */
-    private function sendChosen(PlanPost $post): int
+    private function resend(PlanPost $post, ShoppingWindow $window): int
     {
-        return $this->send($post, $this->window(app(MealPlanner::class)));
+        if ($post->isAwaitingResend($window)) {
+            $this->components->warn(sprintf(
+                'Slack never confirmed the post for the shop on %s. Look in the channel first: '
+                .'if the plan is there, sending it again posts it twice.',
+                $window->shoppingDate->format('D j M'),
+            ));
+
+            if (! $this->confirm(self::RESEND_QUESTION, false)) {
+                $this->components->info('Nothing was sent.');
+
+                return self::SUCCESS;
+            }
+        }
+
+        return $this->report($window, fn () => $post->resend($window));
     }
 
     private function send(PlanPost $post, ShoppingWindow $window): int
     {
+        return $this->report($window, fn () => $post->send($window));
+    }
+
+    /**
+     * Run one send and say what happened, in one sentence either way.
+     *
+     * @param  callable(): array{ts: string, listPosted: bool, note: ?string}  $sending
+     */
+    private function report(ShoppingWindow $window, callable $sending): int
+    {
         try {
-            $sent = $post->send($window);
-        } catch (PlanAlreadyPosted $refused) {
-            // Refused rather than sent again (MM-9): said plainly, exit non-zero.
+            $sent = $sending();
+        } catch (Throwable $refused) {
+            // Refused, unconfirmed or not sent: said plainly, exit non-zero.
             $this->components->error($refused->getMessage());
 
             return self::FAILURE;
@@ -118,8 +171,8 @@ class PostPlanCommand extends Command
             (string) config('services.slack.notifications.channel'),
         ));
 
-        if (! $sent['listPosted']) {
-            $this->components->warn('The grocery list could not be made just now, so the post says so. The plan page tries again.');
+        if ($sent['note'] !== null) {
+            $this->components->warn($sent['note']);
         }
 
         return self::SUCCESS;
@@ -127,19 +180,16 @@ class PostPlanCommand extends Command
 
     /**
      * `--dry-run`: the text as it would be sent, and whether a real send would be
-     * refused. The window is the one a send would use: the one named, the due one, or
-     * the next shop's.
+     * refused. The window is the one a send would use: the one named, the first due
+     * one, or the next shop's.
      */
     private function preview(PlanPost $post, CarbonImmutable $now, bool $chosen): void
     {
         $planner = app(MealPlanner::class);
 
-        if ($chosen) {
-            $window = $this->window($planner);
-        } else {
-            $window = $post->dueWindow($now)
-                ?? $planner->windowFor($post->nextPost($now)['shop']);
-        }
+        $window = $chosen
+            ? $this->window($planner)
+            : ($post->dueWindows($now)[0] ?? $planner->windowFor($post->nextPost($now)['shop']));
 
         $preview = $post->preview($window);
 
@@ -156,12 +206,17 @@ class PostPlanCommand extends Command
 
         if ($record?->isPosted()) {
             $this->components->warn('This shop is already posted, so a real send would be refused.');
-        } elseif ($record !== null) {
+        } elseif ($post->isAwaitingResend($window)) {
+            $this->components->warn(sprintf(
+                'Slack never confirmed this shop\'s post. After looking in the channel, re-send it with: %s',
+                $post->resendCommand($window),
+            ));
+        } elseif ($record?->claimed_at !== null) {
             $this->components->warn('A post for this shop is under way, so a real send would be refused.');
         }
 
-        if (! $preview['listPosted']) {
-            $this->components->warn('The grocery list could not be made just now, so the post would say so.');
+        if ($preview['note'] !== null) {
+            $this->components->warn($preview['note']);
         }
     }
 

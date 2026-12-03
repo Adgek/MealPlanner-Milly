@@ -238,7 +238,7 @@ flowchart LR
         reroll(["Re-roll a night, lock one,<br/>or hand-pick the meal<br/>built · MM-8"])
         override(["Say one date is different:<br/>eating out, travel, leftovers<br/>built · MM-8"])
         pair(["Pair two meals that split a bulk pack<br/>planned · MM-11"])
-        refuse(["Be told why a hand-pick is refused<br/>planned · MM-19"])
+        refuse(["Be told why a hand-pick is refused<br/>built · MM-19"])
     end
 
     me --> plan
@@ -255,8 +255,8 @@ flowchart LR
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class me,cooks actor
-    class plan,why,preview,review,reroll,override built
-    class pair,refuse planned
+    class plan,why,preview,review,reroll,override,refuse built
+    class pair planned
 ```
 
 | Use case | State | Where it lives |
@@ -270,7 +270,8 @@ flowchart LR
 | Re-roll a night, lock one, hand-pick a meal | built · MM-8 | `/plan`, each night's Change panel: `Plan::reroll()`, `lock()`, `unlock()`, `choose()` calling the `MealPlanner` night methods. Choosing by hand locks the night. Covered by `tests/Feature/PlanChangesTest.php` |
 | Say one date is different: eating out, travel, leftovers | built · MM-8 | `/plan`, Change panel: `Plan::overrideNight()`, `nightOff()`, `backToTheWeek()` over `MealPlanner::setOverride()` / `clearOverride()`. Covered by `tests/Feature/PlanChangesTest.php` |
 | Buy one bulk pack for two meals, with the split note and the fridge-life check | planned · MM-11 | Not in the picker. The data is ready: `bulk_ingredients`, its `fridge_life_days`, and the tags on each recipe |
-| Be refused a hand-pick in words, not a 500 | planned · MM-19 | `PlanningException` exists; the contract for what a hand-pick may override does not |
+| Be refused a hand-pick in words, not a 500 | built · MM-19 | `App\Planning\HandPick` (the rules and their sentences), `MealPlanner::handPickChoicesFor()` (asked before the tap), `chooseMeal()` (the check that counts). The Choose list on `/plan` leaves out a meal that would be refused, and says "There are no portions of Frozen minestrone left in the freezer, so it can't go on Tue 13 Jan." when it is refused anyway. [demo](demos/MM-19.md), `docs/decisions.md` "What MM-19 added" |
+| Put the same meal on two nights of one window by hand | built · MM-19 | A hand-pick may repeat a meal (the draw still never does). The Choose list marks the repeat: "Chili — 30-min workhorse (already on Mon 12 Jan)". `tests/Feature/Planning/HandPickChoosingTest.php` |
 | The plan the picker made is the one night per date, across every plan | built · MM-6 | `planWindow()` claims nights from an older plan; `tests/Feature/Planning/OneDinnerPerNightTest.php` |
 
 ---

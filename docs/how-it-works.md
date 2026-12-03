@@ -477,9 +477,16 @@ flowchart TD
     take --> done(["Pick: the recipe or the freezer meal"])
 ```
 
-- **"No repeat in a window" is the only hard rule about variety.** Having been
+- **"No repeat in a window" is the only hard rule about the draw's variety.** Having been
   cooked recently only means fewer tickets in the draw (21 days by default), so a
-  small vault still produces a dinner.
+  small vault still produces a dinner. A hand-pick is not the draw: the household may
+  put the same meal on two nights, and the planner says so before the tap
+  (`MealPlanner::handPickChoicesFor()`, MM-19).
+- **A hand-pick overrides the picking rules, but not the box.** The cook, the time, the
+  freezer gate and the no-repeat rule all give way to the household's choice. A freezer
+  meal with no portion in the box, and a meal taken out of the vault, are refused by
+  `chooseMeal()` with a sentence that names the meal and the night, and nothing is written
+  (MM-19, `App\Planning\HandPick`).
 - **Freezer meals skip the cook and effort checks.** They are 80% prepped, so they
   only need the night to be short enough.
 - **Retired recipes never reach the picker.** `MealPool::fromVault()` only loads

@@ -13,7 +13,7 @@
     <form wire:submit="save" class="space-y-6 pb-4">
         <x-form.notices
             :saved="$saved"
-            message="The next plan uses these settings. The plan already on the fridge keeps what it was made with until someone re-plans it."
+            message="The next plan uses these settings. Dinners already planned stay as they are until someone re-plans or re-rolls them. The cooks’ names, the aisle order and the time beside a solo night’s dinner change on them straight away."
         />
 
         <x-settings-section
@@ -208,6 +208,44 @@
         </x-settings-section>
 
         <x-settings-section
+            title="How dinners are picked"
+            description="The picker draws each dinner by chance, then leans it the way you set here."
+        >
+            <p class="text-sm text-stone-600">
+                Right now: <span class="font-medium text-stone-900">{{ $this->pickerSummary() }}</span>
+            </p>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                <x-form.input
+                    field="varietyLookbackDays"
+                    label="Favourites come back round after about… (days)"
+                    type="number"
+                    inputmode="numeric"
+                    min="0"
+                    max="90"
+                    step="1"
+                    :value="$varietyLookbackDays"
+                    hint="A dinner you just had is less likely to come up again, and a little more likely each day, until this many days have passed. 0 means it doesn’t matter what you had last week. Nothing repeats between one shop and the next either way."
+                />
+
+                <x-form.select
+                    field="partnerSoloEffortCap"
+                    :label="'The most time '.$this->partnerName().' has on her own'"
+                    :options="$this->timeBudgetOptions()"
+                    :selected="$partnerSoloEffortCap"
+                    :hint="'On a night '.$this->partnerName().' cooks alone, the picker only looks at recipes that fit in this, however much time the week gives the night. A solo night already planned keeps its dinner and shows the new time beside it. One where nothing fitted keeps the time it was judged against until the next plan tries it again.'"
+                />
+            </div>
+
+            <x-form.checkbox
+                field="freezerMealsOnSoloOrChaosNightsOnly"
+                :label="'Keep freezer meals for '.$this->partnerName().'’s solo nights and 15-minute nights'"
+                :checked="(bool) $freezerMealsOnSoloOrChaosNightsOnly"
+                hint="Untick it to let a freezer meal come up on any night. Picking one yourself on the plan page works either way."
+            />
+        </x-settings-section>
+
+        <x-settings-section
             title="Planning rules"
             description="The numbers the planner works to when it pairs meals and watches the freezer."
         >
@@ -238,6 +276,119 @@
             </div>
         </x-settings-section>
 
-        <x-save-bar label="Save settings" note="Changes apply to the next plan." />
+        <x-settings-section
+            title="Your walk round the store"
+            description="The grocery list’s sections in the order you meet them. A section you leave out still appears on the list, after these, A to Z."
+        >
+            <p class="text-sm text-stone-600">
+                Right now: <span class="font-medium text-stone-900">{{ $this->storeWalkSummary() }}</span>
+            </p>
+
+            <x-form.error field="storeSectionOrder" />
+
+            {{-- The sections already in use, so a typo cannot start a second aisle. --}}
+            <datalist id="walk-sections">
+                @foreach ($this->sectionsInUse as $section)
+                    <option value="{{ $section }}"></option>
+                @endforeach
+            </datalist>
+
+            @if ($storeSectionOrder !== [])
+                <ol class="space-y-3">
+                    @foreach ($storeSectionOrder as $index => $section)
+                        <li
+                            wire:key="walk-{{ $index }}"
+                            class="rounded-lg border border-stone-200 p-3 sm:flex sm:items-start sm:gap-3"
+                        >
+                            <div class="sm:flex-1">
+                                <x-form.input
+                                    field="storeSectionOrder.{{ $index }}"
+                                    :label="($index + 1).'.'"
+                                    label-class="sr-only"
+                                    :aria-label="'Section '.($index + 1).' of your walk'"
+                                    :value="$section"
+                                    list="walk-sections"
+                                    autocomplete="off"
+                                    maxlength="60"
+                                    placeholder="A section, like Produce"
+                                />
+                            </div>
+
+                            <div class="mt-3 grid grid-cols-3 gap-2 sm:mt-1 sm:flex sm:gap-2">
+                                <x-button
+                                    wire:click="moveStoreSection({{ $index }}, -1)"
+                                    :disabled="$index === 0"
+                                    :block="false"
+                                    class="w-full sm:w-auto"
+                                >
+                                    Up<span class="sr-only"> section {{ $index + 1 }}</span>
+                                </x-button>
+
+                                <x-button
+                                    wire:click="moveStoreSection({{ $index }}, 1)"
+                                    :disabled="$index === count($storeSectionOrder) - 1"
+                                    :block="false"
+                                    class="w-full sm:w-auto"
+                                >
+                                    Down<span class="sr-only"> section {{ $index + 1 }}</span>
+                                </x-button>
+
+                                <x-button
+                                    wire:click="removeStoreSection({{ $index }})"
+                                    :block="false"
+                                    class="w-full sm:w-auto"
+                                >
+                                    Remove<span class="sr-only"> section {{ $index + 1 }}</span>
+                                </x-button>
+                            </div>
+                        </li>
+                    @endforeach
+                </ol>
+            @endif
+
+            @php($unplaced = $this->unplacedSections())
+
+            @if ($unplaced !== [])
+                <div class="rounded-lg bg-stone-50 p-3">
+                    <p class="text-sm text-stone-700">
+                        <span class="font-medium">Not on your walk yet.</span>
+                        Your recipes use these, so the list shows them after your walk, A to Z. Tap one to put it at the end.
+                    </p>
+
+                    <div class="mt-3 flex flex-wrap gap-2">
+                        @foreach ($unplaced as $section)
+                            <x-button
+                                wire:key="unplaced-{{ $section }}"
+                                wire:click="addStoreSection({{ \Illuminate\Support\Js::from($section) }})"
+                                :block="false"
+                            >
+                                Add {{ $section }}
+                            </x-button>
+                        @endforeach
+                    </div>
+
+                    <x-button wire:click="addEveryUnplacedSection" class="mt-3">
+                        Add them all, A to Z
+                    </x-button>
+                </div>
+            @endif
+
+            @if ($walkNote)
+                <p role="status" class="text-sm text-stone-700">{{ $walkNote }}</p>
+            @endif
+
+            <x-button
+                wire:click="addStoreSection"
+                :disabled="count($storeSectionOrder) >= \App\Grocery\StoreWalk::MOST_SECTIONS"
+            >
+                Add a section by name
+            </x-button>
+
+            <p class="text-xs text-stone-500">
+                The list already out is put in the new order straight away. Nothing on it is added, taken off or unticked.
+            </p>
+        </x-settings-section>
+
+        <x-save-bar label="Save settings" note="Dinners already planned stay as they are." />
     </form>
 </div>

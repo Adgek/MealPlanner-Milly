@@ -6,6 +6,7 @@ use App\Models\FreezerItem;
 use App\Models\KidBackupFood;
 use App\Models\KitchenProject;
 use App\Models\Recipe;
+use App\Settings\HouseholdSettings;
 use Livewire\Livewire;
 
 /*
@@ -113,6 +114,36 @@ it('keeps the save button reachable from anywhere in a long form', function (str
     'kid-foods',
     'settings',
 ]);
+
+it('keeps the walk round the store thumb-sized, rows and suggestions alike', function () {
+    // The rows only render once a walk is written down, and the "Add" buttons
+    // only while a section in use is left off it, so neither is on the page
+    // the generic screen tests above open (MM-22).
+    HouseholdSettings::set(HouseholdSettings::KEY_STORE_SECTION_ORDER, ['Produce', 'Meat']);
+
+    $html = $this->get(route('settings'))->assertOk()->getContent();
+    $controls = controlsOn($html);
+
+    $walkFields = array_filter($controls, fn (string $tag) => str_contains($tag, 'storeSectionOrder.'));
+    $walkButtons = array_filter(
+        $controls,
+        fn (string $tag) => str_starts_with(strtolower($tag), '<button')
+            && (str_contains($tag, 'StoreSection') || str_contains($tag, 'UnplacedSection')),
+    );
+
+    // Two rows of a field and Up/Down/Remove, the "Add" for each section left
+    // off, "Add them all" and "Add a section by name".
+    expect($walkFields)->toHaveCount(2)
+        ->and(count($walkButtons))->toBeGreaterThanOrEqual(8);
+
+    foreach ($walkFields as $field) {
+        expect($field)->toContain('w-full')->toContain('text-base');
+    }
+
+    foreach ($walkButtons as $button) {
+        expect($button)->toContain('min-h-11');
+    }
+});
 
 /*
 |--------------------------------------------------------------------------

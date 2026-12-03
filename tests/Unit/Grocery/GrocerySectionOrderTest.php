@@ -105,3 +105,40 @@ it('counts a section once when the household typed it twice', function () {
 
     expect($order->sort(['Produce', 'produce', 'Meat']))->toBe(['Meat', 'Produce']);
 });
+
+/*
+|--------------------------------------------------------------------------
+| The sections the household has not placed yet (MM-22)
+|--------------------------------------------------------------------------
+|
+| The Settings page offers these as a starting point, and says where they will
+| come out. It must say what the list will actually do, so this is the same
+| ordering, not a second one.
+|
+*/
+
+it('names the sections in use that the walk leaves out, in the order the list puts them', function () {
+    $order = new GrocerySectionOrder(['Meat']);
+
+    expect($order->unnamed(['Produce', 'Meat', 'Bakery', 'Dairy']))
+        ->toBe(['Bakery', 'Dairy', 'Produce']);
+});
+
+it('counts an aisle once among the unplaced, under its first spelling, tidied', function () {
+    // Tidied because the page offers these as names to add to the walk.
+    $order = new GrocerySectionOrder(['meat']);
+
+    expect($order->unnamed(['produce', 'Produce', 'MEAT', '  Dairy ', 'dairy']))
+        ->toBe(['Dairy', 'produce']);
+});
+
+it('leaves nothing unplaced when the walk covers every section', function () {
+    $order = new GrocerySectionOrder(['Produce', 'Dairy']);
+
+    expect($order->unnamed(['dairy', 'PRODUCE']))->toBe([]);
+});
+
+it('has every section unplaced while the walk is empty', function () {
+    expect((new GrocerySectionOrder)->unnamed(['Produce', 'Bakery']))
+        ->toBe(['Bakery', 'Produce']);
+});

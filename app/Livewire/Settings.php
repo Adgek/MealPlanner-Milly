@@ -5,7 +5,13 @@ namespace App\Livewire;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\Weekday;
+use App\Grocery\GrocerySectionOrder;
+use App\Grocery\IngredientNeed;
+use App\Grocery\MergeKey;
+use App\Grocery\StoreWalk;
 use App\Models\CookScheduleNight;
+use App\Models\Ingredient;
+use App\Models\KidBackupFood;
 use App\Settings\HouseholdSettings;
 use App\Settings\TimeOfDay;
 use Closure;
@@ -13,6 +19,7 @@ use DateTimeZone;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -28,8 +35,15 @@ use Livewire\Component;
  *
  * Changing anything here affects the *next* plan. A plan that is already out
  * copied its cook, its time budget and its grocery list when it was made
- * (MM-3), so it only changes when someone re-plans it — which is what lets the
- * household fix next week's schedule while this week's plan is on the fridge.
+ * (MM-3), so its dinners only change when someone re-plans or re-rolls them —
+ * which is what lets the household fix next week's schedule while this week's
+ * plan is on the fridge.
+ *
+ * Three things are worked out when a plan is read rather than when it is made,
+ * so they reach the plan already out as soon as they are saved, and the page
+ * says so (MM-22): the cooks' names (MM-4), the order of the aisles on its list
+ * (MM-7), and the time a solo night is capped to (MM-20). None of them changes a
+ * dinner, a tick or what there is to buy.
  */
 #[Title('Settings')]
 class Settings extends Component
@@ -79,6 +93,46 @@ class Settings extends Component
     public string $lowFreezerStashPortions = '';
 
     /**
+     * How long before a dinner is back in favour (MM-6's variety lookback).
+     * A string for the same reason as the two numbers above.
+     */
+    public string $varietyLookbackDays = '';
+
+    /**
+     * The most time my partner has when she cooks alone, as an EffortTier value.
+     */
+    public string $partnerSoloEffortCap = '';
+
+    /**
+     * Keep the freezer stash for her solo nights and 15-minute nights (MM-18).
+     *
+     * Typed loosely so a hand-built request that is not a yes or a no reaches
+     * the validator instead of a type error. The default is null, not true, on
+     * purpose: with `= true`, a null set on the component had come back as
+     * `true` by the time save() ran, a quiet "yes" (MM-22 review). mount() fills it from the household's setting.
+     */
+    public mixed $freezerMealsOnSoloOrChaosNightsOnly = null;
+
+    /**
+     * The household's walk round the store: section names in the order they meet
+     * them (MM-7's store_section_order). A new row lands at the bottom, empty,
+     * until it is typed in.
+     *
+     * Declared loosely and put back into shape by updated(): a hand-built request
+     * that posts the walk as a string would otherwise fail on the property's
+     * type before anything could answer it (MM-22 review).
+     *
+     * @var array<int, string>
+     */
+    public mixed $storeSectionOrder = [];
+
+    /**
+     * Something to say about the walk that is not an error: what "Add them
+     * all" could not fit. Cleared by the next edit.
+     */
+    public ?string $walkNote = null;
+
+    /**
      * Whether the last action saved. Drives the confirmation banner, and is
      * cleared again the moment anything is edited.
      */
@@ -125,6 +179,10 @@ class Settings extends Component
         $this->dailyDinnerReminderTime = HouseholdSettings::dailyDinnerReminderTime();
         $this->rawSplitFridgeLifeDays = (string) HouseholdSettings::rawSplitFridgeLifeDays();
         $this->lowFreezerStashPortions = (string) HouseholdSettings::lowFreezerStashPortions();
+        $this->varietyLookbackDays = (string) HouseholdSettings::varietyLookbackDays();
+        $this->partnerSoloEffortCap = HouseholdSettings::partnerSoloEffortCap()->value;
+        $this->freezerMealsOnSoloOrChaosNightsOnly = HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly();
+        $this->storeSectionOrder = HouseholdSettings::storeSectionOrder();
     }
 
     /**
@@ -134,6 +192,11 @@ class Settings extends Component
     public function updated(string $property): void
     {
         $this->saved = false;
+        $this->walkNote = null;
+
+        if ($property === 'storeSectionOrder' || str_starts_with($property, 'storeSectionOrder.')) {
+            $this->storeSectionOrder = StoreWalk::rows($this->storeSectionOrder);
+        }
     }
 
     /**
@@ -172,6 +235,22 @@ class Settings extends Component
             'rawSplitFridgeLifeDays' => ['required', 'integer', 'min:1', 'max:14'],
             // Zero is allowed: it means "never warn me about the freezer".
             'lowFreezerStashPortions' => ['required', 'integer', 'min:0', 'max:99'],
+
+            // Zero is allowed too, and means "don't care how recently we had it":
+            // every dinner that fits gets the same one ticket in the draw, and
+            // nothing repeats inside a window either way (MM-22). Past three
+            // months the dial stops meaning anything for a weekly vault: every
+            // recipe would still be "recent" by the time it came round again.
+            'varietyLookbackDays' => ['required', 'integer', 'min:0', 'max:90'],
+            'partnerSoloEffortCap' => ['required', Rule::in($this->valuesOf(EffortTier::class))],
+            // Required, so a posted null is refused rather than read as yes.
+            'freezerMealsOnSoloOrChaosNightsOnly' => ['required', 'boolean'],
+
+            // Blank rows are dropped before this runs, so every name here is a
+            // real one. StoreWalk::MOST_SECTIONS (40) is more aisles than any
+            // store the household walks.
+            'storeSectionOrder' => ['array', 'max:'.StoreWalk::MOST_SECTIONS],
+            'storeSectionOrder.*' => ['string', 'max:60', $this->walkedOnce()],
         ];
     }
 
@@ -228,6 +307,20 @@ class Settings extends Component
             'lowFreezerStashPortions.integer' => 'Give the warning level as a whole number of portions.',
             'lowFreezerStashPortions.min' => 'The warning level cannot be negative.',
             'lowFreezerStashPortions.max' => 'That is more portions than the freezer holds. Use 99 or fewer.',
+
+            'varietyLookbackDays.required' => 'Say how many days before a favourite comes back round.',
+            'varietyLookbackDays.integer' => 'Give it as a whole number of days.',
+            'varietyLookbackDays.min' => 'That cannot be negative. Use 0 to stop caring how recently a dinner was cooked.',
+            'varietyLookbackDays.max' => 'Past three months nothing is recent any more. Use 90 days or fewer.',
+
+            'partnerSoloEffortCap.*' => 'Pick how much time '.$this->partnerName().' has on her own.',
+
+            'freezerMealsOnSoloOrChaosNightsOnly.*' => 'Say whether the freezer is kept for solo and 15-minute nights.',
+
+            'storeSectionOrder.array' => 'The walk round the store is a list of sections.',
+            'storeSectionOrder.max' => 'That is more sections than a store has. Keep it to '.StoreWalk::MOST_SECTIONS.'.',
+            'storeSectionOrder.*.string' => 'Give every section a name.',
+            'storeSectionOrder.*.max' => 'Keep a section’s name to 60 characters or fewer.',
         ];
     }
 
@@ -272,6 +365,13 @@ class Settings extends Component
             HouseholdSettings::set(HouseholdSettings::KEY_DAILY_DINNER_REMINDER_TIME, $this->dailyDinnerReminderTime);
             HouseholdSettings::set(HouseholdSettings::KEY_RAW_SPLIT_FRIDGE_LIFE_DAYS, (int) $this->rawSplitFridgeLifeDays);
             HouseholdSettings::set(HouseholdSettings::KEY_LOW_FREEZER_STASH_PORTIONS, (int) $this->lowFreezerStashPortions);
+            HouseholdSettings::set(HouseholdSettings::KEY_VARIETY_LOOKBACK_DAYS, (int) $this->varietyLookbackDays);
+            HouseholdSettings::set(HouseholdSettings::KEY_PARTNER_SOLO_EFFORT_CAP, $this->partnerSoloEffortCap);
+            HouseholdSettings::set(
+                HouseholdSettings::KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY,
+                (bool) $this->freezerMealsOnSoloOrChaosNightsOnly,
+            );
+            HouseholdSettings::set(HouseholdSettings::KEY_STORE_SECTION_ORDER, array_values($this->storeSectionOrder));
 
             $this->saveTheWeek();
         });
@@ -314,6 +414,189 @@ class Settings extends Component
         $this->saved = false;
 
         $this->resetValidation();
+    }
+
+    /**
+     * Put a section on the walk, at the end: one the recipes already use, from
+     * its "Add" button, or an empty row to type a new one into.
+     *
+     * An aisle already on the walk is not added twice, however it is spelled.
+     */
+    public function addStoreSection(mixed $name = ''): void
+    {
+        // Only the page's own buttons call this, with a name or with nothing;
+        // anything else is a hand-built request and is ignored.
+        if (! is_string($name)) {
+            return;
+        }
+
+        $name = MergeKey::tidy($name);
+
+        if ($name !== '' && StoreWalk::contains($this->storeSectionOrder, $name)) {
+            return;
+        }
+
+        // A walk past the limit cannot be saved, so the page will not build one.
+        if (count($this->storeSectionOrder) >= StoreWalk::MOST_SECTIONS) {
+            $this->walkNote = 'A walk holds '.StoreWalk::MOST_SECTIONS.' sections, and this one is full.';
+
+            return;
+        }
+
+        $this->saved = false;
+        $this->storeSectionOrder[] = $name;
+    }
+
+    /**
+     * Put every section in use that the walk leaves out at the end of it, A to Z
+     * — which is where the list puts them today, so nothing moves until the
+     * household starts rearranging. The quick way to start a walk from nothing.
+     */
+    public function addEveryUnplacedSection(): void
+    {
+        $unplaced = $this->unplacedSections();
+        $room = max(0, StoreWalk::MOST_SECTIONS - count($this->storeSectionOrder));
+
+        foreach (array_slice($unplaced, 0, $room) as $section) {
+            $this->addStoreSection($section);
+        }
+
+        $leftOff = count($unplaced) - min($room, count($unplaced));
+
+        $this->walkNote = $leftOff > 0
+            ? 'A walk holds '.StoreWalk::MOST_SECTIONS.' sections, so '.$leftOff.' '
+                .($leftOff === 1 ? 'was' : 'were').' left off. They still appear on the list, after your walk, A to Z.'
+            : null;
+    }
+
+    /**
+     * Move a section one place up the walk ($by = -1) or down it ($by = 1).
+     * Off either end is nowhere, so nothing moves.
+     */
+    public function moveStoreSection(int $index, int $by): void
+    {
+        $to = $index + ($by < 0 ? -1 : 1);
+
+        if (! isset($this->storeSectionOrder[$index], $this->storeSectionOrder[$to])) {
+            return;
+        }
+
+        [$this->storeSectionOrder[$index], $this->storeSectionOrder[$to]] =
+            [$this->storeSectionOrder[$to], $this->storeSectionOrder[$index]];
+
+        $this->saved = false;
+        $this->walkNote = null;
+
+        // A message would now point at the wrong row.
+        $this->resetValidation();
+    }
+
+    /**
+     * Take a section off the walk. The list still shows it, after the walk.
+     */
+    public function removeStoreSection(int $index): void
+    {
+        unset($this->storeSectionOrder[$index]);
+
+        $this->storeSectionOrder = array_values($this->storeSectionOrder);
+        $this->saved = false;
+
+        $this->resetValidation();
+    }
+
+    /**
+     * Every section the grocery list can show, as the household's recipes and
+     * projects spell them: what they would otherwise have to remember. Kid
+     * backup is the section the off-ramp foods go under (MM-7), and they are on
+     * every list.
+     *
+     * A pantry basic is listed under "Check you have" at the end, whatever its
+     * section says, so a section only pantry basics use is never walked to and
+     * is not offered.
+     *
+     * @return array<int, string>
+     */
+    #[Computed]
+    public function sectionsInUse(): array
+    {
+        $sections = Ingredient::query()
+            ->where('pantry_basic', false)
+            ->whereNotNull('store_section')
+            ->where('store_section', '!=', '')
+            ->distinct()
+            ->pluck('store_section')
+            ->all();
+
+        if (KidBackupFood::query()->exists()) {
+            $sections[] = IngredientNeed::KID_BACKUP;
+        }
+
+        return $sections;
+    }
+
+    /**
+     * The sections in use that are not on the walk, in the order the list will
+     * put them: after the walk, A to Z.
+     *
+     * @return array<int, string>
+     */
+    public function unplacedSections(): array
+    {
+        return (new GrocerySectionOrder($this->storeSectionOrder))->unnamed($this->sectionsInUse);
+    }
+
+    /**
+     * The walk as one line, so the household can read back the order the list
+     * will come out in without reading down the rows.
+     */
+    public function storeWalkSummary(): string
+    {
+        $walk = StoreWalk::tidy($this->storeSectionOrder);
+
+        if ($walk === []) {
+            return 'every section A to Z, because no walk is written down yet.';
+        }
+
+        return implode(' → ', $walk).', then every other section A to Z.';
+    }
+
+    /**
+     * The picker's three dials as one line, in the household's words, read off
+     * the form so it changes as they type.
+     */
+    public function pickerSummary(): string
+    {
+        $partner = $this->partnerName();
+
+        $lookback = filter_var($this->varietyLookbackDays, FILTER_VALIDATE_INT);
+        $cap = EffortTier::tryFrom($this->partnerSoloEffortCap);
+
+        $parts = [];
+
+        if ($lookback !== false && $lookback >= 0) {
+            $parts[] = $lookback === 0
+                ? 'Any dinner can come back round straight away'
+                : 'Favourites come back round after about '.$lookback.' '.($lookback === 1 ? 'day' : 'days');
+        }
+
+        if ($cap !== null) {
+            $parts[] = $partner.' has '.$cap->minutes().($cap === EffortTier::Project60 ? '+' : '').' minutes on her own';
+        }
+
+        $parts[] = filter_var($this->freezerMealsOnSoloOrChaosNightsOnly, FILTER_VALIDATE_BOOL)
+            ? 'Freezer meals are kept for '.$partner.'’s solo nights and 15-minute nights'
+            : 'A freezer meal can come up on any night';
+
+        return implode(' · ', $parts);
+    }
+
+    /**
+     * What my partner is called on the form right now, so the dials read
+     * "Milly" the moment it is typed, as the week's pickers do.
+     */
+    public function partnerName(): string
+    {
+        return $this->cookOptions()[CookAssignment::Partner->value];
     }
 
     /**
@@ -472,6 +755,9 @@ class Settings extends Component
 
         $this->rawSplitFridgeLifeDays = trim($this->rawSplitFridgeLifeDays);
         $this->lowFreezerStashPortions = trim($this->lowFreezerStashPortions);
+        $this->varietyLookbackDays = trim($this->varietyLookbackDays);
+
+        $this->storeSectionOrder = StoreWalk::tidy(StoreWalk::rows($this->storeSectionOrder));
     }
 
     /**
@@ -503,6 +789,22 @@ class Settings extends Component
 
             if ($start !== null && $end !== null && $end <= $start) {
                 $fail('The prep block has to end after it starts.');
+            }
+        };
+    }
+
+    /**
+     * One aisle, one place on the walk. Only the later copy is marked, so the
+     * first stays where the household put it and the message points at the row
+     * to take out.
+     */
+    private function walkedOnce(): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail): void {
+            $index = (int) substr($attribute, strrpos($attribute, '.') + 1);
+
+            if (array_key_exists($index, StoreWalk::repeats($this->storeSectionOrder))) {
+                $fail('“'.$value.'” is already on your walk. Keep it once.');
             }
         };
     }

@@ -1402,3 +1402,130 @@ night around", without the night. Demo: [`docs/demos/MM-19.md`](demos/MM-19.md).
   marks a repeat and the repeat is put on; an empty freezer meal is left out; a refusal
   after the stash drained on the other phone names the night. `tests/Unit/Review/RefusalTest.php`
   passes the freezer sentence on with the night named.
+
+## What MM-9 added (the shopping-day post)
+
+The plan and the grocery list go to the household Slack channel the evening before each
+shop, once per shop. Demo: [`docs/demos/MM-9.md`](demos/MM-9.md). MM-13's reminders and
+MM-10's missed-post alert build on the same job and the same record, so these are the
+decisions they inherit.
+
+- **When a post is due: the evening before the shop, at `plan_post_time`, until the shop
+  begins.** `PlanPostTiming` is the rule and it is unit-tested with no database. A shop on
+  day S is due from `plan_post_time` on S-1 until midnight at the start of S. The post is
+  therefore **late, never early**: a scheduler that was off at 7:00 pm posts when it is
+  next up, as long as the shop has not started. The two due ranges of two shops never
+  overlap, because each ends where its own shop begins.
+
+- **The scheduler runs `milly:post-plan` every minute, and decides for itself.** The
+  alternative was `dailyAt(plan_post_time)`, which is read once when the schedule is
+  built, so a change on the Settings page would wait for a restart. Read inside the
+  command, the setting takes effect on the next minute, and a missed evening is caught up
+  (above). Its cost is a settings read and a plan lookup a minute, which is nothing.
+  Its output goes to `storage/logs/post-plan.log`. `schedule:work` would otherwise discard it,
+  which would lose the one sentence that says why a post did not go out. A quiet run prints
+  nothing, so the file only grows when something was said.
+
+- **A shop is posted at most once, and the record is its own table.** `shopping_day_posts`
+  is keyed by the shopping date, not held on `plans`, so the record survives a plan being
+  deleted and planned again. `ShoppingDayPost::claim()` takes the right to post with one
+  `INSERT … IGNORE`, and falls back to an `UPDATE … WHERE claimed_at IS NULL` only for a
+  claim that was given back. MySQL arbitrates a race on the unique key, so two runs cannot
+  both be told yes. `ShoppingDayPost::claim()` is checked before the plan is made, the
+  message is composed, or Slack is called, so a run started while another waits on Slack
+  is refused (`PlanPostCommandTest`).
+
+- **A claim is given back only when nothing was posted; otherwise it is kept.** Three
+  outcomes, each with its own exception (`app/Slack/Exceptions`):
+  - *Not posted, so give the claim back and the next run may send it:* the token or
+    channel is missing (checked before the claim, so nothing is claimed that cannot post);
+    a planning or composing failure; Slack answering `ok: false` (`not_in_channel`,
+    `invalid_auth`, and so on, each with a sentence about what to fix); or a non-2xx HTTP
+    status.
+  - *Unknown, so keep the claim and do not send it again:* the request went out and no
+    answer came back (a timeout or a dropped connection). Sending again could post the plan
+    twice, so the sentence asks the household to look in the channel first.
+  - *Posted:* the record gets Slack's `ts` and never loses its claim.
+
+  The one accepted gap: a Slack 5xx is treated as not posted, though Slack may have
+  accepted the message before failing. That is rare, and the alternative (treating every 5xx
+  as unknown) would hold a shop back for good after a single bad moment. Recorded here so it
+  is a choice, not an oversight.
+
+- **A list that cannot be made does not stop the post, and does not borrow an older list.**
+  The dinners are saved first (MM-24), so the post carries them, the cooks and the off-ramps,
+  and says in its place: *"The grocery list could not be made just now, so it is not in this
+  post. Open the plan and it will try again there."* The failure is reported to the log. The
+  post does **not** fall back to the stored list: it may be older than the plan, and a shopping
+  list that is quietly out of date is what the household must not be given. The record's
+  `list_posted` says whether the list was in the post, and the command warns when it was not.
+  The alternative, holding the post until the list can be made, was rejected: the scheduler
+  would then retry every minute until midnight, and a household that gets nothing at all is
+  worse off than one that gets the dinners and is told where the list is.
+
+- **The post says what `/plan` says, because it is built from the same card.**
+  `App\Review\NightCardBuilder::for()` now builds each night's card, moved out of the plan
+  page without change so that the page and the post cannot drift apart. The post prints the
+  card's cook under the household's own name (`HouseholdSettings::cookLabel()`), its time
+  (`timeLabel()`, never the budget alone, MM-20), the kid off-ramp (`PlanNight::kidOffRamp()`,
+  moved from the page), the planner's note and the household's own reason as two lines. A
+  night off gets no cook and no time, because its line already says who is not cooking.
+  `milly:groceries --text` is unchanged: it does not carry the off-ramps, and this ticket does
+  not change what it prints.
+
+- **The after-the-shop warning and the nights are carried, as MM-20 asked.** The post prints
+  `Plan::groceryListChangedAfterShopping()` under the heading, using the same constant as
+  `--text`, and names the nights the plan holds with `NightRuns`, not the window's span.
+
+- **The link comes from `APP_URL`, and opens on home wifi only.** `PlanPost::planUrl()` is
+  `APP_URL` plus `route('plan')`, so no host is written into the code. The post says the link
+  opens on home wifi, not on mobile data, and the README says the same. `APP_URL` has to be the
+  machine's LAN address before the household uses the post; left at `localhost`, the link opens
+  on the phone itself. This is the cost of the no-login, LAN-only decision (row 6).
+
+- **The call is made with the Http client, not Laravel's Slack notification channel.** The
+  notification channel reads the same two `.env` names (row 4) but does not return the message's
+  `ts`, and the record of the post keeps it. `SlackBot` is the only place Slack is called, and it
+  applies Slack's escaping of `&`, `<` and `>` at sending, so the preview shows the text as typed.
+
+- **Missing or placeholder Slack settings fail with one sentence, before anything else.**
+  `SlackBot::problemWith()` names the setting (`SLACK_BOT_USER_OAUTH_TOKEN` is not set, is the
+  `.env.example` placeholder, or does not start with `xoxb-`; or `SLACK_BOT_USER_DEFAULT_CHANNEL`
+  is empty). The command prints it as an error and exits 1, with no stack trace.
+  **The channel must be quoted in `.env`:** `SLACK_BOT_USER_DEFAULT_CHANNEL="#meal-plan"`. An
+  unquoted `#` starts a comment, and the channel is read as empty. The shipped `.env.example`
+  had it unquoted, and that was found while walking this ticket.
+
+- **`--dry-run` plans and composes inside a transaction it rolls back.** It is the same code as a
+  real send (`PlanPost::preview()`, as `MealPlanner::previewWindow()` does for the picks), so it
+  cannot disagree with the post. It needs no token, and it reports whether a real send would be
+  refused. It rolls back everything it writes, including the meal-history catch-up that planning runs first.
+
+- **`--now` and `--shopping-date` name a shop; the default is the one `milly:plan` plans next.**
+  `--now` posts `nextWindow()`, the shop on or after today, so on a shopping day that has begun it
+  is that day's window. That is what `milly:plan` would plan, and it is deliberate: the command is
+  a test button, not a second scheduler. Anything that must name the shop should say so with
+  `--shopping-date=YYYY-MM-DD`.
+
+- **Known and accepted, not fixed here:**
+  - Once a shop is due, a persistent Slack refusal is retried every minute until the shop begins,
+    and each attempt is logged. That is noisy on purpose: the cause should be fixed, and MM-10's
+    alert is the place to surface it to the household.
+  - The post is not read back from Slack to check it arrived. The `ts` Slack returns is the
+    record.
+  - A post for a shop that has no plan makes one with the normal picker and no seed, as the
+    scheduled `milly:plan` does; the household's own rolls are not reproduced.
+
+- **What is proved, and where.** `tests/Unit/Slack/PlanPostTimingTest.php`: the due evening, the
+  post time, the edges of the shop's day, a changed post time, back-to-back shops, the kitchen
+  clock against UTC. `tests/Unit/Slack/PlanPostMessageTest.php`: the message's format, the nights
+  and cooks, the kid off-ramp, the notes, the caveat, the list-not-made sentence and the link.
+  `tests/Unit/Slack/SlackBotTest.php`: the placeholder and missing-value sentences, and escaping.
+  `tests/Feature/Slack/PlanPostCommandTest.php` (Slack faked, nothing sent): a post with each
+  night's off-ramp; send-now twice sends once; the scheduler at 6:59, 7:00 and twice in the
+  evening; a missed evening caught up before the shop begins and not after; the post time read
+  from Settings; a placeholder token that plans nothing; a Slack refusal giving the claim back;
+  a connection with no answer keeping it; a second run during the first's Slack call; a list that
+  cannot be made; dry-run saving nothing; `--shopping-date`; and the schedule entry.
+  `tests/Feature/Slack/ShoppingDayPostTest.php`: the claim, its release, and that a sent post is
+  never released.

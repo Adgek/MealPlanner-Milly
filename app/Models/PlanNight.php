@@ -114,6 +114,24 @@ class PlanNight extends Model
     }
 
     /**
+     * How to feed the kids from this dinner: the kid off-ramp note on the recipe
+     * or freezer meal on the night (AppPlan.md, section 1). Null when the night
+     * has none, which includes a night nobody cooks.
+     *
+     * Read here so the plan page and the Slack post (MM-9) say the same thing.
+     */
+    public function kidOffRamp(): ?string
+    {
+        $offRamp = trim((string) match ($this->selection) {
+            NightSelection::Recipe => $this->recipe?->kid_off_ramp,
+            NightSelection::FreezerItem => $this->freezerItem?->kid_off_ramp,
+            default => null,
+        });
+
+        return $offRamp === '' ? null : $offRamp;
+    }
+
+    /**
      * Did the picker run out of options here?
      */
     public function nothingFits(): bool

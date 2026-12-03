@@ -48,3 +48,19 @@ it('knows whether an aisle is already on the walk', function () {
         ->and(StoreWalk::contains(['Produce', 'Meat'], 'Dairy'))->toBeFalse()
         ->and(StoreWalk::contains([], 'Dairy'))->toBeFalse();
 });
+
+it('keeps the form’s rows a plain list of strings, whatever was posted', function () {
+    // A hand-built request can post a row that is a list, or the walk as a keyed
+    // object. Blade would fail on either before validation ran (MM-22 review).
+    expect(StoreWalk::rows(['first' => 'Produce', 'then' => ['x'], 'last' => 'Dairy']))
+        ->toBe(['Produce', '', 'Dairy'])
+        ->and(StoreWalk::rows(['Produce', null, 12, (object) ['a' => 1]]))
+        ->toBe(['Produce', '', '12', ''])
+        ->and(StoreWalk::rows('Produce'))->toBe([])
+        ->and(StoreWalk::rows(null))->toBe([]);
+});
+
+it('leaves a row being typed exactly as it is', function () {
+    // Unlike tidy(): rows do not close up or trim under a thumb mid-edit.
+    expect(StoreWalk::rows(['Produce', '', ' Meat ']))->toBe(['Produce', '', ' Meat ']);
+});

@@ -18,6 +18,37 @@ namespace App\Grocery;
 final class StoreWalk
 {
     /**
+     * The longest walk the page saves. More aisles than any store the household
+     * walks, and the "Add them all" button stops here so it cannot build a walk
+     * that will not save.
+     */
+    public const MOST_SECTIONS = 40;
+
+    /**
+     * The walk as the form's rows: a plain list, every row a string.
+     *
+     * The page only ever posts strings, but a hand-built request can post a row
+     * that is a list, or the walk as a keyed object, and either would reach Blade
+     * and fail the page before validation ran. A row that is not a name becomes
+     * an empty row, which a save drops; a number is kept as the name it reads as.
+     * Unlike tidy(), nothing is dropped or trimmed, so rows do not move under a
+     * thumb while somebody is typing.
+     *
+     * @return array<int, string>
+     */
+    public static function rows(mixed $walk): array
+    {
+        if (! is_array($walk)) {
+            return [];
+        }
+
+        return array_values(array_map(
+            fn (mixed $row): string => is_string($row) || is_int($row) || is_float($row) ? (string) $row : '',
+            $walk,
+        ));
+    }
+
+    /**
      * Each name tidied the way the list reads it, blank rows dropped.
      *
      * The household's own capitalisation is kept: it is what they read back.

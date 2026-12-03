@@ -19,6 +19,7 @@ use DateTimeZone;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -104,19 +105,32 @@ class Settings extends Component
 
     /**
      * Keep the freezer stash for her solo nights and 15-minute nights (MM-18).
+     *
      * Typed loosely so a hand-built request that is not a yes or a no reaches
-     * the validator instead of a type error.
+     * the validator instead of a type error. The default is null, not true, on
+     * purpose: with `= true`, a null set on the component had come back as
+     * `true` by the time save() ran, a quiet "yes" (MM-22 review). mount() fills it from the household's setting.
      */
-    public mixed $freezerMealsOnSoloOrChaosNightsOnly = true;
+    public mixed $freezerMealsOnSoloOrChaosNightsOnly = null;
 
     /**
      * The household's walk round the store: section names in the order they meet
      * them (MM-7's store_section_order). A new row lands at the bottom, empty,
      * until it is typed in.
      *
+     * Declared loosely and put back into shape by updated(): a hand-built request
+     * that posts the walk as a string would otherwise fail on the property's
+     * type before anything could answer it (MM-22 review).
+     *
      * @var array<int, string>
      */
-    public array $storeSectionOrder = [];
+    public mixed $storeSectionOrder = [];
+
+    /**
+     * Something to say about the walk that is not an error: what "Add them
+     * all" could not fit. Cleared by the next edit.
+     */
+    public ?string $walkNote = null;
 
     /**
      * Whether the last action saved. Drives the confirmation banner, and is
@@ -178,6 +192,11 @@ class Settings extends Component
     public function updated(string $property): void
     {
         $this->saved = false;
+        $this->walkNote = null;
+
+        if ($property === 'storeSectionOrder' || str_starts_with($property, 'storeSectionOrder.')) {
+            $this->storeSectionOrder = StoreWalk::rows($this->storeSectionOrder);
+        }
     }
 
     /**
@@ -224,11 +243,13 @@ class Settings extends Component
             // recipe would still be "recent" by the time it came round again.
             'varietyLookbackDays' => ['required', 'integer', 'min:0', 'max:90'],
             'partnerSoloEffortCap' => ['required', Rule::in($this->valuesOf(EffortTier::class))],
+            // Required, so a posted null is refused rather than read as yes.
             'freezerMealsOnSoloOrChaosNightsOnly' => ['required', 'boolean'],
 
             // Blank rows are dropped before this runs, so every name here is a
-            // real one. Forty aisles is more than any store the household walks.
-            'storeSectionOrder' => ['array', 'max:40'],
+            // real one. StoreWalk::MOST_SECTIONS (40) is more aisles than any
+            // store the household walks.
+            'storeSectionOrder' => ['array', 'max:'.StoreWalk::MOST_SECTIONS],
             'storeSectionOrder.*' => ['string', 'max:60', $this->walkedOnce()],
         ];
     }
@@ -297,7 +318,7 @@ class Settings extends Component
             'freezerMealsOnSoloOrChaosNightsOnly.*' => 'Say whether the freezer is kept for solo and 15-minute nights.',
 
             'storeSectionOrder.array' => 'The walk round the store is a list of sections.',
-            'storeSectionOrder.max' => 'That is more sections than a store has. Keep it to 40.',
+            'storeSectionOrder.max' => 'That is more sections than a store has. Keep it to '.StoreWalk::MOST_SECTIONS.'.',
             'storeSectionOrder.*.string' => 'Give every section a name.',
             'storeSectionOrder.*.max' => 'Keep a section’s name to 60 characters or fewer.',
         ];
@@ -401,11 +422,24 @@ class Settings extends Component
      *
      * An aisle already on the walk is not added twice, however it is spelled.
      */
-    public function addStoreSection(string $name = ''): void
+    public function addStoreSection(mixed $name = ''): void
     {
+        // Only the page's own buttons call this, with a name or with nothing;
+        // anything else is a hand-built request and is ignored.
+        if (! is_string($name)) {
+            return;
+        }
+
         $name = MergeKey::tidy($name);
 
         if ($name !== '' && StoreWalk::contains($this->storeSectionOrder, $name)) {
+            return;
+        }
+
+        // A walk past the limit cannot be saved, so the page will not build one.
+        if (count($this->storeSectionOrder) >= StoreWalk::MOST_SECTIONS) {
+            $this->walkNote = 'A walk holds '.StoreWalk::MOST_SECTIONS.' sections, and this one is full.';
+
             return;
         }
 
@@ -420,9 +454,19 @@ class Settings extends Component
      */
     public function addEveryUnplacedSection(): void
     {
-        foreach ($this->unplacedSections() as $section) {
+        $unplaced = $this->unplacedSections();
+        $room = max(0, StoreWalk::MOST_SECTIONS - count($this->storeSectionOrder));
+
+        foreach (array_slice($unplaced, 0, $room) as $section) {
             $this->addStoreSection($section);
         }
+
+        $leftOff = count($unplaced) - min($room, count($unplaced));
+
+        $this->walkNote = $leftOff > 0
+            ? 'A walk holds '.StoreWalk::MOST_SECTIONS.' sections, so '.$leftOff.' '
+                .($leftOff === 1 ? 'was' : 'were').' left off. They still appear on the list, after your walk, A to Z.'
+            : null;
     }
 
     /**
@@ -441,6 +485,7 @@ class Settings extends Component
             [$this->storeSectionOrder[$to], $this->storeSectionOrder[$index]];
 
         $this->saved = false;
+        $this->walkNote = null;
 
         // A message would now point at the wrong row.
         $this->resetValidation();
@@ -471,6 +516,7 @@ class Settings extends Component
      *
      * @return array<int, string>
      */
+    #[Computed]
     public function sectionsInUse(): array
     {
         $sections = Ingredient::query()
@@ -496,7 +542,7 @@ class Settings extends Component
      */
     public function unplacedSections(): array
     {
-        return (new GrocerySectionOrder($this->storeSectionOrder))->unnamed($this->sectionsInUse());
+        return (new GrocerySectionOrder($this->storeSectionOrder))->unnamed($this->sectionsInUse);
     }
 
     /**
@@ -711,7 +757,7 @@ class Settings extends Component
         $this->lowFreezerStashPortions = trim($this->lowFreezerStashPortions);
         $this->varietyLookbackDays = trim($this->varietyLookbackDays);
 
-        $this->storeSectionOrder = StoreWalk::tidy($this->storeSectionOrder);
+        $this->storeSectionOrder = StoreWalk::tidy(StoreWalk::rows($this->storeSectionOrder));
     }
 
     /**

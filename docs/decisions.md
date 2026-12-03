@@ -160,9 +160,12 @@ Every value above is now editable at `/settings`, as one Livewire form
   cook, and a raw-split fridge life outside 1–14 days. A low-stash warning of `0`
   is allowed, and means "never warn".
 
-- **Changing a setting only affects the next plan.** A plan copies its cook and its
-  time budget when it is made (above), so this needed no new mechanism — but it is
-  the promise the page makes in writing, and `SettingsPageTest` pins it down.
+- **Changing a setting affects the next plan, not the dinners already planned.** A
+  plan copies its cook and its time budget when it is made (above), so this needed no
+  new mechanism, and `SettingsPageTest` pins it down. **Qualified in MM-22:** three
+  things are worked out on read, so a save reaches a plan already out at once without
+  changing any dinner: the cooks' names, the aisle order, and the capped time beside a
+  solo night's dinner. See "What MM-22 added".
 
 ### What MM-6 added (the meal picker)
 
@@ -965,9 +968,11 @@ it. Demo: [`docs/demos/MM-20.md`](demos/MM-20.md).
   changing, a night moving between plans), and the one that forgot would be this
   bug again. A night nothing fitted takes the time its stored reason was judged
   against, so the night always agrees with its own explanation. The trade-off: if
-  the household changes `partner_solo_effort_cap`, a saved night shows the new cap,
-  which is the time a re-roll would use. That is the same promise MM-4 makes about
-  every setting.
+  the household changes `partner_solo_effort_cap`, a saved night with a dinner shows
+  the new cap at once, which is the time a re-roll would use, while a night nothing
+  fitted keeps its reason's time until it is tried again. That is an exception to
+  MM-4's "next plan" promise, not an instance of it; MM-22 made the page say so (see
+  "What MM-22 added").
 
 - **The planner's words and the household's are two things, shown as two things.**
   `plan_nights.pick_note` / `Pick::$note` / `Pick::explain()` is the planner
@@ -1034,9 +1039,10 @@ it. Demo: [`docs/demos/MM-20.md`](demos/MM-20.md).
     picked.** The time available is worked out on read (above), so if the household
     changes `partner_solo_effort_cap` after a night was planned, the night shows the
     new cap, which is the time a re-roll would use, not the one the picker had. The
-    dinner itself is not re-checked. That matches MM-4's promise that a setting
-    changes the next plan, and storing the time would trade this for a third column
-    that every write path has to keep in step.
+    dinner itself is not re-checked. MM-4's promise is about dinners, which this keeps;
+    the time shown beside one does move, and since MM-22 the Settings page says so.
+    Storing the time would trade this for a third column that every write path has to
+    keep in step.
   - **`--shopping-date` checks the format, not the shopping day.** A real date on a
     day the household does not shop is accepted and plans the window a shop on that
     date would cover. MM-6 made that deliberate ("an unplanned mid-week shop still
@@ -1262,7 +1268,11 @@ night with five portions in the freezer). Demo: [`docs/demos/MM-18.md`](demos/MM
     under the new key; the old key is gone after the migration.
   - `partner_solo_effort_cap`: say it is the most time she has on her own. Raising it
     does **not** close the stash any more, so the page need not warn about that.
-  - Both are "next plan" settings, as MM-4 promises for every setting.
+  - The freezer rule is a "next plan" setting: it changes only the next draw. The cap
+    is **not quite**, because `Pick::fromPlanNight()` works the time out on every read:
+    a solo night with a dinner shows the new cap at once (the dinner stays), and a
+    night nothing fitted keeps its stored reason's time until it is tried again.
+    MM-22 words the page that way; see "What MM-22 added".
 
 - **MM-20 stays consistent without new code.** The time a night is given is still
   `PlanningRules::timeAvailableOn()`, which this change did not touch. A stash meal on a
@@ -1661,7 +1671,10 @@ settings. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md).
   - **one aisle, one place:** "Produce" and "produce " are one aisle to the list (MM-7),
     so the second is refused, on the later row, with the name in the message. Taking it
     silently would have let the page accept a walk the list reads differently;
-  - at most 40 sections, 60 characters each (the ingredient editor's limit for a section);
+  - at most 40 sections (`StoreWalk::MOST_SECTIONS`), 60 characters each (the ingredient
+    editor's limit for a section). "Add them all" and the Add buttons stop at 40 rather
+    than build a walk that will not save, and say how many were left off; those still
+    appear on the list, after the walk;
   - an empty walk is allowed and means A to Z, as MM-7 decided.
 
 - **The sections already in use are offered, not typed from memory.** "Not on your walk
@@ -1680,20 +1693,33 @@ settings. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md).
   re-plans or re-rolls (MM-4's promise, and the new dials keep it: `SettingsPageTest`
   saves all three picker dials over a planned window and checks every night is unchanged).
   But three things are worked out when a plan is read, so they reach a plan already out
-  straight away, and the save banner names them:
+  straight away, and the save banner names them ("The cooks' names, the aisle order and
+  the time beside a solo night's dinner change on them straight away."):
   - the cooks' names (MM-4, `cookLabel()`);
   - **the aisle order.** `GroceryList::of()` sorts sections on every read, so the stored
     list is put in the new order the next time it is opened. Nothing is added, removed or
     unticked, and `grocery_list_changed_at` is not stamped, so no after-the-shop warning
     fires (`SettingsPageTest` pins all three). That is the right behaviour: a re-ordered
     list is the point of the setting, and nothing about what to buy has changed;
-  - **the time on a solo night**, MM-20's accepted edge: `Pick::timeAvailable` is worked
-    out on read, so a solo night already planned shows the new cap beside the dinner it
-    already had. The cap's hint says "A solo night already planned keeps its dinner, and
-    shows the new time."
+  - **the time beside a solo night's dinner**, MM-20's accepted edge: `Pick::timeAvailable`
+    is worked out on read, so a solo night that has a dinner shows the new cap beside it.
+    **A solo night nothing fitted does not move**: it shows the time its stored reason was
+    judged against (so the night agrees with its own explanation, MM-20) until the next
+    plain plan run tries it again under the new cap. The cap's hint says both, and
+    `SettingsPageTest` pins both.
 
   The lookback and the freezer rule change only the next draw: a new plan, a `--replan`,
   a re-roll, or a night nothing fitted being tried again (MM-6).
+
+- **The server holds the shape, not just the values** (MM-22 review). The form only posts
+  strings and a yes/no, but a hand-built request is answered rather than crashed on:
+  - the walk and each row are put back into a plain list of strings on every update
+    (`StoreWalk::rows()`), so a row posted as a list or an object, or the walk as a keyed
+    object or a string, becomes empty rows the save drops, never a 500 while drawing;
+  - the freezer box is required: a posted null is refused with "Nothing was saved."
+    instead of falling back to yes. The trap was the property's declared default: with
+    `= true`, a null set on the component had come back as `true` by the time `save()`
+    ran, so the default is now null and `mount()` fills it. Saving without touching the box stores a JSON `true`.
 
 - **Validation is plain where it can be.** The lookback and cap are Laravel rules on the
   component, like MM-4's numbers; the walk's tidy, repeat and contains rules are the plain

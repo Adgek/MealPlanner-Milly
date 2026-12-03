@@ -13,7 +13,7 @@
     <form wire:submit="save" class="space-y-6 pb-4">
         <x-form.notices
             :saved="$saved"
-            message="The next plan uses these settings. Dinners already planned stay as they are until someone re-plans or re-rolls them. The cooks’ names, the aisle order and the time on a solo night change on them straight away."
+            message="The next plan uses these settings. Dinners already planned stay as they are until someone re-plans or re-rolls them. The cooks’ names, the aisle order and the time beside a solo night’s dinner change on them straight away."
         />
 
         <x-settings-section
@@ -233,7 +233,7 @@
                     :label="'The most time '.$this->partnerName().' has on her own'"
                     :options="$this->timeBudgetOptions()"
                     :selected="$partnerSoloEffortCap"
-                    :hint="'On a night '.$this->partnerName().' cooks alone, the picker only looks at recipes that fit in this, however much time the week gives the night. A solo night already planned keeps its dinner, and shows the new time.'"
+                    :hint="'On a night '.$this->partnerName().' cooks alone, the picker only looks at recipes that fit in this, however much time the week gives the night. A solo night already planned keeps its dinner and shows the new time beside it. One where nothing fitted keeps the time it was judged against until the next plan tries it again.'"
                 />
             </div>
 
@@ -288,7 +288,7 @@
 
             {{-- The sections already in use, so a typo cannot start a second aisle. --}}
             <datalist id="walk-sections">
-                @foreach ($this->sectionsInUse() as $section)
+                @foreach ($this->sectionsInUse as $section)
                     <option value="{{ $section }}"></option>
                 @endforeach
             </datalist>
@@ -346,7 +346,9 @@
                 </ol>
             @endif
 
-            @if ($this->unplacedSections() !== [])
+            @php($unplaced = $this->unplacedSections())
+
+            @if ($unplaced !== [])
                 <div class="rounded-lg bg-stone-50 p-3">
                     <p class="text-sm text-stone-700">
                         <span class="font-medium">Not on your walk yet.</span>
@@ -354,7 +356,7 @@
                     </p>
 
                     <div class="mt-3 flex flex-wrap gap-2">
-                        @foreach ($this->unplacedSections() as $section)
+                        @foreach ($unplaced as $section)
                             <x-button
                                 wire:key="unplaced-{{ $section }}"
                                 wire:click="addStoreSection({{ \Illuminate\Support\Js::from($section) }})"
@@ -371,7 +373,14 @@
                 </div>
             @endif
 
-            <x-button wire:click="addStoreSection">
+            @if ($walkNote)
+                <p role="status" class="text-sm text-stone-700">{{ $walkNote }}</p>
+            @endif
+
+            <x-button
+                wire:click="addStoreSection"
+                :disabled="count($storeSectionOrder) >= \App\Grocery\StoreWalk::MOST_SECTIONS"
+            >
                 Add a section by name
             </x-button>
 

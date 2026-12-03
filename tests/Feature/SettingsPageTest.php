@@ -2,6 +2,7 @@
 
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
+use App\Enums\NightSelection;
 use App\Enums\Weekday;
 use App\Grocery\GroceryListBuilder;
 use App\Grocery\GrocerySectionOrder;
@@ -13,9 +14,11 @@ use App\Models\Plan;
 use App\Models\PlanNight;
 use App\Models\Recipe;
 use App\Models\Setting;
+use App\Planning\MealPlanner;
 use App\Planning\PlanningRules;
 use App\Settings\HouseholdSettings;
 use Database\Seeders\HouseholdDefaultsSeeder;
+use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -859,7 +862,7 @@ it('says, when it saves, what changes on a plan already out', function () {
         ->call('save')
         ->assertSee('The next plan uses these settings.')
         ->assertSee('Dinners already planned stay as they are until someone re-plans or re-rolls them.')
-        ->assertSee('The cooks’ names, the aisle order and the time on a solo night change on them straight away.');
+        ->assertSee('The cooks’ names, the aisle order and the time beside a solo night’s dinner change on them straight away.');
 });
 
 it('leaves the dinners already planned alone when the picker’s dials change', function () {
@@ -904,4 +907,124 @@ it('re-sorts the list already out by the new walk, and keeps every tick', functi
         ->and($list->lineFor('Lettuce', 'head')->checked)->toBeFalse()
         // Nothing to buy moved, so the after-the-shop warning has nothing new to say.
         ->and($plan->refresh()->grocery_list_changed_at?->toIso8601String())->toBe($stamped?->toIso8601String());
+});
+
+/*
+|--------------------------------------------------------------------------
+| MM-22 review: shapes the form never sends, and the limits it does
+|--------------------------------------------------------------------------
+*/
+
+it('refuses a freezer rule that was left empty rather than reading it as yes', function () {
+    HouseholdSettings::set(HouseholdSettings::KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY, false);
+
+    aSettingsForm(['freezerMealsOnSoloOrChaosNightsOnly' => null])
+        ->call('save')
+        ->assertHasErrors('freezerMealsOnSoloOrChaosNightsOnly')
+        ->assertSee('Nothing was saved.');
+
+    expect(HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly())->toBeFalse();
+});
+
+it('keeps the freezer rule a JSON true when the box was never touched', function () {
+    $this->seed(HouseholdDefaultsSeeder::class);
+
+    Livewire::test(Settings::class)->call('save')->assertHasNoErrors();
+
+    $stored = DB::table('settings')
+        ->where('key', HouseholdSettings::KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY)
+        ->value('value');
+
+    expect(json_decode($stored, flags: JSON_THROW_ON_ERROR))->toBeTrue()
+        ->and(Setting::read(HouseholdSettings::KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY))->toBeTrue();
+});
+
+it('turns a walk row that is not a name into an empty row instead of failing to draw', function () {
+    // The form only ever posts strings. A hand-built request that posts a list
+    // or an object must not reach Blade as one, or the page is a 500.
+    Livewire::test(Settings::class)
+        ->set('storeSectionOrder', ['Produce', 'Meat'])
+        ->set('storeSectionOrder.1', ['Meat', 'Dairy'])
+        ->assertOk()
+        ->assertSet('storeSectionOrder', ['Produce', ''])
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(HouseholdSettings::storeSectionOrder())->toBe(['Produce']);
+});
+
+it('reads a walk posted as a keyed object as the list it should have been', function () {
+    Livewire::test(Settings::class)
+        ->set('storeSectionOrder', ['first' => 'Produce', 'then' => ['nested' => 'x'], 'last' => 'Dairy'])
+        ->assertOk()
+        ->assertSet('storeSectionOrder', ['Produce', '', 'Dairy'])
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(HouseholdSettings::storeSectionOrder())->toBe(['Produce', 'Dairy']);
+});
+
+it('reads a walk posted as a single string as no walk at all, and still draws', function () {
+    Livewire::test(Settings::class)
+        ->set('storeSectionOrder', 'Produce')
+        ->assertOk()
+        ->assertSet('storeSectionOrder', [])
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(HouseholdSettings::storeSectionOrder())->toBe([]);
+});
+
+it('ignores an Add for something that is not a name', function () {
+    Livewire::test(Settings::class)
+        ->set('storeSectionOrder', ['Produce'])
+        ->call('addStoreSection', ['Dairy'])
+        ->assertOk()
+        ->assertSet('storeSectionOrder', ['Produce']);
+});
+
+it('adds sections only up to the forty a walk can hold, and says what was left off', function () {
+    foreach (range(1, 45) as $n) {
+        Ingredient::factory()->create(['store_section' => sprintf('Aisle %02d', $n)]);
+    }
+
+    Livewire::test(Settings::class)
+        ->set('storeSectionOrder', ['Produce'])
+        ->call('addEveryUnplacedSection')
+        ->assertCount('storeSectionOrder', 40)
+        ->assertSet('storeSectionOrder.39', 'Aisle 39')
+        ->assertSee('A walk holds 40 sections, so 6 were left off. They still appear on the list, after your walk, A to Z.')
+        // Full: neither kind of Add can push it past what saves.
+        ->call('addStoreSection', 'Aisle 44')
+        ->call('addStoreSection')
+        ->assertCount('storeSectionOrder', 40)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(HouseholdSettings::storeSectionOrder())->toHaveCount(40);
+});
+
+it('moves the time on a solo night with a dinner, and not on one nothing fitted', function () {
+    // MM-20: the capped time is worked out on read. A night with a dinner shows
+    // the new cap straight away; a night nothing fitted shows the time its
+    // stored reason was judged against until a plan run tries it again.
+    theWeekIs(cook: CookAssignment::Partner, timeBudget: EffortTier::Project60);
+    HouseholdSettings::set(HouseholdSettings::KEY_COOK_NAMES, ['me' => 'Me', 'partner' => 'Milly']);
+
+    // Only an hour-long recipe, so at a 15-minute cap nothing fits.
+    $roast = Recipe::factory()->effort(EffortTier::Project60)->create(['name' => 'Roast']);
+    $plan = (new MealPlanner)->planWindow();
+    (new MealPlanner)->chooseMeal($plan->nights[0], $roast);
+
+    aSettingsForm([
+        'schedule' => aWeekOf(CookAssignment::Partner, EffortTier::Project60),
+        'partnerSoloEffortCap' => EffortTier::Workhorse30->value,
+    ])->call('save')->assertHasNoErrors();
+
+    $picks = (new MealPlanner)->picksFor($plan->refresh());
+
+    expect($picks[0]->mealName)->toBe('Roast')
+        ->and($picks[0]->timeAvailable)->toBe(EffortTier::Workhorse30)
+        ->and($picks[1]->selection)->toBe(NightSelection::NothingFits)
+        ->and($picks[1]->timeAvailable)->toBe(EffortTier::Chaos15);
 });

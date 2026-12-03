@@ -230,8 +230,8 @@ will be "wrong in a way nobody notices until dinner" are unit-tested on their ow
   `freezer_meals_on_solo_or_chaos_nights_only` and changed what the gate reads, see
   "What MM-18 added"). `PlanningRules::fromSettings()`
   reads them, and the picker takes them as plain values so a rule can be tested at
-  a setting the household hasn't chosen. The Settings page (MM-4) can expose them
-  whenever the household wants to turn a dial; nothing breaks until it does.
+  a setting the household hasn't chosen. MM-22 put all three on the Settings page,
+  under "How dinners are picked" (see "What MM-22 added").
 
 - **A solo night narrows the time available, never widens it.** A 60-minute
   Saturday that my partner is on her own for is still a 15-minute night, so she
@@ -478,8 +478,8 @@ database.
   their store. It starts **empty**, because nobody can guess a store's layout, and
   an empty list means alphabetical — which at least puts the same section in the
   same place every week. Sections they haven't named follow the ones they have.
-  Like MM-6's three settings, the Settings page (MM-4) can expose it whenever the
-  household wants to turn the dial; nothing breaks until it does.
+  MM-22 put it on the Settings page as "Your walk round the store" (see "What MM-22
+  added").
 
 - **The list is stored, and making it again preserves the ticks that still mean
   something.** MM-3 decided the checklist is stored rather than recomputed — both
@@ -615,6 +615,10 @@ database.
 | Daily dinner reminder | 3:00 pm |
 | Raw-split fridge life | 2 days |
 | Low freezer stash warning | 2 portions (used by MM-12) |
+| Favourites come back round after | about 21 days (`variety_lookback_days`; 0 means "don't care") |
+| The most time my partner has on her own | 15-min chaos (`partner_solo_effort_cap`) |
+| Freezer meals kept for her solo nights and 15-minute nights | yes (`freezer_meals_on_solo_or_chaos_nights_only`) |
+| Walk round the store | none written down, so the list is A to Z (`store_section_order`) |
 
 ## Parking lot (ideas, not tickets yet)
 
@@ -1618,3 +1622,80 @@ decisions they inherit.
   cannot be made; dry-run saving nothing; `--shopping-date`; and the schedule entry.
   `tests/Feature/Slack/ShoppingDayPostTest.php`: the claim, its release, and that a sent post is
   never released.
+
+## What MM-22 added (the picker's and the list's dials on the Settings page)
+
+MM-6 and MM-7 added four settings and left the page half for later, so the household
+could only change them with SQL. They are now on `/settings`, in MM-4's shape: the same
+Livewire form, the same single transaction, validation that refuses nonsense, and a
+"Right now:" line that reads the values back in words. The page now edits all 13
+settings. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md).
+
+- **The four settings it covers,** which are every row `docs/use-cases.md` tagged MM-22:
+  - `variety_lookback_days`, as "Favourites come back round after about… (days)";
+  - `partner_solo_effort_cap`, as "The most time {her name} has on her own", one of the
+    three tiers. Its hint says what MM-18 made true: it narrows a solo night's time and
+    does not decide whether the freezer is open, so the page does not warn about that;
+  - `freezer_meals_on_solo_or_chaos_nights_only`, as a box ticked by default, "Keep
+    freezer meals for {her name}'s solo nights and 15-minute nights", with "Untick it to
+    let a freezer meal come up on any night." Saved as a real JSON boolean;
+  - `store_section_order`, as "Your walk round the store" (below).
+
+  No new setting, and MM-18's key is used as MM-18 left it.
+
+- **A lookback of 0 is allowed, and it means "don't care how recently we had it".** It is
+  coherent: the weight is `1 + min(days since, lookback)`, so at 0 every dinner that fits
+  gets the same one ticket, stash items included, and last night's dinner is as likely as
+  one never cooked. The rule that nothing repeats inside a window is separate and still
+  holds, and the hint says so. `NightPickerTest` pins the even draw at 0. **The ceiling is
+  90 days.** Past about three months, the weekly vault has every recipe "recent" by the
+  time it comes round again, so a larger number only flattens the draw towards never-
+  cooked. Not an integer, negative or over 90 is refused in words.
+
+- **The walk is an ordered list of free-text names, edited like the shopping days.** Each
+  row is a text field (with the sections in use as suggestions), and Up, Down and Remove
+  buttons, 44px each, so it can be reordered one-handed without dragging. Rules, in
+  `App\Grocery\StoreWalk` (unit-tested):
+  - a name is tidied the way the list reads it (`MergeKey::tidy()`), and a blank row is
+    dropped on save rather than refused, because it carries no meaning;
+  - **one aisle, one place:** "Produce" and "produce " are one aisle to the list (MM-7),
+    so the second is refused, on the later row, with the name in the message. Taking it
+    silently would have let the page accept a walk the list reads differently;
+  - at most 40 sections, 60 characters each (the ingredient editor's limit for a section);
+  - an empty walk is allowed and means A to Z, as MM-7 decided.
+
+- **The sections already in use are offered, not typed from memory.** "Not on your walk
+  yet" lists every section the household's ingredients use, one per aisle, first spelling,
+  plus `Kid backup` when there are kid foods, since those are on every list. They are
+  listed in the order the list will put them (A to Z, after the walk), because the list
+  of them is `GrocerySectionOrder::unnamed()`, which is the list's own `sort()` with the
+  named ones taken out. Each has an Add button, and "Add them all, A to Z" starts a walk
+  that changes nothing until it is rearranged. **A section only pantry basics use is not
+  offered**, because pantry basics are listed under "Check you have" whatever their
+  section says, so nobody walks to it. A section left off the walk still appears on the
+  list, after the walk, as MM-7 decided, and the page says so.
+
+- **"Changes apply to the next plan" was not quite true, so the page now says what is.**
+  Dinners, cooks, times and amounts already planned stay as they are until someone
+  re-plans or re-rolls (MM-4's promise, and the new dials keep it: `SettingsPageTest`
+  saves all three picker dials over a planned window and checks every night is unchanged).
+  But three things are worked out when a plan is read, so they reach a plan already out
+  straight away, and the save banner names them:
+  - the cooks' names (MM-4, `cookLabel()`);
+  - **the aisle order.** `GroceryList::of()` sorts sections on every read, so the stored
+    list is put in the new order the next time it is opened. Nothing is added, removed or
+    unticked, and `grocery_list_changed_at` is not stamped, so no after-the-shop warning
+    fires (`SettingsPageTest` pins all three). That is the right behaviour: a re-ordered
+    list is the point of the setting, and nothing about what to buy has changed;
+  - **the time on a solo night**, MM-20's accepted edge: `Pick::timeAvailable` is worked
+    out on read, so a solo night already planned shows the new cap beside the dinner it
+    already had. The cap's hint says "A solo night already planned keeps its dinner, and
+    shows the new time."
+
+  The lookback and the freezer rule change only the next draw: a new plan, a `--replan`,
+  a re-roll, or a night nothing fitted being tried again (MM-6).
+
+- **Validation is plain where it can be.** The lookback and cap are Laravel rules on the
+  component, like MM-4's numbers; the walk's tidy, repeat and contains rules are the plain
+  class above. Messages use her name as typed on the form, as the week's pickers do.
+

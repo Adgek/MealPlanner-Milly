@@ -74,6 +74,29 @@ final class GrocerySectionOrder
     }
 
     /**
+     * The sections of a list that the household's walk leaves out, in the order
+     * the list will put them: after the walk, alphabetically, the odds and ends
+     * last.
+     *
+     * This is sort() with the named ones taken out, rather than an ordering of
+     * its own, so what the Settings page says about them (MM-22) is what the
+     * list does. One entry per aisle, under its first spelling, tidied, because
+     * the page offers them as names to add.
+     *
+     * @param  array<int, string>  $sections
+     * @return array<int, string>
+     */
+    public function unnamed(array $sections): array
+    {
+        $left = array_filter(
+            $this->sort($sections),
+            fn (string $section) => ! in_array(MergeKey::normalise($section), $this->preferred, true),
+        );
+
+        return array_values(array_map(fn (string $section) => MergeKey::tidy($section), $left));
+    }
+
+    /**
      * Where a section sorts: the household's own order first, then everything
      * else alphabetically, then the unsectioned leftovers.
      *

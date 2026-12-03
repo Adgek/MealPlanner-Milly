@@ -129,7 +129,8 @@ flowchart LR
         prep(["Set the weekly prep block<br/>built · MM-4"])
         times(["Set dinner, plan-post and reminder<br/>times, and the time zone<br/>built · MM-4"])
         rules(["Set the raw-split fridge life<br/>and the low-stash warning<br/>built · MM-4"])
-        dials(["Turn the picker's and the<br/>list's four other dials<br/>planned · MM-22"])
+        dials(["Set how often favourites come back,<br/>her time on her own and the freezer rule<br/>built · MM-22"])
+        aislesetting(["Write down the walk<br/>round the store<br/>built · MM-22"])
         twoblocks(["Have two prep blocks in a week<br/>idea"])
     end
 
@@ -140,6 +141,7 @@ flowchart LR
     cooks --> times
     cooks --> rules
     cooks --> dials
+    cooks --> aislesetting
     cooks --> twoblocks
 
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
@@ -147,8 +149,7 @@ flowchart LR
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks actor
-    class names,week,shop,prep,times,rules built
-    class dials planned
+    class names,week,shop,prep,times,rules,dials,aislesetting built
     class twoblocks idea
 ```
 
@@ -160,7 +161,8 @@ flowchart LR
 | The weekly prep block | built · MM-4 | `/settings` → "The prep block", a weekday and a start/end |
 | Dinner time, plan-post time, daily reminder time, time zone | built · MM-4 | `/settings` → "When things happen". The plan-post time is read by the shopping-day post (MM-9). The dinner and reminder times are **stored and read by nothing yet** (MM-13) |
 | Raw-split fridge life, low freezer stash warning | built · MM-4 | `/settings` → "Planning rules" |
-| Variety lookback, partner's solo cap, freezer-on-solo-or-chaos-nights, store aisle order | planned · MM-22 | The settings exist and the engine reads them (`PlanningRules::fromSettings()`, `GrocerySectionOrder`); the page has no control for them — only the two above appear under "Planning rules" |
+| Variety lookback, partner's solo cap, freezer-on-solo-or-chaos-nights | built · MM-22 | `/settings` → "How dinners are picked", with a "Right now:" line in words. A lookback of 0 means "don't care how recently we had it"; 0–90 days. Read by `PlanningRules::fromSettings()`. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md) |
+| The order of the aisles | built · MM-22 | `/settings` → "Your walk round the store": rows with Up, Down and Remove, and the sections the recipes already use offered as buttons. Read by `GrocerySectionOrder`. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md) |
 | Two prep blocks in one week | idea | `docs/decisions.md` (MM-4) says the setting has to become a list "in its own ticket". No ticket exists |
 
 ---
@@ -298,7 +300,7 @@ flowchart LR
         tick(["Cross items off at the fridge,<br/>both phones seeing one tick<br/>built · MM-8"])
         split(["Read the raw-split note on a line<br/>planned · MM-11"])
         proj(["Buy for a kitchen project that is due<br/>planned · MM-12"])
-        aisles(["Set the order of the aisles<br/>planned · MM-22"])
+        aisles(["Walk the store in<br/>the household's own order<br/>built · MM-22"])
     end
 
     me --> list
@@ -316,8 +318,8 @@ flowchart LR
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class me,cooks actor
-    class list,merge,kid,basics,warn,tick built
-    class split,proj,aisles planned
+    class list,merge,kid,basics,warn,tick,aisles built
+    class split,proj planned
 ```
 
 | Use case | State | Where it lives |
@@ -334,7 +336,7 @@ flowchart LR
 | The list is kept in step when a dinner changes | built · MM-7, MM-24 | `MealPlanner` makes the list again after the dinner is saved, so no caller has to remember, and a list that cannot be made cannot take the dinner change with it. A list that cannot be made is said so on the page. Demo: [`docs/demos/MM-24.md`](demos/MM-24.md) |
 | Read "use half, put the rest back raw" on a line | planned · MM-11 | Not written |
 | Buy the ingredients for a project that is due | planned · MM-12 | Verified absent: both seeded projects read "due now", and none of their ingredients — carrots, celery, cannellini beans, stock, small pasta — appear in `milly:groceries`. The `ingredients` table is already polymorphic for it |
-| Walk the store in the household's own aisle order | planned · MM-22 | `GrocerySectionOrder` honours `store_section_order`; the setting starts empty, which means alphabetical, and no page can set it |
+| Walk the store in the household's own aisle order | built · MM-22 | Set on `/settings` → "Your walk round the store"; `GrocerySectionOrder` honours it on every read, so the list already out is re-sorted with its ticks kept. Empty, the default, means A to Z; a section left off still appears, after the walk. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md) |
 
 ---
 
@@ -508,7 +510,7 @@ flowchart LR
 | `php artisan milly:plan` | The whole planner: the window, the picks, the reasons |
 | `php artisan milly:groceries` | The whole list: merged and sectioned; ticked on `/plan` |
 | `php artisan milly:post-plan` | The shopping-day post: `--dry-run` prints it, `--now` and `--shopping-date` send it, and the scheduler sends the due one (MM-9) |
-| `/settings` | Every household value except MM-22's four dials |
+| `/settings` | Every household value: all 13 settings and the weekly cook schedule (MM-4, MM-22) |
 | `/recipes` + 3 editor routes | The vault, the bulk packs, the ingredients, the prep steps |
 | `/kitchen` + 2 editor routes | The projects and the stash counts |
 | `/kid-foods` | The off-ramp inventory |

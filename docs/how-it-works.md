@@ -230,8 +230,8 @@ flowchart LR
 
     subgraph save["Settings::save()"]
         direction TB
-        tidy["tidyInput<br/>trim names, times to HH:MM"]
-        val["validate<br/>7 nights, 1 to 7 distinct shopping days,<br/>prep ends after it starts, real time zone"]
+        tidy["tidyInput<br/>trim names, times to HH:MM,<br/>drop blank aisles"]
+        val["validate<br/>7 nights, 1 to 7 distinct shopping days,<br/>prep ends after it starts, real time zone,<br/>lookback 0 to 90, each aisle once"]
         tx["one DB transaction"]
         tidy --> val --> tx
     end
@@ -241,7 +241,7 @@ flowchart LR
     hs["HouseholdSettings<br/>typed getters + defaults"]
 
     page --> save
-    tx -- "9 keys via set()" --> settings
+    tx -- "13 keys via set()" --> settings
     tx -- "saveTheWeek()" --> week
     settings --> hs
 
@@ -257,11 +257,16 @@ flowchart LR
     class unread notbuilt
 ```
 
-- **The page edits 9 of the 13 settings.** `variety_lookback_days`,
-  `partner_solo_effort_cap`, `freezer_meals_on_solo_or_chaos_nights_only` (MM-18
-  renamed it from `freezer_meals_on_chaos_nights_only`) and
-  `store_section_order` are seeded and read by the engine, and nothing writes them
-  (MM-22 puts them on the page).
+- **The page edits all 13 settings.** MM-22 added the last four:
+  `variety_lookback_days`, `partner_solo_effort_cap`,
+  `freezer_meals_on_solo_or_chaos_nights_only` (under "How dinners are picked") and
+  `store_section_order` (under "Your walk round the store"). The aisle-order rules
+  that are plain logic live in `App\Grocery\StoreWalk` and
+  `GrocerySectionOrder::unnamed()`.
+- **Three settings reach a plan already out, because they are applied on read:** the
+  cooks' names (`cookLabel()`), the aisle order (`GroceryList::of()` sorts on every
+  read) and the solo cap (`Pick::timeAvailable`, MM-20). No dinner, tick or amount
+  moves; the page's save banner says so.
 - **The plan-post time is read by the shopping-day post** (`PlanPost`, MM-9), on every
   minute's run, so a change on the Settings page takes effect without a restart.
 - **Three settings are written and never read**: the dinner time, the daily reminder time

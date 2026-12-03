@@ -465,6 +465,31 @@ it('treats anything older than the lookback as equally overdue', function () {
         ->and($chosen['Three months ago'])->toBeGreaterThan(60);
 });
 
+it('stops caring how recently a meal was cooked when the lookback is zero', function () {
+    // MM-22 lets the household set the lookback to 0 on the Settings page, and
+    // says it means "don't care about variety". This is what makes that true:
+    // every meal that fits gets the one ticket, so last night's dinner is as
+    // likely as one never cooked. The no-repeat-in-a-window rule is separate
+    // and still holds.
+    $chosen = ['Cooked yesterday' => 0, 'Never cooked' => 0];
+
+    for ($seed = 1; $seed <= 400; $seed++) {
+        $pick = (new NightPicker(theRules(varietyLookbackDays: 0)))->pick(
+            aNight('2026-01-20'),
+            new MealPool([
+                aRecipe(1, lastCookedOn: '2026-01-19', name: 'Cooked yesterday'),
+                aRecipe(2, name: 'Never cooked'),
+            ]),
+            new SeededRandom($seed),
+        );
+
+        $chosen[(string) $pick->mealName]++;
+    }
+
+    expect($chosen['Cooked yesterday'])->toBeGreaterThan(160)
+        ->and($chosen['Never cooked'])->toBeGreaterThan(160);
+});
+
 it('still produces dinner when every recipe was cooked today', function () {
     $pick = (new NightPicker(theRules()))->pick(
         aNight('2026-01-20'),

@@ -4,8 +4,8 @@
 which classes a request passes through, in what order, what each one reads and
 writes, and where the rules and the transactions sit. Each section is one part of the
 system, in the order the data flows: the runtime, the tables, the settings, the vault,
-the planner, the grocery list, the shopping-day post, and then where the parts that aren't
-built yet plug in.
+the planner, the grocery list, the shopping-day post, the kitchen dashboard, and then
+where the parts that aren't built yet plug in.
 
 Read the diagrams with this key:
 
@@ -251,7 +251,8 @@ flowchart LR
     hs --> render["Anything shown to a person<br/>cookLabel(), the time zone"]
     hs --> provider["AppServiceProvider<br/>scheduler time zone"]
     hs --> post["plan_post_time<br/>read by the shopping-day post<br/>MM-9"]
-    hs --> unread["dinner_time · daily_dinner_reminder_time ·<br/>prep_block<br/>read by nothing yet<br/>MM-13"]
+    hs --> dash["dinner_time · prep_block · shopping_times<br/>read by the kitchen dashboard<br/>MM-14"]
+    hs --> unread["daily_dinner_reminder_time<br/>read by nothing yet<br/>MM-13"]
 
     classDef notbuilt fill:#f4f4f5,stroke:#71717a,color:#52525b,stroke-dasharray: 4 3
     class unread notbuilt
@@ -269,8 +270,10 @@ flowchart LR
   moves; the page's save banner says so.
 - **The plan-post time is read by the shopping-day post** (`PlanPost`, MM-9), on every
   minute's run, so a change on the Settings page takes effect without a restart.
-- **Three settings are written and never read**: the dinner time, the daily reminder time
-  and the prep block. They are waiting for the reminders (MM-13).
+- **The dinner time and the prep block are read by the kitchen dashboard** (MM-14): the
+  dinner time is when a prep step's lead time is counted back from, the prep block is
+  "next prep block". **The daily reminder time is the one setting written and never
+  read**; it is waiting for the reminders (MM-13).
 - **`cookLabel()`** is how a cook becomes a name on screen: the household's name for
   `me` and `partner`, the enum's own label for `together` and `nobody`. Names are
   applied when something is shown, never stored in a plan, so renaming a cook renames
@@ -686,7 +689,47 @@ flowchart TD
 - **`--dry-run`** runs the same composing inside a transaction it rolls back, so it prints
   exactly what a send would, and saves and sends nothing.
 
-## 8. Where the parts that aren't built plug in
+## 8. The kitchen dashboard
+
+`/dashboard` (`App\Livewire\KitchenDashboard`) is a read-only page for the tablet. It
+draws everything from one value, `App\Dashboard\KitchenBoard`, read inside
+`HouseholdSettings::readingOnce()` so that every setting costs one query between them,
+and redraws itself with `wire:poll.30s.keep-alive`. It writes nothing.
+
+```mermaid
+flowchart TD
+    poll(["wire:poll every 30 s<br/>(no state: the date is read fresh)"]) --> once["HouseholdSettings::readingOnce()<br/>1 query: every setting"]
+    once --> board["KitchenBoard::read(now)"]
+    board --> today["today = CalendarDate::in(now, time_zone)<br/>the kitchen's date, not UTC's"]
+    board --> nights[("plan_nights, today → today + 9<br/>+ recipe.prepSteps, freezerItem<br/>4 queries")]
+    nights --> cards["NightCardBuilder::for(night, Pick)<br/>the same card /plan and the Slack post use"]
+    nights --> tasks["PrepReminders::tasksFrom()<br/>prep steps and thaws as AheadTasks"]
+    tasks --> due["AheadOfDinner::dueOn(tasks, day)<br/>dinner_time − lead hours, on the kitchen clock"]
+    board --> blocks["NextBlocks<br/>next shop, next prep block, from Settings"]
+    blocks --> nextplan[("plans + its nights<br/>for the next shop: 2 queries")]
+    board --> proj[("kitchen_projects: 1 query<br/>KitchenProject::dueOn()")]
+    board --> stash[("freezer_items in the vault: 1 query<br/>FreezerItem::isRunningLow()")]
+    cards --> view["kitchen-dashboard.blade.php<br/>layouts/kiosk.blade.php"]
+    due --> view
+    blocks --> view
+    proj --> view
+    stash --> view
+```
+
+- **Nine queries a refresh, whatever the data.** Settings (1), the nights and what hangs
+  off them (4), the next shop's plan and its nights (2), projects (1), the stash (1).
+  None of them grows with the vault, the history or the number of plans;
+  `KitchenDashboardTest` counts them against a year of data.
+- **The rules are plain classes**, unit-tested with no database: `AheadOfDinner` (which
+  day a prep step or a thaw is due), `NextBlocks` (when the next shop and prep block
+  are), and the wording on `DueAhead`. `PrepReminders` is the one door that reads the
+  plan for them, and the one MM-13 should call.
+- **The kiosk layout recovers by itself.** A poll answered with an error is swallowed
+  (no "page expired" box, no error modal), and the page asks for itself every 30
+  seconds until the app answers, then reloads. A poll that cannot reach the app at all
+  is left to the next poll.
+
+## 9. Where the parts that aren't built plug in
 
 Everything in this diagram's dashed boxes is missing. Everything solid already
 exists and is waiting for it, so each future ticket is mostly wiring.
@@ -709,7 +752,8 @@ flowchart LR
 
     planpage["Plan page<br/>MM-8"]
     remind["Dinner, prep and thaw reminders<br/>MM-13"]
-    dash["Kitchen dashboard<br/>MM-14"]
+    dash["Kitchen dashboard<br/>MM-14 · built"]
+    rule["AheadOfDinner, PrepReminders,<br/>NextBlocks<br/>MM-14 · built"]
     done["Project done button,<br/>project ingredients on the list,<br/>low-stash warning<br/>MM-12"]
     sched(["scheduler"])
     slack(["Slack"])
@@ -720,23 +764,25 @@ flowchart LR
     sched -.-> remind
     remind -.-> nights
     remind -.-> offramp
-    remind -.-> prep
-    remind -.-> thaw
+    remind -.-> rule
     remind -.-> times
     remind -.-> slack
-    dash -.-> nights
-    dash -.-> offramp
+    dash --> nights
+    dash --> offramp
+    dash --> rule
+    rule --> prep
+    rule --> thaw
     done -.-> proj
     done -.-> low
 
     classDef notbuilt fill:#f4f4f5,stroke:#71717a,color:#52525b,stroke-dasharray: 4 3
-    class remind,dash,done,slack notbuilt
+    class remind,done,slack notbuilt
 ```
 
 | Ticket | What it calls or reads that already exists |
 | --- | --- |
 | **MM-8** plan page | Built: all six `MealPlanner` night methods, `GroceryListBuilder::currentFor()`, `PlanGroceryItem::check()`, `Plan::groceryListChangedAfterShopping()` |
-| **MM-13** reminders | `plan_nights` for tonight, the kid off-ramp columns, `recipe_prep_steps.lead_time_hours` (`RecipePrepStep::isAheadOfTheDay()` has no caller), `freezer_items.thaw_lead_time_hours`, the reminder-time settings |
-| **MM-14** dashboard | The same night data as MM-13, rendered as a page with `wire:poll` |
+| **MM-13** reminders | `NightCardBuilder` for tonight's dinner, cook and off-ramp; **`PrepReminders::fromSettings()->dueOn($today, $tomorrow)`** for the prep and thaw nudges (`DueAhead::isAheadOfTheDay()` picks out the upstream ones); `NextBlocks` for the shopping and prep blocks; `HouseholdSettings::readingOnce()`; the reminder-time settings. `RecipePrepStep::isAheadOfTheDay()` is superseded by the rule (see MM-14 in `decisions.md`) |
+| **MM-14** dashboard | Built: `/dashboard`, see section 8 |
 | **MM-12** projects | `KitchenProject::dueOn()` (only the Kitchen page's label reads it), `produces_portions`, `FreezerItem::isRunningLow()`, and the recipe-only filter in `GroceryListBuilder::needsByRecipe()` to widen to projects |
 | **MM-11** bulk pairing | `bulk_ingredients`, its fridge life (`BulkIngredient::fridgeLifeDays()`), and the recipes' tags. It has to bend `NightPicker`'s weighted draw rather than replace it |

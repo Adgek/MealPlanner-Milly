@@ -1819,3 +1819,113 @@ for the nights of the plan it was replacing. Both are fixed. Demo:
   midnight. Two hand-picked nights of one recipe are two rows, two plans holding one dinner on
   one date are one, and freezer nights and nights off stay out. The earlier tests in
   `MealPlannerTest`, `PastNightsTest` and `OneDinnerPerNightTest` pass unchanged.
+
+## What MM-14 added (the kitchen dashboard)
+
+`/dashboard` is the page the spare tablet by the fridge keeps open (MM-1, row 5): the
+week at a glance, read from across the room, with nothing to tap and nothing to sign in
+to. Demo: [`docs/demos/MM-14.md`](demos/MM-14.md).
+
+- **The route is `/dashboard`, named `dashboard`.** Not under `/kitchen`, which is the
+  projects and stash editor (MM-15), and not named `kitchen-*`, because the Kitchen tab
+  marks itself on `routeIs('kitchen*')`. It is the sixth link in the navigation, and the
+  one link that is a full page load rather than `wire:navigate`: it has its own layout,
+  and the recovery script below must not follow the household back to a phone page.
+
+- **It says what `/plan` says, because a night is the same card.** Tonight and the rest of
+  the week are `NightCardBuilder::for($night, Pick::fromPlanNight($night, $rules))`, as
+  on `/plan` and in MM-9's post: the household's name for the cook, `timeLabel()` (MM-20:
+  "15-min chaos (capped from 60-min+ project)", never the budget alone), the kid off-ramp,
+  the planner's note and the household's own reason as two things. A night off reads
+  "Night off" with `Pick::describe()`'s "Nobody cooking — …" under it; a night nothing
+  fitted shows "Nothing fits", the reason and `NightCard::deadEndAdvice()`.
+
+- **"Tonight" is the kitchen's date, read on every redraw.** `CalendarDate::in(now,
+  time_zone)`, so at 7:30 pm in Toronto (already tomorrow in UTC) it is still tonight,
+  and at midnight in the kitchen the next poll shows the new day. The component holds
+  no date, window or plan id between polls; there is nothing to go stale.
+
+- **What it shows, and from where:**
+  - *the rest of the week:* the six nights after tonight (`KitchenBoard::NIGHTS_AFTER_TONIGHT`
+    — a screen size, not a household value), read by date from `plan_nights` (one row
+    per night, MM-6), with a "Shopping Sun 6 Dec, 10:00 am" line where
+    `ShoppingCalendar::windowCovering()` says the next shop's nights begin. A window is at
+    most seven nights, so the rest of the current window always fits. A date with no row
+    reads "Not planned yet";
+  - *prep today and tomorrow:* below;
+  - *the next shop and prep block:* `App\Reminders\NextBlocks`, from `shopping_times` and
+    `prep_block`. A shop stays "next" through the minute it starts, then the next one
+    is; a prep block stays "next" ("Now, until 9:00 pm") until it ends. Under the shop:
+    the nights its plan holds (`NightRuns`, MM-20), or "No plan yet for …";
+  - *projects due:* `KitchenProject::dueOn()` on the kitchen's date, oldest first, "never
+    done" / "due today" / "due since Fri 9 Jan", and the next one coming when none is.
+    **Read-only:** the done button, a due project landing on the prep block and its
+    ingredients on the list are MM-12's. The view marks the spot;
+  - *the freezer stash:* every item in the vault (`inTheVault()`, so a retired one is not
+    counted) with `portions_left`, marked "low" by `FreezerItem::isRunningLow()`. All
+    zero, or nothing kept, is "The freezer stash is empty."
+
+- **The prep and thaw rule (for MM-13): start at dinner time on the night, less the lead
+  time in real hours; it is due on the kitchen day that moment falls on.**
+  `App\Reminders\AheadOfDinner`, plain PHP, unit-tested:
+  - a recipe's prep step uses `recipe_prep_steps.lead_time_hours`, a freezer meal's
+    thaw uses `freezer_items.thaw_lead_time_hours` ("Move Frozen minestrone from the
+    freezer to the fridge"). A lead time of 0 is part of cooking and never a reminder;
+  - so with dinner at 6:00 pm, Wednesday's 24-hour soak is due **Tuesday, start by
+    6:00 pm**; a two-hour marinade **Wednesday, by 4:00 pm**; a 24-hour thaw the evening
+    before. That is the "thaw reminder the night before" proposed above, worked out from
+    the data rather than assumed;
+  - **real hours across a clock change:** a 24-hour soak for a Sunday dinner on the
+    spring-forward weekend starts at 5:00 pm Saturday on the kitchen clock;
+  - **the day is the kitchen's:** 11:00 pm in Toronto is the 12th even though UTC says
+    the 13th;
+  - `DueAhead::isAheadOfTheDay()` is true when the start falls on an earlier day than the
+    dinner, read from the real start. That is **the "upstream prep nudge" MM-13 owes**.
+    It supersedes `RecipePrepStep::isAheadOfTheDay()` (lead ≥ 24 hours), which ignores
+    dinner time — a 20-hour step before a 6:00 pm dinner starts the evening before. The
+    old method is left in place, still with no caller;
+  - leads are capped at 168 hours by the editors, and the cap now lives at
+    `AheadOfDinner::LONGEST_LEAD_HOURS` (the recipe editor and the stash form read it),
+    so `lastNightToRead()` always reads far enough ahead.
+
+  **MM-13 calls `PrepReminders::fromSettings()->dueOn($today, $tomorrow)`**: one read of
+  the nights (three queries) and the rule, keyed by date. The dashboard reads its nights
+  once for everything and calls `PrepReminders::tasksFrom()` and the rule itself.
+
+- **A refresh is nine queries, whatever the data.** `HouseholdSettings::readingOnce(fn)`
+  is new: it reads every setting in one query for the length of the call (a `set()`
+  inside it is seen; nothing outside it is cached; it lets go on an exception). Without
+  it each `cookLabel()` was a query per card. The rest is one read of the nights plus
+  three eager loads, two for the next shop's plan, one for projects, one for the stash.
+  `KitchenDashboardTest` counts the statements of one poll with a small week and with a
+  year of plans, history, a 40-recipe vault with prep steps, 12 stash items and 10
+  projects, and requires the same count, at most 10, with one `settings` query. What
+  kinds of dinner there are can skip an eager load (no freezer night, no freezer query);
+  how many there are never adds one.
+
+- **It refreshes itself and recovers by itself.**
+  - `wire:poll.30s.keep-alive`. Livewire skips 19 polls in 20 while the browser says the
+    page is hidden; a kiosk browser with a dimmed screen may say that, and the board must
+    be current the moment someone looks. Walked: the poll fires every 30 seconds in a
+    browser and showed a night changed from the command line with nobody touching it.
+  - The kiosk layout swallows a poll answered with an error — no "This page has expired"
+    box, no error modal waiting for a tap — and asks for the page until it gets a 200,
+    then reloads. Walked: with the database stopped the poll got a 500, the page kept the
+    last good board, and it reloaded itself within a minute of the database coming back.
+    A poll that cannot reach the app at all (wifi, the machine off) is left alone and the
+    next poll tries again.
+
+- **Laid out for 1280×800 landscape, one screen, no scrolling.** A dark kiosk layout
+  (`layouts/kiosk.blade.php`) with no navigation, tonight's dinner at 60 px, the rest at
+  20–30 px. The page is exactly one screen high (`h-dvh`, `overflow-hidden`): nobody is
+  there to scroll it, so a week too long to fit loses its furthest nights at the bottom
+  of "The rest of the week", never tonight. Prep shows two items a day, projects three
+  and the stash five, each with "and N more". Checked at 1280×800 in headless Chrome
+  with a capped solo night, a household note, a two-line freezer dinner, a night off and
+  two shops in the week. **The real tablet, its browser's full-screen or kiosk mode and
+  the screen staying awake have not been checked**; they are the household's.
+
+- **Deliberately not here:** marking a project done, a due project reaching the prep block
+  and the list, and the low-stash warning as a nudge (MM-12); the reminders as Slack posts
+  (MM-13); anything to tap. The dashboard writes nothing, and does not catch meal history
+  up (MM-21 leaves that to planning).

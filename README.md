@@ -56,11 +56,21 @@ Working today:
   `--resend`. The link opens on home wifi, not on mobile data. Nothing has
   been posted to a real channel yet: that check is the household's (see
   [Slack](#the-shopping-day-post-slack)).
+- **The kitchen dashboard** for the tablet by the fridge (`/dashboard`, MM-14): tonight's
+  dinner, who is cooking and how the kids get fed, in letters you can read across the
+  room; the rest of the week, with the shops marked; what to prep or thaw today and
+  tomorrow ("Soak the beans — start by 6:00 pm, for Chili tomorrow"); the next shop and
+  prep block; the projects that are due and the freezer stash. Nothing to tap and nothing
+  to sign in to: it redraws itself every 30 seconds, rolls over to the new day at
+  midnight, and reloads itself if the app was down. Open it on the tablet in the
+  browser's full-screen or kiosk mode with the screen set to stay awake. Not yet tried on
+  the real tablet.
 
 Not here yet:
 
-- **The daily dinner and prep reminders** (MM-13), the **kitchen dashboard** for the
-  tablet (MM-14) and the **alert when a post never went out** (MM-10) are all ahead.
+- **The daily dinner and prep reminders in Slack** (MM-13) and the **alert when a post
+  never went out** (MM-10) are ahead. The prep and thaw rule MM-13 will post is already
+  the one the dashboard shows.
   The only scheduled job today is the shopping-day post.
 - **Bulk-pack pairing** (MM-11) and **kitchen projects reaching the plan and the
   list** (MM-12) are not in the picker yet.
@@ -285,7 +295,7 @@ bugs. Wait for a run to finish before starting another.
 ## Layout
 
 ```
-app/Livewire/            Livewire page components (Plan, Recipes, Kitchen, Settings, the editors)
+app/Livewire/            Livewire page components (Plan, Recipes, Kitchen, Settings, the editors, KitchenDashboard)
 app/Planning/            The meal picker: one class per rule, no database (MM-6)
 app/Grocery/             The grocery list: the merge, the sections, the text (MM-7)
 app/Review/              What the plan page shows and says about one night (MM-8)
@@ -293,14 +303,17 @@ app/Vault/               What retiring or removing a recipe does to a plan (MM-1
 app/Settings/            HouseholdSettings: every setting's default in one place
 app/Console/Commands/    milly:plan, milly:groceries and milly:post-plan
 app/Slack/              The shopping-day post: when it is due, its text, the Slack call (MM-9)
+app/Reminders/           What to prep or thaw on which day, and when the next shop and prep block are (MM-14)
+app/Dashboard/           Everything the kitchen dashboard shows, read in one go (MM-14)
 config/                  Laravel config; livewire.php, database.php and app.php are tweaked
 database/migrations/     Laravel's own tables, then the household's (MM-3 onwards)
 docker/                  Dockerfile support: Apache vhost, php.ini, entrypoint, MySQL init
 resources/views/
   layouts/app.blade.php  The shared shell: head, header, nav, footer
+  layouts/kiosk.blade.php The tablet's shell: no chrome, dark, reloads itself after an error (MM-14)
   components/            Blade components (navigation, page-heading, buttons, form fields, panels)
   livewire/              The page templates
-routes/web.php           / redirects to /plan; the five nav pages and five editors
+routes/web.php           / redirects to /plan; the six nav pages and five editors
 routes/console.php       Where scheduled work gets declared
 tests/Unit/              No framework, no database. Planning logic goes here
 tests/Feature/           Boots the app and hits MySQL
@@ -314,6 +327,14 @@ grocery list with checkboxes that both phones share. A night can be re-rolled,
 locked, given a dinner by hand, handed to a different cook for that date only or
 marked a night off; a night that has gone by is read-only. It refreshes itself
 every ten seconds, so the other phone's ticks arrive without a reload.
+
+**`/dashboard` is the page the tablet keeps open** (MM-14). Tonight, the rest of the
+week, the prep and thaws due today and tomorrow, the next shop and prep block, the
+projects that are due and the freezer stash, sized for a 1280×800 landscape screen
+read from across the room. It has nothing to tap, redraws itself every 30 seconds,
+and reloads itself once the app answers again after an outage. On the tablet: open
+`http://<the home machine>:<APP_PORT>/dashboard`, switch the browser to full screen or
+kiosk mode (or add it to the home screen), and set the screen never to sleep.
 
 ## Troubleshooting
 

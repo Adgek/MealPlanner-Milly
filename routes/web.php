@@ -3,6 +3,7 @@
 use App\Livewire\BulkIngredients;
 use App\Livewire\KidFoods;
 use App\Livewire\Kitchen;
+use App\Livewire\KitchenDashboard;
 use App\Livewire\Plan;
 use App\Livewire\ProjectEditor;
 use App\Livewire\RecipeEditor;
@@ -48,3 +49,11 @@ Route::get('/kitchen/projects/{project}/edit', ProjectEditor::class)->name('kitc
 Route::get('/kid-foods', KidFoods::class)->name('kid-foods');
 
 Route::get('/settings', Settings::class)->name('settings');
+
+/*
+ * The kitchen dashboard (MM-14): the tablet by the fridge keeps this one URL open,
+ * full screen, with nothing to tap. Not under /kitchen, which is the projects and
+ * stash editor, and named `dashboard` so the Kitchen tab's `kitchen*` match does
+ * not light up for it.
+ */
+Route::get('/dashboard', KitchenDashboard::class)->name('dashboard');

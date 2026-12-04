@@ -9,6 +9,10 @@
     (a single recipe, a single project, the bulk ingredients) are reached from
     their list page instead, so this stays readable on a phone. `match` is the
     route pattern that keeps the parent tab marked while you are in one of them.
+
+    The kitchen dashboard (MM-14) is a full page load, not `wire:navigate`: it has
+    its own chrome-less layout for the tablet, and the self-recovering poll that
+    goes with it must not ride along when you navigate back to a phone page.
 --}}
 @php
     $links = [
@@ -17,6 +21,7 @@
         ['route' => 'kitchen', 'label' => 'Kitchen', 'match' => 'kitchen*'],
         ['route' => 'kid-foods', 'label' => 'Kid foods', 'match' => 'kid-foods'],
         ['route' => 'settings', 'label' => 'Settings', 'match' => 'settings'],
+        ['route' => 'dashboard', 'label' => 'Dashboard', 'match' => 'dashboard', 'navigate' => false],
     ];
 @endphp
 
@@ -26,7 +31,7 @@
 
         <a
             href="{{ route($link['route']) }}"
-            wire:navigate
+            @if ($link['navigate'] ?? true) wire:navigate @endif
             @if ($active) aria-current="page" @endif
             class="rounded-md px-3 py-2 text-sm font-medium transition
                 {{ $active

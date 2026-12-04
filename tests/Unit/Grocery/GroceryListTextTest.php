@@ -159,3 +159,11 @@ it('heads the post with the nights the plan holds, not the span around them', fu
 
     expect($text)->toStartWith("Groceries for Sun 11 Jan\nMon 12 Jan and Wed 14 Jan, 2 nights");
 });
+
+it('prints a split pack’s line with the night of each half (MM-11)', function () {
+    $text = GroceryListText::render(GroceryList::of([
+        aStoredLine('Ground beef', 2, 'lb', 'Meat', meals: ['Beef Bulgogi Mon', 'White Boy Tacos Tue']),
+    ]));
+
+    expect($text)->toBe("Meat\n[ ] Ground beef — 2 lb (Beef Bulgogi Mon, White Boy Tacos Tue)");
+});

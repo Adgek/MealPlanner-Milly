@@ -388,8 +388,8 @@ will be "wrong in a way nobody notices until dinner" are unit-tested on their ow
   did and why a night came out empty. Anything it shows a person goes through
   `HouseholdSettings::cookLabel()`.
 
-- **Still out:** bulk-buy pairing (MM-11) and kitchen projects (MM-12) both change
-  the picker, and MM-11's ticket says not to run the two at once.
+- **Still out:** kitchen projects (MM-12), which change the picker. Bulk-buy pairing
+  is in: see "What MM-11 added".
 
 ### What MM-7 added (the grocery list)
 
@@ -555,7 +555,8 @@ database.
   Anything it shows a person goes through `HouseholdSettings::cookLabel()`.
 
 - **Deliberately not here:** pantry tracking (the household crosses items off by
-  hand — AppPlan.md is explicit), bulk-buy split notes (MM-11), and a due kitchen
+  hand — AppPlan.md is explicit), bulk-buy split notes (MM-11 added them on the
+  line's `meals`; see "What MM-11 added"), and a due kitchen
   project's ingredients (MM-12). The ingredients table is polymorphic precisely so
   MM-12 can add a project's needs to the same merge; MM-7 reads the recipe side
   only, because deciding when a project is due is MM-12's job.
@@ -1901,7 +1902,8 @@ to. Demo: [`docs/demos/MM-14.md`](demos/MM-14.md).
   year of plans, history, a 40-recipe vault with prep steps, 12 stash items and 10
   projects, and requires the same count, at most 10, with one `settings` query. What
   kinds of dinner there are can skip an eager load (no freezer night, no freezer query);
-  how many there are never adds one.
+  how many there are never adds one. *MM-11 added one more, and four more on a board
+  showing a dinner with a bulk pack; see "What MM-11 added".*
 
 - **It refreshes itself and recovers by itself.**
   - `wire:poll.30s.keep-alive`. Livewire skips 19 polls in 20 while the browser says the
@@ -1929,3 +1931,144 @@ to. Demo: [`docs/demos/MM-14.md`](demos/MM-14.md).
   and the list, and the low-stash warning as a nudge (MM-12); the reminders as Slack posts
   (MM-13); anything to tap. The dashboard writes nothing, and does not catch meal history
   up (MM-21 leaves that to planning).
+
+## What MM-11 added (bulk-buy pairing, the raw split)
+
+Two dinners in one window that share a bulk pack now split it: one big pack is bought,
+half goes into the first dinner and the raw half back in the fridge for the second
+(AppPlan.md, "Bulk Ingredient Synergy"). Demo: [`docs/demos/MM-11.md`](demos/MM-11.md).
+
+- **The rule is one plain class, used by the picker and by everything that shows a
+  plan.** `App\Planning\RawSplitPairing` over `PlannedMeal` (a recipe on a night) and
+  `BulkPack` (the pack and its fridge life, already resolved), unit-tested with no
+  database (`RawSplitPairingTest`, `BulkPackTest`):
+  - the dinners on a window that use a pack split it **two at a time, in night order**:
+    the first two share one pack, the next two the next. The ticket says "pair two
+    meals", so a third dinner on the same pack is a pack of its own and gets no note.
+    Night order is also the best pairing there is: if the second of two consecutive
+    dinners is past the fridge life, so is every later one;
+  - a dinner with two packs (tacos: beef and tortillas) is paired on each separately;
+  - a hand-picked repeat (MM-19) pairs with itself: two bulgogis are one pack.
+
+- **Fridge life is counted from the shopping day, as calendar dates.**
+  `BulkPack::keepsRawOn($shoppingDate, $night)`: the shop is day nought, so a two-day
+  pack bought on Sunday keeps for Monday's and Tuesday's dinners and not Wednesday's.
+  It is `CalendarDate::daysBetween()` on dates, so a 23-hour day at a clock change or a
+  shop late in the evening (already tomorrow in UTC) cannot move it. The fridge life is
+  the pack's own `fridge_life_days`, or the `raw_split_fridge_life_days` setting when
+  the pack leaves it blank (MM-15's editor, MM-4's setting), read once per plan read.
+  The window's shopping day is `plans.shopping_date`.
+
+- **The picker prefers a pair by bending its draw, not replacing it.** `NightPicker`
+  takes a `WindowMeals` (the shopping day and the recipes on the window's other nights)
+  and asks the rule what each candidate recipe would do:
+  - **a recipe that would split a pack inside its fridge life gets
+    `NightPicker::PAIR_PREFERENCE` (10) times its tickets.** Recency still counts: four
+    dinners never cooked are a quarter each on their own, and with bulgogi on Monday the
+    tacos come up on about 77% of Tuesday's draws; a partner eaten last night is two
+    tickets, so twenty, against twenty-two for each dinner never cooked, about 23%. The
+    same counts work for a first half: a re-roll of Monday with Tuesday's tacos staying
+    prefers a beef dinner;
+  - **a recipe that would be a second half past the fridge life is left out of the draw
+    whenever another recipe fits the night.** When none does it stays in, because a
+    dinner beats a preference; the plan then says to freeze the second half (below);
+  - **the freezer's share of the draw does not move.** MM-18 said pairing must not
+    quietly drain or close the stash, so only recipes are weighed against recipes: the
+    stash's weights are scaled by the factor the recipes' total moved by. Steering away
+    from a split past the fridge life therefore cannot hand a night to the freezer, and
+    preferring a pair cannot starve it;
+  - **when no candidate would split anything, the weights are untouched**, so every
+    seed draws what it drew before MM-11. No existing seeded test moved.
+
+  `WindowPicker` builds the window as it goes (kept nights first, then each pick), and a
+  single re-roll builds it from the sibling nights. Only recipes the pool knows carry
+  packs: a locked night holding a retired recipe still counts on the list and in the
+  notes (below), but the draw does not pair against it.
+
+  **Why a multiplier and not a setting.** It is the shape of the draw, like "one ticket
+  per day since it was cooked", which is not a setting either. The household's dial is
+  the fridge life, per pack and in Settings. Ten makes a pair the likely outcome without
+  making it certain, and lets variety still win against a partner eaten last night. If
+  the household wants to turn pairing down or off, that is a new setting for MM-22's
+  "How dinners are picked" section, not a change to this rule.
+
+  **What "never planned past the fridge life" means.** The picker's own picks never
+  put a second half past it while another recipe fits the night (`PairingPickerTest`:
+  400 whole windows, every split keeps raw; the plain draw on the same vault lands a
+  split past the fridge life in over 40 of them). When nothing else fits, the dinner is
+  planned and the plan says to freeze the second half.
+
+- **A hand-pick or a locked night past the fridge life is a note, never a refusal**
+  (MM-19). `chooseMeal()` and `handPickChoicesFor()` know nothing about packs. The split
+  reads as `keepsRaw = false`, and the first night says *"Ground beef: use half, then
+  freeze the second half for White Boy Tacos on Wed 9 Dec. Raw, it only keeps until Tue
+  8 Dec."*; the second night says *"Ground beef: the half frozen from Beef Bulgogi on Mon
+  7 Dec. Thaw it the night before."* Pairing does not suggest a partner in the Change
+  panel; that would be a page change for its own ticket.
+
+- **The notes are the planner talking, worked out on read and never stored.** First
+  half: *"Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 8
+  Dec."* Second half: *"Ground beef: the raw half put back from Beef Bulgogi on Mon 7
+  Dec."* `Pick::$splitNote` carries it, and `Pick::explain()` says it after the pick's
+  own note and before the picker's reason, so it shows through `NightCardBuilder`
+  identically on `/plan`, `/dashboard` and the Slack post, and in `milly:plan`'s Note
+  column. It is not `pick_note`, which is what the picker said when it drew that night,
+  and never `override_note`, which is the household's (MM-20).
+
+  **Why on read.** A split belongs to two nights. Stored, every path that changes one
+  night (a re-roll, a hand-pick, an override, a night moving between plans) would have to
+  rewrite the note on the *other* night, and so would editing a recipe's packs or a
+  pack's fridge life, which touch no plan at all. The path that forgot would leave
+  Monday telling the household to keep beef raw for a Tuesday dinner that is no longer
+  beef. It is MM-20's argument for the time available, again. `MealPlanner::picksFor()`
+  and `pickFor()` attach it (`splitsFor()` is the splits themselves, and `readWindow()`
+  both from one read, which is what the grocery list uses);
+  `MealPlanner::splitNotesFor($nights)` does it for MM-14's board, whose nights span two
+  plans. `PlanPost` now reads the window's picks once rather than night by night.
+
+- **The grocery list names each half with its night, on the line's own `meals`.**
+  `GroceryBasket::needs()` takes the window's splits and labels the need for the pack's
+  ingredient "Beef Bulgogi Mon" instead of "Beef Bulgogi", so the merged line reads
+  `Ground beef — 2 lb (Beef Bulgogi Mon, White Boy Tacos Tue)`, and `… White Boy Tacos
+  Wed from frozen)` for a half that has to be frozen. That extends what MM-7 already
+  stores and every renderer already prints (`GroceryLine::mealsLabel()`), rather than
+  adding a second note beside it, so the page, `--text` and the post needed no change.
+  - **The line is the ingredient named like the pack**, compared the way the list
+    compares names (`MergeKey::normalise()`): "ground beef" on a recipe is the "Ground
+    beef" pack. A recipe whose ingredient is called something else ("Lean ground beef")
+    still gets the night notes, but its list line keeps the plain dinner names.
+  - **Units still never convert, and one stored row is still one line** (MM-7, MM-23):
+    the label is not part of the merge key.
+  - **The amounts are untouched, so `AmountLimits::worstLine()` holds as it was**
+    (MM-24). A split adds no need and no quantity; `GroceryBasketTest` pins that the
+    split list's lines and amounts equal the plain list's.
+  - **The list keeps up on its own.** The labels are part of what `isStale()` compares,
+    so a pack tagged on a recipe after the plan was made relabels the line on the next
+    `currentFor()`, and a tick survives the relabel because the amount did not grow.
+    The one visible cost: the first read after this ships relabels any stored line that
+    is already a split, which stamps `grocery_list_changed_at`. On a window already
+    shopped and not yet over, `/plan` then shows the after-the-shop warning once for a
+    list whose amounts did not change. Accepted rather than special-cased: it happens
+    once, and a "the meals moved" change has always stamped.
+
+- **What it costs.** `MealPool::fromVault()` loads each recipe's packs and reads the
+  fridge-life setting (two more queries per roll). `picksFor()` eager-loads the nights'
+  recipes' packs (one more, and the setting when a dinner has a pack). The
+  dashboard asks one more question per refresh, whether any shown dinner has a pack,
+  and four more (the plans, their nights, the recipes, the packs) only when one does,
+  the same four however many plans and packs there are (`RawSplitTest`). The MM-14
+  bound of at most ten per refresh still holds for a board with no pack dinner.
+
+- **What is proved, and where.** `tests/Unit/Planning/BulkPackTest.php` (the fridge-life
+  maths, day nought, a clock change, a late-evening shop), `RawSplitPairingTest.php`
+  (pairing, the notes' wording, the list labels, `fitOf()`), `PairingPickerTest.php`
+  (the ratios above, never past the fridge life over 400 windows, the stash's share
+  unchanged both ways, the plain draw seed-for-seed when nothing pairs),
+  `PickTest.php` (`explain()` order), `GroceryBasketTest.php` and
+  `GroceryListTextTest.php` (the line). `tests/Feature/Planning/RawSplitTest.php`: the
+  planner over 40 seeds never planning past the fridge life, the notes on a saved
+  window, a hand-pick past it kept and noted, a re-roll taking the note away, per-pack
+  and Settings fridge life, a re-roll preferring the partner, the list line and its
+  frozen variant, the relabel after a pack is tagged and its tick kept, `/plan`, the
+  dashboard on both nights, the Slack post, `milly:plan` and `milly:groceries`, no
+  hand-pick refused on account of a pack, and the dashboard's fixed query count.

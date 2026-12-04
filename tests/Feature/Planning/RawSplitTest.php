@@ -1,0 +1,341 @@
+<?php
+
+use App\Enums\CookableBy;
+use App\Enums\CookAssignment;
+use App\Enums\EffortTier;
+use App\Enums\NightSelection;
+use App\Grocery\GroceryListBuilder;
+use App\Livewire\KitchenDashboard;
+use App\Livewire\Plan as PlanPage;
+use App\Models\BulkIngredient;
+use App\Models\Plan;
+use App\Models\PlanGroceryItem;
+use App\Models\Recipe;
+use App\Planning\MealPlanner;
+use App\Planning\Pick;
+use App\Planning\RawSplit;
+use App\Settings\HouseholdSettings;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
+
+/*
+ * Bulk-buy pairing, the raw split (MM-11), against the real database: the picker
+ * pairs two dinners that share a bulk pack inside its fridge life, the first one
+ * says to use half and put the rest back raw, a hand-pick past the fridge life is
+ * kept and says to freeze the second half, and the grocery list names each half
+ * with its night.
+ *
+ * Time is frozen at Sunday 11 January 2026, 8:00 am in Toronto, a shopping day:
+ * the window is Mon 12 to Wed 14, and ground beef keeps two days from the shop, so
+ * Tuesday is the last night its raw half is good. Every night is Together on 30
+ * minutes, so every recipe here fits every night.
+ */
+
+beforeEach(function () {
+    Carbon::setTestNow(Carbon::parse('2026-01-11 08:00:00', 'America/Toronto'));
+    theWeekIs();
+});
+
+afterEach(fn () => Carbon::setTestNow());
+
+function groundBeef(?int $fridgeLifeDays = 2): BulkIngredient
+{
+    return BulkIngredient::query()->firstOrCreate(['name' => 'Ground beef'], ['fridge_life_days' => $fridgeLifeDays]);
+}
+
+/**
+ * A 30-minute dinner, with a pound of ground beef on it and the pack tagged when
+ * $beef is true, and one ingredient of its own.
+ */
+function aSplitDinner(string $name, bool $beef = true, ?BulkIngredient $pack = null): Recipe
+{
+    $recipe = Recipe::factory()->create([
+        'name' => $name,
+        'cookable_by' => CookableBy::Both,
+        'effort_tier' => EffortTier::Workhorse30,
+    ]);
+
+    if ($beef) {
+        $recipe->bulkIngredients()->attach($pack ?? groundBeef());
+        $recipe->ingredients()->create(['name' => 'Ground beef', 'quantity' => 1, 'unit' => 'lb', 'store_section' => 'Meat']);
+    }
+
+    $recipe->ingredients()->create(['name' => $name.' sauce', 'quantity' => 1, 'unit' => 'jar', 'store_section' => 'Pantry']);
+
+    return $recipe;
+}
+
+/**
+ * @return array<int, string> the planner's words for each night, as /plan shows them
+ */
+function theExplanations(Plan $plan): array
+{
+    return array_map(
+        fn (Pick $pick) => (string) $pick->explain(HouseholdSettings::cookLabel(...)),
+        (new MealPlanner)->picksFor($plan->refresh()),
+    );
+}
+
+it('pairs dinners that share a pack and never plans the second past the fridge life', function () {
+    aSplitDinner('Beef Bulgogi');
+    aSplitDinner('White Boy Tacos');
+    aSplitDinner('Sloppy Joes');
+    aSplitDinner('Lentil soup', beef: false);
+    aSplitDinner('Stir fry', beef: false);
+    aSplitDinner('Omelette', beef: false);
+
+    $planner = new MealPlanner;
+    $paired = 0;
+
+    for ($seed = 1; $seed <= 40; $seed++) {
+        $plan = $planner->planWindow(seed: $seed, replan: true);
+        $splits = $planner->splitsFor($plan);
+
+        foreach ($splits as $split) {
+            expect($split->keepsRaw)->toBeTrue("Seed {$seed} planned {$split->second->recipe->name} past the fridge life");
+        }
+
+        $paired += $splits === [] ? 0 : 1;
+    }
+
+    // Two pairs are possible only on Mon and Tue, and a beef Monday is half the
+    // draw; the preference then pairs most of those.
+    expect($paired)->toBeGreaterThan(10);
+});
+
+it('tells the first dinner to use half and put the rest back raw, and the second where its half is', function () {
+    $plan = aPlannedWindowOf(aSplitDinner('Beef Bulgogi'), aSplitDinner('White Boy Tacos'));
+
+    expect(theExplanations($plan))->toBe([
+        'Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 13 Jan.',
+        'Ground beef: the raw half put back from Beef Bulgogi on Mon 12 Jan.',
+        '',
+    ]);
+});
+
+it('keeps a hand-pick past the fridge life, and tells the first dinner to freeze the second half', function () {
+    // MM-19: a hand-pick outranks the picking rules. Pairing is one of them, so the
+    // tacos go on Wednesday and the plan says what to do about the beef.
+    $bulgogi = aSplitDinner('Beef Bulgogi');
+    $tacos = aSplitDinner('White Boy Tacos');
+    $soup = aSplitDinner('Lentil soup', beef: false);
+    $planner = new MealPlanner;
+    $plan = aPlannedWindowOf($bulgogi, $soup);
+
+    $planner->setOverride(theNight($plan, 2), cook: CookAssignment::Together);
+    $planner->chooseMeal(theNight($plan, 2), $tacos, lock: true);
+
+    expect(theNight($plan, 2)->recipe_id)->toBe($tacos->id)
+        ->and(theExplanations($plan)[0])
+        ->toBe('Ground beef: use half, then freeze the second half for White Boy Tacos on Wed 14 Jan. Raw, it only keeps until Tue 13 Jan.')
+        ->and(theExplanations($plan)[2])
+        ->toBe('Ground beef: the half frozen from Beef Bulgogi on Mon 12 Jan. Thaw it the night before.');
+});
+
+it('takes the note away when the other half is re-rolled to something else', function () {
+    $plan = aPlannedWindowOf(aSplitDinner('Beef Bulgogi'), aSplitDinner('White Boy Tacos'));
+    aSplitDinner('Lentil soup', beef: false);
+
+    (new MealPlanner)->rerollNight(theNight($plan, 1));
+
+    expect(theNight($plan, 1)->recipe->name)->toBe('Lentil soup')
+        ->and(theExplanations($plan))->toBe(['', '', '']);
+});
+
+it('reads the pack’s own fridge life, and the Settings default when it has none', function () {
+    $beef = groundBeef(fridgeLifeDays: 3);
+    $plan = aPlannedWindowOf(aSplitDinner('Beef Bulgogi'), aSplitDinner('Lentil soup', beef: false), aSplitDinner('Chili'));
+
+    expect((new MealPlanner)->splitsFor($plan)[0]->keepsRaw)->toBeTrue();
+
+    $beef->update(['fridge_life_days' => null]);
+    HouseholdSettings::set(HouseholdSettings::KEY_RAW_SPLIT_FRIDGE_LIFE_DAYS, 2);
+
+    expect((new MealPlanner)->splitsFor($plan)[0]->keepsRaw)->toBeFalse();
+
+    HouseholdSettings::set(HouseholdSettings::KEY_RAW_SPLIT_FRIDGE_LIFE_DAYS, 4);
+
+    expect((new MealPlanner)->splitsFor($plan)[0]->keepsRaw)->toBeTrue();
+});
+
+it('prefers the partner when one night of a pair is re-rolled', function () {
+    aSplitDinner('Beef Bulgogi');
+    $tacos = aSplitDinner('White Boy Tacos');
+    aSplitDinner('Lentil soup', beef: false);
+    aSplitDinner('Stir fry', beef: false);
+    aSplitDinner('Omelette', beef: false);
+    $planner = new MealPlanner;
+
+    $tacosOnTuesday = 0;
+
+    for ($seed = 1; $seed <= 30; $seed++) {
+        $plan = aPlannedWindowOf(Recipe::query()->firstWhere('name', 'Beef Bulgogi'), Recipe::query()->firstWhere('name', 'Lentil soup'));
+        $planner->rerollNight(theNight($plan, 1), seed: $seed);
+        $tacosOnTuesday += theNight($plan, 1)->recipe_id === $tacos->id ? 1 : 0;
+        $plan->delete();
+    }
+
+    // Ten tickets against one each for stir fry and omelette: about 83%. On its own
+    // it would be a third.
+    expect($tacosOnTuesday)->toBeGreaterThan(19);
+});
+
+it('shows the combined amount with the split note on the grocery list', function () {
+    $plan = aPlannedWindowOf(aSplitDinner('Beef Bulgogi'), aSplitDinner('White Boy Tacos'));
+
+    $line = PlanGroceryItem::query()->where('plan_id', $plan->id)->where('name', 'Ground beef')->sole();
+
+    expect((float) $line->quantity)->toBe(2.0)
+        ->and($line->meals)->toBe(['Beef Bulgogi Mon', 'White Boy Tacos Tue'])
+        ->and((new GroceryListBuilder)->textFor($plan))->toContain('[ ] Ground beef — 2 lb (Beef Bulgogi Mon, White Boy Tacos Tue)');
+});
+
+it('marks the frozen half on the list when a hand-pick breaks the fridge life', function () {
+    $plan = aPlannedWindowOf(aSplitDinner('Beef Bulgogi'), aSplitDinner('Lentil soup', beef: false), aSplitDinner('White Boy Tacos'));
+
+    expect((new GroceryListBuilder)->textFor($plan))
+        ->toContain('[ ] Ground beef — 2 lb (Beef Bulgogi Mon, White Boy Tacos Wed from frozen)');
+});
+
+it('brings the list back in step when a pack is tagged on a recipe after the plan was made', function () {
+    // Editing a recipe's packs touches no plan (MM-15), so the list notices on its
+    // next read, as it does for any recipe edit (MM-7's currentFor()).
+    $bulgogi = aSplitDinner('Beef Bulgogi');
+    $tacos = aSplitDinner('White Boy Tacos');
+    $tacos->bulkIngredients()->detach();
+    $plan = aPlannedWindowOf($bulgogi, $tacos);
+
+    expect(PlanGroceryItem::query()->where('plan_id', $plan->id)->where('name', 'Ground beef')->sole()->meals)
+        ->toBe(['Beef Bulgogi', 'White Boy Tacos']);
+
+    $tacos->bulkIngredients()->attach(groundBeef());
+    $list = (new GroceryListBuilder)->currentFor($plan->refresh());
+
+    expect($list->lineFor('Ground beef', 'lb')->meals)->toBe(['Beef Bulgogi Mon', 'White Boy Tacos Tue']);
+});
+
+it('keeps the tick on a split line when the pair forms around it', function () {
+    // The label moving is not a bigger shop: "we have 2 lb of beef" is still true.
+    $bulgogi = aSplitDinner('Beef Bulgogi');
+    $tacos = aSplitDinner('White Boy Tacos');
+    $tacos->bulkIngredients()->detach();
+    $plan = aPlannedWindowOf($bulgogi, $tacos);
+    PlanGroceryItem::query()->where('plan_id', $plan->id)->where('name', 'Ground beef')->update(['checked' => true]);
+
+    $tacos->bulkIngredients()->attach(groundBeef());
+    $line = (new GroceryListBuilder)->currentFor($plan->refresh())->lineFor('Ground beef', 'lb');
+
+    expect($line->checked)->toBeTrue()
+        ->and($line->meals)->toBe(['Beef Bulgogi Mon', 'White Boy Tacos Tue']);
+});
+
+it('shows the first dinner’s note on /plan', function () {
+    aPlannedWindowOf(aSplitDinner('Beef Bulgogi'), aSplitDinner('White Boy Tacos'));
+
+    Livewire::test(PlanPage::class)
+        ->assertSeeInOrder([
+            'Beef Bulgogi',
+            'Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 13 Jan.',
+            'White Boy Tacos',
+            'Ground beef: the raw half put back from Beef Bulgogi on Mon 12 Jan.',
+        ])
+        ->assertSee('Beef Bulgogi Mon, White Boy Tacos Tue');
+});
+
+it('shows the same note on the kitchen dashboard', function () {
+    theKitchenClockSays('2026-01-12 09:00');
+    $planner = new MealPlanner;
+    $plan = $planner->planWindow($planner->currentWindow());
+    $planner->chooseMeal(theNight($plan, 0), aSplitDinner('Beef Bulgogi'));
+    $planner->chooseMeal(theNight($plan, 1), aSplitDinner('White Boy Tacos'));
+
+    // The board says the planner's words for tonight only (MM-14).
+    Livewire::test(KitchenDashboard::class)
+        ->assertSee('Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 13 Jan.');
+
+    // Tomorrow the first half is yesterday's dinner, and the board still finds it.
+    theKitchenClockSays('2026-01-13 09:00');
+
+    Livewire::test(KitchenDashboard::class)
+        ->assertSee('Ground beef: the raw half put back from Beef Bulgogi on Mon 12 Jan.');
+});
+
+it('posts the same note to Slack', function () {
+    slackIsSetUp();
+    postPlanSlackAnswers(['ok' => true, 'ts' => '1768147200.000100']);
+    aPlannedWindowOf(aSplitDinner('Beef Bulgogi'), aSplitDinner('White Boy Tacos'));
+
+    [$status] = postPlanRun('--now');
+    $text = postPlanLastText();
+
+    expect($status)->toBe(0)
+        ->and($text)->toContain('    Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 13 Jan.')
+        ->and($text)->toContain('    Ground beef: the raw half put back from Beef Bulgogi on Mon 12 Jan.')
+        ->and($text)->toContain('Ground beef — 2 lb (Beef Bulgogi Mon, White Boy Tacos Tue)');
+
+    Http::assertSentCount(1);
+});
+
+it('prints the split in milly:plan and milly:groceries', function () {
+    aPlannedWindowOf(aSplitDinner('Beef Bulgogi'), aSplitDinner('White Boy Tacos'));
+
+    Artisan::call('milly:plan');
+    $plan = Artisan::output();
+    Artisan::call('milly:groceries');
+    $groceries = Artisan::output();
+
+    expect($plan)->toContain('use half, put the rest back raw')
+        ->and($groceries)->toContain('Beef Bulgogi Mon, White Boy Tacos Tue');
+});
+
+it('never refuses a hand-pick on account of a pack', function () {
+    $bulgogi = aSplitDinner('Beef Bulgogi');
+    $chili = aSplitDinner('Chili');
+    $plan = aPlannedWindowOf($bulgogi);
+
+    foreach ((new MealPlanner)->handPickChoicesFor(theNight($plan, 2)) as $choice) {
+        expect($choice->refusal)->toBeNull();
+    }
+
+    (new MealPlanner)->setOverride(theNight($plan, 2), cook: CookAssignment::Together);
+    (new MealPlanner)->chooseMeal(theNight($plan, 2), $chili);
+
+    expect(theNight($plan, 2)->selection)->toBe(NightSelection::Recipe)
+        ->and(collect((new MealPlanner)->splitsFor($plan))->map(fn (RawSplit $split) => $split->keepsRaw)->all())->toBe([false]);
+});
+
+it('costs the dashboard a fixed number of questions for the split notes, however many packs and plans', function () {
+    theKitchenClockSays('2026-01-12 09:00');
+    $planner = new MealPlanner;
+    $plan = $planner->planWindow($planner->currentWindow());
+    $planner->chooseMeal(theNight($plan, 0), aSplitDinner('Beef Bulgogi'));
+    $planner->chooseMeal(theNight($plan, 1), aSplitDinner('White Boy Tacos'));
+    // The next shop planned too, so the board's own reads are the same both times.
+    $next = $planner->planWindow($planner->windowFor(aDate('2026-01-14')));
+
+    $count = function (): int {
+        $page = Livewire::test(KitchenDashboard::class);
+        $statements = [];
+        DB::listen(function ($q) use (&$statements) {
+            $statements[] = $q->sql;
+        });
+        $page->call('$refresh');
+
+        return count($statements);
+    };
+
+    $one = $count();
+
+    // Twenty more beef dinners, the next window planned and paired too.
+    foreach (range(1, 20) as $i) {
+        aSplitDinner("Beef dinner {$i}");
+    }
+
+    $planner->chooseMeal(theNight($next, 0), Recipe::query()->firstWhere('name', 'Beef dinner 1'));
+    $planner->chooseMeal(theNight($next, 1), Recipe::query()->firstWhere('name', 'Beef dinner 2'));
+
+    expect($count())->toBe($one);
+});

@@ -2,6 +2,8 @@
 
 namespace App\Planning;
 
+use DateTimeInterface;
+
 /**
  * Dinner for every night of a shopping window.
  *
@@ -35,23 +37,52 @@ final class WindowPicker
      *                                  meals are counted, so nothing repeats, but their
      *                                  freezer portions are left alone: those were taken
      *                                  out of the stash when the night was planned.
+     * @param  DateTimeInterface|null  $shoppingDate  the shop the window is for. Given, the
+     *                                                draw prefers dinners that split a
+     *                                                bulk pack inside its fridge life
+     *                                                (MM-11); left out, every night is
+     *                                                drawn on its own, as MM-6 did
      * @return array<int, Pick> one per night given, in date order
      */
-    public function pick(array $briefs, MealPool $pool, SeededRandom $random, array $keep = []): array
+    public function pick(array $briefs, MealPool $pool, SeededRandom $random, array $keep = [], ?DateTimeInterface $shoppingDate = null): array
     {
+        $window = $shoppingDate === null ? null : new WindowMeals($shoppingDate);
+
         foreach ($keep as $kept) {
             if (($key = $kept->mealKey()) !== null) {
                 $pool->markUsed($key);
             }
+
+            $window = $this->withMeal($window, $pool, $kept);
         }
 
         $picks = [];
 
         foreach ($this->inDateOrder($briefs) as $brief) {
-            $picks[] = $this->nights->pick($brief, $pool, $random);
+            $pick = $this->nights->pick($brief, $pool, $random, window: $window);
+            $window = $this->withMeal($window, $pool, $pick);
+            $picks[] = $pick;
         }
 
         return $picks;
+    }
+
+    /**
+     * The window with one more night's recipe on it, so the nights after it can
+     * pair with it. A freezer meal, a night off and a recipe no longer in the vault
+     * carry no packs the pool knows of, and add nothing.
+     */
+    private function withMeal(?WindowMeals $window, MealPool $pool, Pick $pick): ?WindowMeals
+    {
+        if ($window === null || $pick->recipeId === null) {
+            return $window;
+        }
+
+        $option = $pool->option('recipe:'.$pick->recipeId);
+
+        return $option instanceof RecipeOption
+            ? $window->with(new PlannedMeal($pick->night->date, $option))
+            : $window;
     }
 
     /**

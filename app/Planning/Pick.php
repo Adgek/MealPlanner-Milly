@@ -53,6 +53,14 @@ final class Pick
          * when nobody is cooking, because a night off uses no time at all.
          */
         public readonly ?EffortTier $timeAvailable = null,
+        /**
+         * What the planner says about a bulk pack this dinner splits with another
+         * night (MM-11): "Ground beef: use half, put the rest back raw for White
+         * Boy Tacos on Tue 13 Jan." Worked out from the whole window when a saved
+         * plan is read (MealPlanner::picksFor()), never stored, because it changes
+         * whenever the other half's night does.
+         */
+        public readonly ?string $splitNote = null,
     ) {}
 
     /**
@@ -131,6 +139,30 @@ final class Pick
             note: $note,
             reason: $this->reason,
             timeAvailable: $this->timeAvailable,
+            splitNote: $this->splitNote,
+        );
+    }
+
+    /**
+     * The same pick with the planner's raw-split note for its night (MM-11), or
+     * without one when null.
+     */
+    public function withSplitNote(?string $splitNote): self
+    {
+        if ($splitNote === $this->splitNote) {
+            return $this;
+        }
+
+        return new self(
+            night: $this->night,
+            selection: $this->selection,
+            recipeId: $this->recipeId,
+            freezerItemId: $this->freezerItemId,
+            mealName: $this->mealName,
+            note: $this->note,
+            reason: $this->reason,
+            timeAvailable: $this->timeAvailable,
+            splitNote: $splitNote,
         );
     }
 
@@ -222,8 +254,8 @@ final class Pick
      * household's words.
      *
      * The one thing a page, a Slack post or the command should print for the
-     * planner: its note and the picker's reason, with the cook called whatever
-     * the household calls them. **Not** the household's own reason for a one-off
+     * planner: its note, its raw-split note (MM-11) and the picker's reason,
+     * with the cook called whatever the household calls them. **Not** the household's own reason for a one-off
      * change, which is `$night->note` and is shown beside this, never instead of
      * it and never inside it (MM-20). The labeller is an argument rather than a default
      * because getting it wrong is invisible — the enum's own label happens to read
@@ -233,7 +265,7 @@ final class Pick
      */
     public function explain(Closure $cookLabel): ?string
     {
-        $parts = array_filter([$this->note, $this->reason?->render($cookLabel)]);
+        $parts = array_filter([$this->note, $this->splitNote, $this->reason?->render($cookLabel)]);
 
         return $parts === [] ? null : implode(' ', $parts);
     }

@@ -6,6 +6,7 @@ use App\Models\FreezerItem;
 use App\Models\MealHistoryEntry;
 use App\Models\PlanNight;
 use App\Models\Recipe;
+use App\Settings\HouseholdSettings;
 
 /**
  * Everything dinner could be, plus what this window has already committed to.
@@ -76,13 +77,20 @@ final class MealPool
             ->groupBy('recipe_id')
             ->pluck('last_cooked_on', 'recipe_id');
 
+        // The bulk packs come with each recipe, so the picker can prefer a dinner
+        // that splits one with another night of the window (MM-11). The fridge-life
+        // default is read once, not once per pack.
+        $fridgeLife = HouseholdSettings::rawSplitFridgeLifeDays();
+
         $recipes = Recipe::query()
             ->inTheVault()
+            ->with('bulkIngredients')
             ->orderBy('id')
             ->get()
             ->map(fn (Recipe $recipe) => RecipeOption::fromModel(
                 $recipe,
                 ($date = $lastCooked->get($recipe->id)) ? CalendarDate::parse((string) $date) : null,
+                $fridgeLife,
             ))
             ->all();
 

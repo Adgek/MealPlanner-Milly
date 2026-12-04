@@ -36,10 +36,15 @@ Working today:
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
   they have, narrowing a solo night (and printing the time it narrowed it to), holding
-  a freezer portion (on her solo nights, whatever her cap, and on 15-minute nights) —
-  and says why a night came out empty, beside your own reason for a night you changed.
+  a freezer portion (on her solo nights, whatever her cap, and on 15-minute nights),
+  and pairing two dinners that share a bulk pack inside its fridge life (MM-11), so
+  Monday's bulgogi says *"Ground beef: use half, put the rest back raw for White Boy
+  Tacos on Tue 8 Dec."* — and says why a night came out empty, beside your own reason
+  for a night you changed. A hand-picked dinner past the fridge life is kept, and the
+  first night says to freeze the second half instead.
 - **The grocery list**, from a terminal: `php artisan milly:groceries` merges the
-  window's ingredients (`1 lb + 1 lb` becomes `2 lb`), adds the kid backup foods,
+  window's ingredients (`1 lb + 1 lb` becomes `2 lb`, and a split pack reads
+  `Ground beef — 2 lb (Beef Bulgogi Mon, White Boy Tacos Tue)`), adds the kid backup foods,
   keeps the pantry basics in a short "check you have" section, and warns when the
   list has moved since the shop — in `--text`, the version MM-9 will post, too.
 - **Reviewing the window on a phone**, on **Plan** (`/plan`, MM-8): each night's date,
@@ -72,8 +77,8 @@ Not here yet:
   never went out** (MM-10) are ahead. The prep and thaw rule MM-13 will post is already
   the one the dashboard shows.
   The only scheduled job today is the shopping-day post.
-- **Bulk-pack pairing** (MM-11) and **kitchen projects reaching the plan and the
-  list** (MM-12) are not in the picker yet.
+- **Kitchen projects reaching the plan and the list** (MM-12) are not in the picker
+  yet.
 
 [`docs/use-cases.md`](docs/use-cases.md) is the full map — diagram by diagram, with
 the route or command behind every "built", and the gaps nobody owns at the bottom.

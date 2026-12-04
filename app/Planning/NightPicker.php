@@ -23,6 +23,10 @@ use Carbon\CarbonImmutable;
  *   6. Then chance, weighted towards meals we haven't cooked recently — so the
  *      vault gets turned over instead of the same three dinners coming up, which
  *      is the whole point of randomizing.
+ *   7. Bent towards a raw split (MM-11): a recipe that would share a bulk pack
+ *      with a dinner already on the window, inside the pack's fridge life, is
+ *      favoured, and one that would be its second half past that life is left
+ *      out while another recipe fits. See bendForRawSplits().
  *
  * Nothing fits? Say so, with the reason, and let the rest of the plan go ahead.
  *
@@ -34,6 +38,20 @@ use Carbon\CarbonImmutable;
  */
 final class NightPicker
 {
+    /**
+     * How strongly the draw prefers a dinner that splits a bulk pack with one
+     * already on the window, inside the pack's fridge life (MM-11): that many times
+     * the tickets its recency gives it.
+     *
+     * Part of the draw's shape, like "one ticket per day since it was cooked", not
+     * a household value: the household's dial is the fridge life, per pack and in
+     * Settings. Ten makes a pair the likely outcome (about 77% against three other
+     * dinners never cooked) without making it certain, and lets recency still win
+     * against a partner that was eaten last night. docs/decisions.md ("What MM-11
+     * added") has the measurements.
+     */
+    public const PAIR_PREFERENCE = 10;
+
     public function __construct(private readonly PlanningRules $rules) {}
 
     public static function fromSettings(): self
@@ -55,8 +73,12 @@ final class NightPicker
      * @param  array<int, string>  $exclude  meal keys this roll must not land on —
      *                                       how a re-roll avoids handing back the
      *                                       same dinner
+     * @param  WindowMeals|null  $window  the shopping day and the recipes on the
+     *                                    window's other nights, so the draw can
+     *                                    prefer a raw split (MM-11). Without it the
+     *                                    night is drawn on its own, as before
      */
-    public function pick(NightBrief $brief, MealPool $pool, SeededRandom $random, array $exclude = []): Pick
+    public function pick(NightBrief $brief, MealPool $pool, SeededRandom $random, array $exclude = [], ?WindowMeals $window = null): Pick
     {
         if (! $brief->cooks()) {
             // The household's reason stays on the night it belongs to; the
@@ -135,10 +157,16 @@ final class NightPicker
             ));
         }
 
-        $chosen = $candidates[$random->weightedIndex(array_map(
+        $weights = array_map(
             fn (MealOption $option) => $this->weight($option, $brief->date),
             $candidates,
-        ))];
+        );
+
+        if ($window !== null) {
+            [$candidates, $weights] = $this->bendForRawSplits($brief, $candidates, $weights, $window);
+        }
+
+        $chosen = $candidates[$random->weightedIndex($weights)];
 
         $pool->take($chosen);
 
@@ -192,6 +220,107 @@ final class NightPicker
         }
 
         return 1 + max(0, min(CalendarDate::daysBetween($lastCooked, $night), $lookback));
+    }
+
+    /**
+     * Lean the draw towards a raw split, and away from one past the fridge life
+     * (MM-11, AppPlan.md "Bulk Ingredient Synergy").
+     *
+     * A preference, not a rule, so it bends the weights rather than replacing them:
+     *
+     *   - a recipe that would split a bulk pack with a dinner already on the window,
+     *     with the raw half still good on the second night, gets PAIR_PREFERENCE
+     *     times its tickets. Recency still counts: a partner cooked last night is
+     *     two tickets, so twenty, against twenty-two for a dinner never cooked;
+     *   - a recipe that would be the second half past the pack's fridge life is
+     *     left out of the draw, **as long as another recipe fits the night**. When
+     *     none does it stays in, because a dinner beats a preference, and the plan
+     *     then tells the first night to freeze the second half (RawSplit).
+     *
+     * **The freezer's share of the draw does not move** (MM-18: pairing must not
+     * quietly drain or close the stash). Only recipes are weighed against recipes,
+     * so the stash's weights are scaled by the same factor the recipes' total moved
+     * by, and the chance of a freezer meal is exactly what the plain draw gives it.
+     * Everything is multiplied through by the recipes' old total instead of divided,
+     * to stay in whole tickets.
+     *
+     * When no candidate would split anything, the candidates and weights come back
+     * untouched, so the same seed draws the same dinner it always did.
+     *
+     * @param  array<int, MealOption>  $candidates
+     * @param  array<int, int>  $weights
+     * @return array{0: array<int, MealOption>, 1: array<int, int>}
+     */
+    private function bendForRawSplits(NightBrief $brief, array $candidates, array $weights, WindowMeals $window): array
+    {
+        $fits = [];
+
+        foreach ($candidates as $i => $option) {
+            $fits[$i] = $option instanceof RecipeOption
+                ? $window->fitOf(new PlannedMeal($brief->date, $option))
+                : SplitFit::Unpaired;
+        }
+
+        if (! in_array(SplitFit::KeepsRaw, $fits, true) && ! in_array(SplitFit::PastFridgeLife, $fits, true)) {
+            return [$candidates, $weights];
+        }
+
+        $isRecipe = fn (int $i) => $candidates[$i] instanceof RecipeOption;
+
+        $anotherRecipeFits = false;
+
+        foreach ($fits as $i => $fit) {
+            if ($isRecipe($i) && $fit !== SplitFit::PastFridgeLife) {
+                $anotherRecipeFits = true;
+            }
+        }
+
+        $recipesBefore = 0;
+        $recipesAfter = 0;
+        $bent = [];
+
+        foreach ($candidates as $i => $option) {
+            if (! $isRecipe($i)) {
+                continue;
+            }
+
+            $recipesBefore += $weights[$i];
+
+            $bent[$i] = match (true) {
+                $fits[$i] === SplitFit::PastFridgeLife && $anotherRecipeFits => 0,
+                $fits[$i] === SplitFit::KeepsRaw => $weights[$i] * self::PAIR_PREFERENCE,
+                default => $weights[$i],
+            };
+
+            $recipesAfter += $bent[$i];
+        }
+
+        // Past the fridge life with nothing else to cook, and nothing to pair:
+        // the draw is the plain one, seed for seed.
+        if ($bent === array_intersect_key($weights, $bent)) {
+            return [$candidates, $weights];
+        }
+
+        $keptCandidates = [];
+        $keptWeights = [];
+
+        foreach ($candidates as $i => $option) {
+            if ($isRecipe($i)) {
+                if ($bent[$i] === 0) {
+                    continue;
+                }
+
+                $keptCandidates[] = $option;
+                $keptWeights[] = $bent[$i] * $recipesBefore;
+
+                continue;
+            }
+
+            $keptCandidates[] = $option;
+            $keptWeights[] = $weights[$i] * $recipesAfter;
+        }
+
+        return [$keptCandidates, $keptWeights];
     }
 
     /**

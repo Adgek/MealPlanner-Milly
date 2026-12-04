@@ -13,12 +13,14 @@ use App\Models\Plan;
 use App\Models\PlanNight;
 use App\Models\Recipe;
 use App\Models\ShoppingDayPost;
+use App\Planning\BulkPack;
 use App\Planning\CalendarDate;
 use App\Planning\FreezerOption;
 use App\Planning\MealPlanner;
 use App\Planning\NightBrief;
 use App\Planning\NothingFitsReason;
 use App\Planning\Pick;
+use App\Planning\PlannedMeal;
 use App\Planning\PlanningRules;
 use App\Planning\RecipeOption;
 use App\Planning\ShoppingCalendar;
@@ -85,6 +87,7 @@ function aRecipe(
     EffortTier $effort = EffortTier::Workhorse30,
     ?string $lastCookedOn = null,
     ?string $name = null,
+    array $packs = [],
 ): RecipeOption {
     return new RecipeOption(
         id: $id,
@@ -92,7 +95,24 @@ function aRecipe(
         cookableBy: $cookableBy,
         effortTier: $effort,
         lastCookedOn: $lastCookedOn === null ? null : CarbonImmutable::parse($lastCookedOn),
+        bulkPacks: $packs,
     );
+}
+
+/**
+ * A bulk pack (MM-11): ground beef, keeping two days raw, unless a test says otherwise.
+ */
+function aPack(int $id = 1, string $name = 'Ground beef', int $fridgeLifeDays = 2): BulkPack
+{
+    return new BulkPack(id: $id, name: $name, fridgeLifeDays: $fridgeLifeDays);
+}
+
+/**
+ * A recipe on a night of the window, as the pairing rule reads one (MM-11).
+ */
+function onNight(string $date, RecipeOption $recipe): PlannedMeal
+{
+    return new PlannedMeal(CarbonImmutable::parse($date), $recipe);
 }
 
 /**

@@ -250,10 +250,18 @@ final class PlanPost
         $plan = $this->planner()->planFor($window) ?? $this->planner()->planWindow($window);
         $plan->load(['nights.recipe', 'nights.freezerItem']);
 
+        // The whole window's picks at once, so each night carries its raw-split
+        // note (MM-11) without reading the window again per night.
+        $picks = [];
+
+        foreach ($this->planner()->picksFor($plan) as $pick) {
+            $picks[$pick->night->date->toDateString()] = $pick;
+        }
+
         $cards = $plan->nights
             ->map(fn (PlanNight $night): NightCard => NightCardBuilder::for(
                 $night,
-                $this->planner()->pickFor($night),
+                $picks[$night->date->toDateString()] ?? $this->planner()->pickFor($night),
             ))
             ->values()
             ->all();

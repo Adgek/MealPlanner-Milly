@@ -5,6 +5,8 @@ use App\Grocery\GroceryBasket;
 use App\Grocery\GroceryMerge;
 use App\Grocery\IngredientNeed;
 use App\Planning\Pick;
+use App\Planning\RawSplit;
+use App\Planning\RawSplitPairing;
 
 /*
  * Which of a window's nights the shop actually has to cover.
@@ -228,4 +230,63 @@ it('keeps two measures of one ingredient together, wherever they came from', fun
 
     expect($list->sectionNames())->toBe(['Meat'])
         ->and($list->lineFor('Ground beef', 'g')->section)->toBe('Meat');
+});
+
+/*
+ * The raw-split note on the list (MM-11): a bulk pack two dinners split names each
+ * dinner with its night on the pack's line, so the shopper buys one pack and the
+ * cook knows which half is whose.
+ */
+
+/**
+ * @return array<int, RawSplit>
+ */
+function bulgogiAndTacosSplit(string $tacosNight = '2026-01-13'): array
+{
+    $beef = aPack(1, 'Ground beef');
+
+    return RawSplitPairing::pairs([
+        onNight('2026-01-12', aRecipe(1, name: 'Beef Bulgogi', packs: [$beef])),
+        onNight($tacosNight, aRecipe(2, name: 'White Boy Tacos', packs: [$beef])),
+    ], aDate('2026-01-11'));
+}
+
+it('names each half of a split pack with its night on the pack’s line', function () {
+    $list = (new GroceryMerge)->merge(GroceryBasket::needs([
+        Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi')),
+        Pick::recipe(aNight('2026-01-13'), aRecipe(2, name: 'White Boy Tacos')),
+    ], theVaultsNeeds(), [], bulgogiAndTacosSplit()));
+
+    expect($list->lineFor('Ground beef', 'lb')->amount())->toBe('2 lb')
+        ->and($list->lineFor('Ground beef', 'lb')->mealsLabel())->toBe('Beef Bulgogi Mon, White Boy Tacos Tue')
+        // The rest of each dinner is not the pack, and reads as it always has.
+        ->and($list->lineFor('Garlic', 'clove')->meals)->toBe(['Beef Bulgogi'])
+        ->and($list->lineFor('Tortillas', 'count')->meals)->toBe(['White Boy Tacos']);
+});
+
+it('marks the half that has to be frozen on the list', function () {
+    $list = (new GroceryMerge)->merge(GroceryBasket::needs([
+        Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi')),
+        Pick::recipe(aNight('2026-01-14'), aRecipe(2, name: 'White Boy Tacos')),
+    ], theVaultsNeeds(), [], bulgogiAndTacosSplit('2026-01-14')));
+
+    expect($list->lineFor('Ground beef', 'lb')->mealsLabel())->toBe('Beef Bulgogi Mon, White Boy Tacos Wed from frozen');
+});
+
+it('changes only the label of a split line, never its amount', function () {
+    // AmountLimits::worstLine() bounds a line by the recipes' own amounts (MM-24).
+    // A split adds no need and no quantity, so the bound holds as it was.
+    $picks = [
+        Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi')),
+        Pick::recipe(aNight('2026-01-13'), aRecipe(2, name: 'White Boy Tacos')),
+    ];
+
+    $plain = (new GroceryMerge)->merge(GroceryBasket::needs($picks, theVaultsNeeds()));
+    $split = (new GroceryMerge)->merge(GroceryBasket::needs($picks, theVaultsNeeds(), [], bulgogiAndTacosSplit()));
+
+    $amounts = fn ($list) => array_map(fn ($line) => [$line->mergeKey(), $line->quantity], $list->lines());
+
+    expect($amounts($split))->toBe($amounts($plain))
+        ->and(count(GroceryBasket::needs($picks, theVaultsNeeds(), [], bulgogiAndTacosSplit())))
+        ->toBe(count(GroceryBasket::needs($picks, theVaultsNeeds())));
 });

@@ -194,22 +194,126 @@ final class MealPlanner
      */
     public function picksFor(Plan $plan): array
     {
-        $rules = $this->nightPicker()->rules();
+        return $this->readWindow($plan)[0];
+    }
 
-        return $plan->load(['nights.recipe', 'nights.freezerItem'])
-            ->nights
-            ->map(fn (PlanNight $night) => Pick::fromPlanNight($night, $rules))
+    /**
+     * A saved plan as its picks and its raw splits (MM-11), from one read.
+     *
+     * For a caller that needs both — the grocery list labels a split pack's line
+     * with each half's night — without reading the window twice.
+     *
+     * @return array{0: array<int, Pick>, 1: array<int, RawSplit>}
+     */
+    public function readWindow(Plan $plan): array
+    {
+        $rules = $this->nightPicker()->rules();
+        $plan->load(['nights.recipe.bulkIngredients', 'nights.freezerItem']);
+        $splits = $this->splitsOfLoaded($plan);
+        $notes = RawSplitPairing::notesByDate($splits);
+
+        $picks = $plan->nights
+            ->map(fn (PlanNight $night) => Pick::fromPlanNight($night, $rules)
+                ->withSplitNote($notes[$night->date->toDateString()] ?? null))
             ->all();
+
+        return [$picks, $splits];
     }
 
     /**
      * One saved night as a pick, read with the household's rules — so it carries
      * the time the picker allows on it, not just the time the week gave it
-     * (MM-20).
+     * (MM-20), and the raw-split note its window gives it (MM-11).
+     *
+     * The split note needs the other nights of the window, so this reads them. A
+     * caller drawing a whole window should ask picksFor() once instead.
      */
     public function pickFor(PlanNight $night): Pick
     {
-        return Pick::fromPlanNight($night, $this->nightPicker()->rules());
+        $pick = Pick::fromPlanNight($night, $this->nightPicker()->rules());
+        $plan = $this->planOf($night);
+
+        if ($plan === null) {
+            return $pick;
+        }
+
+        $notes = RawSplitPairing::notesByDate($this->splitsFor($plan));
+
+        return $pick->withSplitNote($notes[$night->date->toDateString()] ?? null);
+    }
+
+    /**
+     * The raw splits on a saved window (MM-11): which dinners share a bulk pack, and
+     * whether the raw half keeps for the second, counted from the plan's shopping
+     * day.
+     *
+     * Worked out on every read rather than stored, the way the time available is
+     * (MM-20): a split belongs to two nights, so a re-roll, a hand-pick, a recipe's
+     * packs being edited or a pack's fridge life changing would each have to
+     * rewrite a note on the *other* night, and the path that forgot would leave
+     * Monday telling the household to keep beef for a Tuesday dinner that is no
+     * longer beef. A hand-pick or a locked night that breaks the fridge life is
+     * not refused (MM-19); it reads here as a split that does not keep raw, and
+     * the first night says to freeze the second half.
+     *
+     * Retired recipes still count: a locked night can hold one, and its beef is
+     * still bought.
+     *
+     * @return array<int, RawSplit>
+     */
+    public function splitsFor(Plan $plan): array
+    {
+        $plan->load(['nights.recipe.bulkIngredients']);
+
+        return $this->splitsOfLoaded($plan);
+    }
+
+    /**
+     * The raw-split notes for any saved nights, across however many plans they
+     * belong to, keyed "YYYY-MM-DD" (MM-11). For a reader that shows nights rather
+     * than a window — MM-14's dashboard — so it says the same as `/plan`.
+     *
+     * A fixed number of reads whatever the data: one to ask whether any of these
+     * nights' recipes has a pack at all, which is where a board with no bulk-pack
+     * dinner on it stops, and then four for the windows — their plans, the plans'
+     * nights, those nights' recipes and their packs. The nights given only need
+     * `plan_id`, `selection` and `recipe_id`.
+     *
+     * @param  iterable<PlanNight>  $nights
+     * @return array<string, string>
+     */
+    public function splitNotesFor(iterable $nights): array
+    {
+        $planIds = [];
+        $recipeIds = [];
+
+        foreach ($nights as $night) {
+            if ($night->selection === NightSelection::Recipe && $night->recipe_id !== null) {
+                $planIds[$night->plan_id] = true;
+                $recipeIds[$night->recipe_id] = true;
+            }
+        }
+
+        $anyPack = $recipeIds !== [] && DB::table('bulk_ingredient_recipe')
+            ->whereIn('recipe_id', array_keys($recipeIds))
+            ->exists();
+
+        if (! $anyPack) {
+            return [];
+        }
+
+        $splits = [];
+
+        $plans = Plan::query()
+            ->whereKey(array_keys($planIds))
+            ->with('nights.recipe.bulkIngredients')
+            ->get();
+
+        foreach ($plans as $plan) {
+            array_push($splits, ...$this->splitsOfLoaded($plan));
+        }
+
+        return RawSplitPairing::notesByDate($splits);
     }
 
     // -----------------------------------------------------------------
@@ -257,7 +361,7 @@ final class MealPlanner
                 'freezer_item_id' => $night->freezer_item_id,
                 'holds_freezer_portion' => $night->holdsFreezerPortion(),
             ];
-            $previousKey = $this->pickFor($night)->mealKey();
+            $previousKey = Pick::fromPlanNight($night, $this->nightPicker()->rules())->mealKey();
             $previousMeal = $night->hasMeal() ? $this->mealNameOf($night) : null;
 
             $pick = $this->rollOneNight(
@@ -853,6 +957,9 @@ final class MealPlanner
             pool: $this->pool(),
             random: SeededRandom::fromSeed($seed),
             keep: $keep,
+            // The draw prefers dinners that split a bulk pack inside its fridge
+            // life, counted from this shop (MM-11).
+            shoppingDate: $plan->shopping_date,
         );
 
         $byDate = $toRoll->keyBy(fn (PlanNight $night) => $night->date->toDateString());
@@ -876,12 +983,20 @@ final class MealPlanner
         $pool = $this->pool();
 
         // The other nights of the same window still hold their meals, so this roll
-        // cannot repeat one of them.
+        // cannot repeat one of them — and can pair with one of them (MM-11).
         $rules = $this->nightPicker()->rules();
+        $plan = $this->planOf($night);
+        $window = $plan === null ? null : new WindowMeals($plan->shopping_date);
 
         foreach ($this->siblingNightsOf($night) as $sibling) {
             if (($key = Pick::fromPlanNight($sibling, $rules)->mealKey()) !== null) {
                 $pool->markUsed($key);
+
+                $option = $pool->option($key);
+
+                if ($window !== null && $option instanceof RecipeOption) {
+                    $window = $window->with(new PlannedMeal($sibling->date, $option));
+                }
             }
         }
 
@@ -890,6 +1005,7 @@ final class MealPlanner
             $pool,
             SeededRandom::fromSeed($seed),
             $exclude,
+            $window,
         );
 
         $this->applyPick($night, $pick);
@@ -1089,6 +1205,32 @@ final class MealPlanner
                 : FreezerOption::fromModel($night->freezerItem),
             default => null,
         };
+    }
+
+    /**
+     * The splits on a plan whose nights, recipes and packs are already loaded.
+     *
+     * @return array<int, RawSplit>
+     */
+    private function splitsOfLoaded(Plan $plan): array
+    {
+        $fridgeLife = null;
+        $meals = [];
+
+        foreach ($plan->nights as $night) {
+            if ($night->selection !== NightSelection::Recipe || $night->recipe === null) {
+                continue;
+            }
+
+            // Read once, and only when a dinner has a pack to keep.
+            if ($fridgeLife === null && $night->recipe->bulkIngredients->isNotEmpty()) {
+                $fridgeLife = HouseholdSettings::rawSplitFridgeLifeDays();
+            }
+
+            $meals[] = new PlannedMeal($night->date, RecipeOption::fromModel($night->recipe, null, $fridgeLife));
+        }
+
+        return RawSplitPairing::pairs($meals, $plan->shopping_date);
     }
 
     private function mealNameOf(PlanNight $night): ?string

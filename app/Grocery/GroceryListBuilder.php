@@ -277,12 +277,15 @@ class GroceryListBuilder
      */
     private function needsFor(Plan $plan): array
     {
-        $picks = $this->picksFor($plan);
+        // The splits come with the picks, so a pack two dinners split reads
+        // "(Beef Bulgogi Mon, White Boy Tacos Tue)" on its line (MM-11).
+        [$picks, $splits] = $this->planner()->readWindow($plan);
 
         return GroceryBasket::needs(
             $picks,
             $this->needsByRecipe(GroceryBasket::recipeIds($picks)),
             $this->kidBackupNeeds(),
+            $splits,
         );
     }
 

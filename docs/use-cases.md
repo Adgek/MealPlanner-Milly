@@ -240,7 +240,7 @@ flowchart LR
         review(["Review the window on a phone<br/>built · MM-8"])
         reroll(["Re-roll a night, lock one,<br/>or hand-pick the meal<br/>built · MM-8"])
         override(["Say one date is different:<br/>eating out, travel, leftovers<br/>built · MM-8"])
-        pair(["Pair two meals that split a bulk pack<br/>planned · MM-11"])
+        pair(["Pair two meals that split a bulk pack<br/>built · MM-11"])
         refuse(["Be told why a hand-pick is refused<br/>built · MM-19"])
     end
 
@@ -258,8 +258,7 @@ flowchart LR
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class me,cooks actor
-    class plan,why,preview,review,reroll,override,refuse built
-    class pair planned
+    class plan,why,preview,review,reroll,override,refuse,pair built
 ```
 
 | Use case | State | Where it lives |
@@ -272,7 +271,7 @@ flowchart LR
 | Review the window — nights, cooks, time, dinners, off-ramps — on a phone | built · MM-8, MM-20 | `/plan` (`app/Livewire/Plan.php`, `app/Review/NightCard.php`). Covered by `tests/Feature/PlanPageTest.php`; walked in a browser by the MM-8 and MM-20 sessions, not yet on two real phones. Shows the time the picker allowed, and the planner's note and the household's reason as two lines, a night off's reason once (MM-20) |
 | Re-roll a night, lock one, hand-pick a meal | built · MM-8 | `/plan`, each night's Change panel: `Plan::reroll()`, `lock()`, `unlock()`, `choose()` calling the `MealPlanner` night methods. Choosing by hand locks the night. Covered by `tests/Feature/PlanChangesTest.php` |
 | Say one date is different: eating out, travel, leftovers | built · MM-8 | `/plan`, Change panel: `Plan::overrideNight()`, `nightOff()`, `backToTheWeek()` over `MealPlanner::setOverride()` / `clearOverride()`. Covered by `tests/Feature/PlanChangesTest.php` |
-| Buy one bulk pack for two meals, with the split note and the fridge-life check | planned · MM-11 | Not in the picker. The data is ready: `bulk_ingredients`, its `fridge_life_days`, and the tags on each recipe |
+| Buy one bulk pack for two meals, with the split note and the fridge-life check | built · MM-11 | The draw prefers a dinner that splits a pack with one already on the window, inside the pack's fridge life counted from the shop (`NightPicker::PAIR_PREFERENCE`, `RawSplitPairing`), and never draws a second half past it while another recipe fits. Ran `milly:plan --dry-run --seed=4`: *"Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 8 Dec."* on Monday's bulgogi. A hand-pick past the fridge life is kept, and the first night says to freeze the second half. Same note on `/plan`, the dashboard and the Slack post. [demo](demos/MM-11.md) |
 | Be refused a hand-pick in words, not a 500 | built · MM-19 | `App\Planning\HandPick` (the rules and their sentences), `MealPlanner::handPickChoicesFor()` (asked before the tap), `chooseMeal()` (the check that counts). The Choose list on `/plan` leaves out a meal that would be refused, and says "There are no portions of Frozen minestrone left in the freezer, so it can't go on Tue 13 Jan." when it is refused anyway. [demo](demos/MM-19.md), `docs/decisions.md` "What MM-19 added" |
 | Put the same meal on two nights of one window by hand | built · MM-19 | A hand-pick may repeat a meal (the draw still never does). The Choose list marks the repeat: "Chili — 30-min workhorse (already on Mon 12 Jan)". `tests/Feature/Planning/HandPickChoosingTest.php` |
 | The plan the picker made is the one night per date, across every plan | built · MM-6 | `planWindow()` claims nights from an older plan; `tests/Feature/Planning/OneDinnerPerNightTest.php` |
@@ -299,7 +298,7 @@ flowchart LR
         basics(["Keep pantry basics in a<br/>short 'check you have' section<br/>built · MM-7"])
         warn(["Be warned the list moved<br/>after the shop<br/>built · MM-7"])
         tick(["Cross items off at the fridge,<br/>both phones seeing one tick<br/>built · MM-8"])
-        split(["Read the raw-split note on a line<br/>planned · MM-11"])
+        split(["Read the raw-split note on a line<br/>built · MM-11"])
         proj(["Buy for a kitchen project that is due<br/>planned · MM-12"])
         aisles(["Walk the store in<br/>the household's own order<br/>built · MM-22"])
     end
@@ -319,8 +318,8 @@ flowchart LR
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class me,cooks actor
-    class list,merge,kid,basics,warn,tick,aisles built
-    class split,proj planned
+    class list,merge,kid,basics,warn,tick,aisles,split built
+    class proj planned
 ```
 
 | Use case | State | Where it lives |
@@ -335,7 +334,7 @@ flowchart LR
 | Cross an item off at the fridge, both phones seeing one tick | built · MM-8 | `/plan`, the list under the nights: `Plan::tick()` / `untick()` over `PlanGroceryItem::check()`, the page polling so a second phone catches up. The tick itself never calls the planner or rebuilds the list, so MM-24's defect (a failed list undoing a dinner) cannot reach it. The page each tick re-draws does read the list: a list that cannot be made shows as a sentence there, not a 500 (MM-24). Two-tab ticking checked in a real browser by the MM-8 session; not yet on two phones |
 | One line survives a re-roll with its tick | built · MM-7, MM-23 | `GroceryListBuilder::rebuild()` reconciles line by line; `unique (plan_id, merge_key)` stops two rebuilds storing one line twice |
 | The list is kept in step when a dinner changes | built · MM-7, MM-24 | `MealPlanner` makes the list again after the dinner is saved, so no caller has to remember, and a list that cannot be made cannot take the dinner change with it. A list that cannot be made is said so on the page. Demo: [`docs/demos/MM-24.md`](demos/MM-24.md) |
-| Read "use half, put the rest back raw" on a line | planned · MM-11 | Not written |
+| Read which dinner each half of a split pack is for | built · MM-11 | Ran `milly:groceries`: `Ground beef — 2 lb (Beef Bulgogi Mon, White Boy Tacos Tue)`, and `(Beef Bulgogi Mon, White Boy Tacos Wed from frozen)` after a hand-pick past the fridge life. It is the line's own `meals`, extended (`GroceryBasket::needs()`), so `/plan`, `--text` and the Slack post all show it. "Use half, put the rest back raw" is on the first dinner, not the line. [demo](demos/MM-11.md) |
 | Buy the ingredients for a project that is due | planned · MM-12 | Verified absent: both seeded projects read "due now", and none of their ingredients — carrots, celery, cannellini beans, stock, small pasta — appear in `milly:groceries`. The `ingredients` table is already polymorphic for it |
 | Walk the store in the household's own aisle order | built · MM-22 | Set on `/settings` → "Your walk round the store"; `GrocerySectionOrder` honours it on every read, so the list already out is re-sorted with its ticks kept. Empty, the default, means A to Z; a section left off still appears, after the walk. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md) |
 

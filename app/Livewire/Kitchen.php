@@ -6,6 +6,7 @@ use App\Livewire\Concerns\EditsRows;
 use App\Models\FreezerItem;
 use App\Models\KitchenProject;
 use App\Planning\CalendarDate;
+use App\Reminders\AheadOfDinner;
 use App\Review\Refusal;
 use App\Settings\HouseholdSettings;
 use App\Vault\MealUsage;
@@ -50,7 +51,7 @@ class Kitchen extends Component
      * How much thaw time a freezer item can be given: a week. Anything longer is
      * a typo, and the thaw reminder goes out the night before (MM-13).
      */
-    private const MAX_THAW_HOURS = 168;
+    private const MAX_THAW_HOURS = AheadOfDinner::LONGEST_LEAD_HOURS;
 
     private const MAX_PORTIONS = 99;
 

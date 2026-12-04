@@ -7,6 +7,7 @@ use App\Enums\EffortTier;
 use App\Livewire\Concerns\EditsIngredients;
 use App\Models\BulkIngredient;
 use App\Models\Recipe;
+use App\Reminders\AheadOfDinner;
 use App\Settings\HouseholdSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -70,7 +71,7 @@ class RecipeEditor extends Component
      * for a sourdough starter, short enough that 2400 is a typo rather than a
      * reminder that fires next month.
      */
-    private const MAX_LEAD_TIME_HOURS = 168;
+    private const MAX_LEAD_TIME_HOURS = AheadOfDinner::LONGEST_LEAD_HOURS;
 
     /**
      * Fill the form from the recipe, or offer an empty one.

@@ -7,6 +7,7 @@ use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\Weekday;
 use App\Models\Setting;
+use Closure;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
 
@@ -129,14 +130,62 @@ class HouseholdSettings
         ];
     }
 
+    /**
+     * Every setting, read in one query, while a read-only page is drawn (MM-14).
+     *
+     * @var array<string, mixed>|null
+     */
+    private static ?array $readOnce = null;
+
     public static function get(string $key): mixed
     {
+        if (self::$readOnce !== null) {
+            return self::$readOnce[$key] ?? self::defaults()[$key] ?? null;
+        }
+
         return Setting::read($key, self::defaults()[$key] ?? null);
     }
 
     public static function set(string $key, mixed $value): void
     {
         Setting::write($key, $value);
+
+        if (self::$readOnce !== null) {
+            self::$readOnce[$key] = $value;
+        }
+    }
+
+    /**
+     * Run $read with every setting read once, up front, in a single query.
+     *
+     * Each accessor here is otherwise a query of its own, which is right for a
+     * page that saves and re-reads, and wasteful for one that draws a dozen
+     * cooks' names on a timer. The kitchen dashboard (MM-14) polls, so it draws
+     * inside this and asks the database one question about settings per refresh
+     * however many nights it shows. MM-13's reminders can do the same.
+     *
+     * Only for the length of the call, so nothing outside it can read a stale
+     * value; a set() inside it is seen by the reads after it. Nested calls share
+     * the outer read.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    public static function readingOnce(Closure $read): mixed
+    {
+        if (self::$readOnce !== null) {
+            return $read();
+        }
+
+        self::$readOnce = Setting::map()->all();
+
+        try {
+            return $read();
+        } finally {
+            self::$readOnce = null;
+        }
     }
 
     /**

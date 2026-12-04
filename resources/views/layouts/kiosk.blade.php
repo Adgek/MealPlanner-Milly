@@ -1,0 +1,64 @@
+{{--
+    The kiosk shell, for the kitchen dashboard (MM-14) on a tablet that nobody
+    touches: no navigation, no footer, dark so it is easy to read across the room
+    and does not glare in the evening.
+
+    The tablet keeps one URL open for days, so this page has to recover by itself:
+
+      - a poll answered with an error (a 419 once the session has lapsed, a 500
+        while the app restarts) would normally put a "This page has expired" box
+        or an error page in front of the dashboard, waiting for a tap. Here it is
+        swallowed, and the page waits until the app answers again and reloads;
+      - a poll that cannot reach the app at all (wifi, the machine off) is left
+        alone: the next poll tries again, and the last good board stays up.
+
+    This script is only on this layout. Links out of it are plain links, not
+    `wire:navigate`, so it never rides along to the phone pages.
+--}}
+<!DOCTYPE html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="theme-color" content="#0c0a09">
+    {{-- Added to a tablet's home screen, it opens full screen with no browser bar. --}}
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+
+    <title>{{ isset($title) ? $title.' · '.config('app.name') : config('app.name') }}</title>
+
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
+</head>
+<body class="h-full bg-stone-950 text-stone-100 antialiased">
+    {{ $slot }}
+
+    <script data-kiosk-recovery>
+        (() => {
+            let waiting = false;
+
+            // Ask for the page itself until the app answers, then reload it.
+            const reloadWhenBack = () => {
+                if (waiting) return;
+                waiting = true;
+
+                const knock = () => fetch(window.location.href, { cache: 'no-store' })
+                    .then((response) => response.ok ? window.location.reload() : setTimeout(knock, 30000))
+                    .catch(() => setTimeout(knock, 30000));
+
+                setTimeout(knock, 5000);
+            };
+
+            const recover = () => window.Livewire.interceptRequest(({ onError }) => {
+                onError(({ preventDefault }) => {
+                    preventDefault();
+                    reloadWhenBack();
+                });
+            });
+
+            window.Livewire ? recover() : document.addEventListener('livewire:init', recover);
+        })();
+    </script>
+</body>
+</html>

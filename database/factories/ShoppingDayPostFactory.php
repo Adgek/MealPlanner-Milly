@@ -21,6 +21,7 @@ class ShoppingDayPostFactory extends Factory
             'posted_at' => null,
             'slack_ts' => null,
             'list_posted' => false,
+            'checked_in_at' => null,
         ];
     }
 
@@ -32,6 +33,14 @@ class ShoppingDayPostFactory extends Factory
             'posted_at' => CarbonImmutable::parse('2026-01-13 19:00:01'),
             'slack_ts' => '1768344001.000100',
             'list_posted' => true,
+        ]);
+    }
+
+    /** A posted shop the outside missed-post check has been told about (MM-10). */
+    public function checkedIn(): static
+    {
+        return $this->posted()->state(fn () => [
+            'checked_in_at' => CarbonImmutable::parse('2026-01-13 19:00:02'),
         ]);
     }
 

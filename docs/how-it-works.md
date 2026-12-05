@@ -49,7 +49,7 @@ flowchart LR
             cmd["Artisan commands<br/>milly:plan · milly:groceries<br/>milly:post-plan"]
             apache --> laravel --> lw --> layout
         end
-        sched["scheduler container<br/>php artisan schedule:work<br/>runs in the household time zone<br/>milly:post-plan every minute"]
+        sched["scheduler container<br/>docker/scheduler.sh: schedule:run<br/>every minute, runs in the household time zone<br/>milly:post-plan every minute"]
         db[("db container<br/>MySQL 8.4<br/>volume db_data")]
     end
 
@@ -69,8 +69,11 @@ flowchart LR
 `npm ci` and `npm run build` if the assets are missing → wait for MySQL → `migrate` →
 seed `HouseholdDefaultsSeeder` (it only *adds* settings, so edits survive a restart) →
 start Apache. The **scheduler** waits for the app to be healthy, then runs
-`schedule:work`. `routes/console.php` declares one job, `milly:post-plan`, which runs every
-minute and posts only when a shop's plan is due (section 7). Nothing else is scheduled yet.
+`schedule:run` at the top of every minute (`docker/scheduler.sh`), each a fresh process, so
+a change to `.env` is read on the next minute. `routes/console.php` declares two jobs:
+`milly:post-plan`, which runs every minute, posts only when a shop's plan is due (section 7)
+and then pings the outside missed-post check; and `milly:backup --if-due`, every fifteen
+minutes, which makes the day's backup (MM-10).
 
 **A page request**: Apache → `public/index.php` → `routes/web.php`, which maps each
 URL straight to a Livewire class (`/recipes` → `App\Livewire\Recipes`) → the

@@ -5,7 +5,8 @@
 #                           dependencies, generate the app key, build assets,
 #                           run migrations, then hand off to Apache.
 # CONTAINER_ROLE=scheduler  wait until the app container has finished that work,
-#                           then hand off to `artisan schedule:work`.
+#                           then hand off to docker/scheduler.sh, which
+#                           runs `artisan schedule:run` every minute (MM-10).
 #
 # Everything here is idempotent, so restarts are cheap.
 set -euo pipefail

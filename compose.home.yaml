@@ -1,0 +1,44 @@
+# The machine at home (MM-10), on top of compose.yaml.
+#
+# Use it by adding this line to .env on that machine, so every `docker compose` and
+# `make` command picks it up without a flag:
+#
+#   COMPOSE_FILE=compose.yaml:compose.home.yaml
+#
+# What it changes, and why (docs/decisions.md, "What MM-10 added"):
+#
+#   - The web port is published on the machine's LAN address only, never 0.0.0.0.
+#     There is no login (MM-1), so the app must not be reachable on any other
+#     network the machine is on: a VPN like Tailscale, a guest network, a public
+#     IPv6 address. Compose refuses to start until APP_BIND_ADDRESS is set.
+#   - Every service restarts `always`, so the stack comes back after a reboot or a
+#     Docker update even if someone had stopped a container by hand.
+#   - The database passwords have no fallback: a .env without them refuses to start
+#     instead of quietly running on the development passwords.
+#   - APP_DEBUG is false whatever .env says: with no login, an error page must not
+#     show the app's insides to anyone on the wifi.
+#
+# One thing a restart policy cannot fix: if the LAN address is not up yet when Docker
+# starts after a reboot, `app` cannot publish its port, is left "Created", and Docker
+# does not try again. The README, "Deploying", has the fix for Linux and for a Mac;
+# reboot once and check, before relying on it.
+#
+# Nothing here is a secret. The Slack token, the database passwords and the ping
+# URLs stay in .env, which is never committed.
+
+services:
+  app:
+    restart: always
+    environment:
+      APP_DEBUG: "false"
+    ports: !override
+      - "${APP_BIND_ADDRESS:?Set APP_BIND_ADDRESS in .env to this machine's address on the home network, like 192.168.1.50}:${APP_PORT:-8000}:80"
+
+  db:
+    restart: always
+    environment:
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env}
+
+  scheduler:
+    restart: always

@@ -70,13 +70,19 @@ Working today:
   midnight, and reloads itself if the app was down. Open it on the tablet in the
   browser's full-screen or kiosk mode with the screen set to stay awake. Not yet tried on
   the real tablet.
+- **Running it at home** (MM-10): a home deploy that is on the home wifi only and comes
+  back by itself after a reboot ([`compose.home.yaml`](compose.home.yaml)); a daily
+  backup of the database, kept a week and copied off the machine, with a one-command
+  restore and a one-command check that a backup really restores; an outside alert when a
+  shopping-day post does not go out; and `make doctor`, which says what is left to set up.
+  Choosing the machine, giving it its address, the alert service and where the backups
+  go are the household's: see [Running it at home](#running-it-at-home).
 
 Not here yet:
 
-- **The daily dinner and prep reminders in Slack** (MM-13) and the **alert when a post
-  never went out** (MM-10) are ahead. The prep and thaw rule MM-13 will post is already
-  the one the dashboard shows.
-  The only scheduled job today is the shopping-day post.
+- **The daily dinner and prep reminders in Slack** (MM-13) are ahead. The prep and thaw
+  rule MM-13 will post is already the one the dashboard shows. The scheduled jobs today
+  are the shopping-day post and the daily backup.
 - **Kitchen projects reaching the plan and the list** (MM-12) are not in the picker
   yet.
 
@@ -132,6 +138,10 @@ Everything runs inside the containers. `make <target>` is a wrapper — the plai
 | install dependencies | `make install` | `docker compose exec app composer install` and `… npm ci` |
 | fix formatting | `make format` | `docker compose exec app ./vendor/bin/pint` |
 | all three checks | `make check` | lint, then test, then build |
+| check the home deploy | `make doctor` | `docker compose exec app php artisan milly:doctor` |
+| back up the database now | `make backup` | `docker compose exec app php artisan milly:backup` |
+| check a backup restores | `make restore-check` | `docker compose exec db bash /milly/restore-check.sh` |
+| put a backup back (destructive) | `make restore BACKUP=…` | see [Backups](#backups) |
 | start in the background | `make up` | `docker compose up -d` |
 | stop (keeps the data) | `make down` | `docker compose down` |
 | follow the logs | `make logs` | `docker compose logs -f` |
@@ -204,6 +214,239 @@ wifi and nowhere else. The link is built from `APP_URL` in `.env`, so set that t
 machine's LAN address (for example `http://192.168.1.50:8000`) before the household uses
 the post. Left as `http://localhost:8000`, the link points at the phone itself.
 
+## Running it at home
+
+The app runs on one machine in the house, on the home wifi only, and comes back by
+itself after a reboot (MM-10). There is no login (MM-1), so it must never be reachable
+from outside the house: **don't port-forward it, don't put it on a public hostname, and
+don't put it on a VPN** until there is a login. Reaching it away from home is a new
+decision, recorded as open in `docs/decisions.md`.
+
+`php artisan milly:doctor` (`make doctor`) checks everything in this section and says,
+in sentences, what is left to do. Run it after deploying, after a power cut and after a
+router change.
+
+### Deploying
+
+**Once, on the router and the machine:**
+
+1. **Give the machine a stable address.** In the router's admin page, reserve an
+   address for it (*DHCP reservation*, *static lease* or *address reservation*), for
+   example `192.168.1.50`. A wired connection is better than wifi, if it can have one.
+2. **Keep it awake, and have it start by itself.**
+   - *A Mac:* System Settings → Energy (or Battery → Options): turn on *Prevent automatic
+     sleeping when the display is off* and *Start up automatically after a power
+     failure*; or in a terminal, `sudo pmset -a sleep 0 disksleep 0 autorestart 1`.
+     Docker Desktop → Settings → General: *Start Docker Desktop when you sign in*, and in
+     System Settings → Users & Groups, sign this user in automatically, because Docker
+     Desktop only starts at sign-in.
+   - *Linux:* `sudo systemctl enable docker`, stop it suspending
+     (`sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target`),
+     and in the BIOS set *power on after AC loss*.
+3. **Make sure the app comes back even if the network is slow to.** The port is published
+   on the machine's LAN address only, and if that address is not up yet when Docker
+   starts after a reboot, `app` cannot publish its port. Docker then leaves it *Created*
+   and does not try again: `restart: always` only restarts a container that started.
+   (Checked: a container with `restart: always` bound to an address the machine did not
+   have stayed *Created* with no restarts.) The scheduler, which publishes nothing,
+   carries on posting, but the phones and the tablet get nothing. So:
+   - *Linux:* let the address be bound before it exists, so the port is published
+     whatever the order:
+     `echo 'net.ipv4.ip_nonlocal_bind = 1' | sudo tee /etc/sysctl.d/99-milly.conf && sudo sysctl --system`.
+   - *A Mac* has no such setting. Have `docker compose up -d` run every five minutes; it
+     changes nothing when the stack is up, and starts whatever is not. In `crontab -e`:
+     `*/5 * * * * cd /path/to/mealplanner-milly && /usr/local/bin/docker compose up -d >/dev/null 2>&1`
+     (if the clone is in Documents or Desktop, give `cron` Full Disk Access in System
+     Settings → Privacy & Security, or keep the clone elsewhere). Wired Ethernet also
+     makes the address come up sooner.
+   - **Either way, reboot it once and check** (`docker compose ps`: all three *Up*, then
+     open the app from a phone) **before the household relies on it.**
+
+**Then, on the machine:**
+
+```sh
+git clone <this repo> mealplanner-milly
+cd mealplanner-milly
+cp .env.example .env
+```
+
+and in `.env` set:
+
+```sh
+APP_ENV=production
+APP_DEBUG=false
+APP_BIND_ADDRESS=192.168.1.50            # the address you reserved
+APP_URL=http://192.168.1.50:8000         # the same address, and APP_PORT
+COMPOSE_FILE=compose.yaml:compose.home.yaml
+DB_PASSWORD=<a long random password>     # before the first boot (see below)
+DB_ROOT_PASSWORD=<another one>
+SLACK_BOT_USER_OAUTH_TOKEN=xoxb-...      # see "The shopping-day post"
+MISSED_POST_PING_URL=https://hc-ping.com/...   # see "The missed-post alert"
+BACKUP_COPY_DIR=/Volumes/nas/milly-backups     # see "Backups"
+```
+
+(`openssl rand -base64 24 | tr -d '/+='` makes a good password.) Then:
+
+```sh
+docker compose up -d
+make doctor
+```
+
+`COMPOSE_FILE` makes every `docker compose` and `make` command use
+[`compose.home.yaml`](compose.home.yaml) as well, which:
+
+- **publishes the port on `APP_BIND_ADDRESS` only.** The app answers at
+  `http://192.168.1.50:8000` on the home wifi, and not on any other network the machine
+  is on: not a VPN, not a guest network, not a public IPv6 address. Not on `localhost`
+  either, so on the machine itself use the LAN address too. Compose refuses to start
+  until `APP_BIND_ADDRESS` is set;
+- **restarts every service `always`**, so the stack comes back after a reboot, a crash
+  or a Docker update;
+- **refuses to start without the database passwords**, instead of falling back to the
+  development ones.
+
+Open `http://192.168.1.50:8000` on each phone and on the kitchen tablet
+(`…/dashboard`), on the home wifi. Then turn the wifi off on a phone and try again on
+mobile data: it should not load.
+
+**Updating** later is `git pull && docker compose up -d --build`; the app migrates
+itself on boot.
+
+### The missed-post alert
+
+A machine that is off or offline cannot say so itself, so the alert lives outside the
+house: after each shopping-day post has gone out, the scheduler pings an outside
+"dead man's switch", and the service alerts the household when the ping does not come.
+That covers the machine being off, the internet being down, and Slack refusing the post
+all evening.
+
+Set it up once, with [healthchecks.io](https://healthchecks.io) (free for this) or any
+service with ping URLs:
+
+1. Run `make doctor`. Under *The missed-post alert* it prints the schedule to give the
+   check: with the starting settings, *7:00 pm on Tuesday and Saturday*, as cron
+   `0 19 * * 2,6`, in `America/Toronto`.
+2. Create a check, choose *Cron* as its schedule, and paste the cron expression and the
+   time zone. Set the grace period to **1 hour**: the post can be a little late (the
+   machine was busy, Slack was slow), and an hour later is still in time to do something.
+3. Add the household's phones or email to it (healthchecks.io → *Integrations*: email,
+   SMS, a Slack channel, a push app).
+4. Copy the check's ping URL into `.env` as `MISSED_POST_PING_URL`, then press *Send
+   test ping* on the check's page (or `curl` its URL once). A new check only starts
+   watching after its first ping.
+
+**When the shopping days or the post time change on the Settings page, run `make doctor`
+again and paste the new schedule into the check.** Otherwise it expects the post on the
+old days.
+
+Each shop is vouched for once, and only once Slack has confirmed the post. A post that
+went out early by hand (`--now`) is vouched for at its usual time, which is when the
+check expects it. A ping that fails is tried again the next minute. A second, optional
+check, `MISSED_BACKUP_PING_URL`, works the same way for the daily backup: give it a
+*Simple* schedule of one day, with a few hours' grace.
+
+### Backups
+
+Every day at `BACKUP_AT` (3:30 am, kitchen clock), or as soon as the machine is next up
+after that, the scheduler writes a gzipped `mysqldump` of the database to `BACKUP_DIR`
+(`./backups` by default), copies it to `BACKUP_COPY_DIR` if that is set, and keeps the
+newest `BACKUP_KEEP` (7) in each. The files are called
+`milly-2026-01-11-033000.sql.gz`: the moment they were taken. What it did is in
+`storage/logs/backup.log`.
+
+**`BACKUP_COPY_DIR` is the copy that leaves the machine**, so a dead disk or a stolen
+laptop doesn't take the backups with the data. Point it at any folder the machine can
+write to that ends up somewhere else:
+
+- a folder synced by Dropbox, Google Drive, OneDrive or iCloud Drive, for example
+  `~/Library/CloudStorage/Dropbox/Milly backups` (on a Mac, Docker Desktop must be
+  allowed to share that path: Settings → Resources → File sharing);
+- a share on a NAS, mounted on the machine;
+- a USB disk that someone takes out of the house now and then.
+
+**Then put an empty file called `.milly-backup-target` in that folder** — on the disk,
+share or synced folder itself, once it is mounted:
+
+```sh
+touch "/Volumes/nas/milly-backups/.milly-backup-target"
+```
+
+It is how the app knows it is writing to the real thing. A NAS or USB disk that is not
+mounted leaves an ordinary empty folder at the same path (Docker even makes one), and a
+copy written there would be on the same disk as the data while the missed-backup check
+was told it was safe. Without the file nothing is copied, nobody is told the backup is
+done, `storage/logs/backup.log` says why, and `make doctor` says so too.
+
+Then `docker compose up -d`, and `make backup` to see the first copy arrive.
+
+| Task | Command |
+| --- | --- |
+| back up now | `make backup` |
+| check a backup really restores (into an empty scratch database; the household's data is only read) | `make restore-check` (the newest) or `make restore-check BACKUP=milly-2026-01-11-033000.sql.gz` |
+| **put a backup back**, replacing everything | `make restore BACKUP=milly-2026-01-11-033000.sql.gz` |
+
+`make restore` checks the backup is there, asks you to type `yes`, and backs up the
+database as it is first (in case it is the wrong backup; skipped if the app is not
+running; it removes no old backup, so the one being restored is safe). Then it stops the
+app and the scheduler, loads the backup into an empty scratch database, and only once
+all of it has loaded swaps it in for the household's tables in one step. A backup that
+will not load leaves the database exactly as it was. Either way it starts the app and
+the scheduler again, which migrates anything newer than the backup. Everything since the
+backup was taken is lost, including grocery ticks. To restore from the off-machine copy,
+put the file in the `backups` folder first.
+
+Run `make restore-check` now and then: a backup nobody has restored is a hope, not a
+backup.
+
+### Changing a secret
+
+The secrets live in `.env` and nowhere else: never commit it, and don't paste it into a
+chat.
+
+- **The Slack bot token, the channel, the ping URLs:** edit `.env`. They are read on
+  every run, so nothing needs restarting.
+- **A database password.** MySQL reads `DB_PASSWORD` and `DB_ROOT_PASSWORD` only when its
+  volume is new, so editing `.env` alone locks the app out. Change it in MySQL first; the
+  script asks for the new one twice, so it is never in your shell history:
+
+  ```sh
+  docker compose exec db bash /milly/change-password.sh app    # DB_PASSWORD
+  docker compose exec db bash /milly/change-password.sh root   # DB_ROOT_PASSWORD
+  ```
+
+  then put the same password in `.env` and run `docker compose up -d`. Between the two
+  steps the app shows an error page.
+- **`APP_KEY`** (encrypts the browser sessions): `docker compose exec app php artisan
+  key:generate --force`. There is no login, so nobody is signed out of anything.
+
+### After a power cut or a router change
+
+After **a power cut**, once the machine is back:
+
+1. `docker compose ps`: `app`, `db` and `scheduler` all *Up*, `app` *healthy*. If not,
+   `docker compose up -d`. On a Mac, check Docker Desktop started (someone has to be
+   signed in).
+2. Open the plan page from a phone on the home wifi.
+3. `make doctor`. If the newest backup is more than a day old, the scheduler was off;
+   the next run catches up by itself.
+4. If it was off on a post evening, the post goes out as soon as the scheduler is back,
+   until the shop's own time (MM-9). The missed-post check may already have alerted; it
+   clears when the ping arrives.
+
+After **a new router, or a router reset**, the address reservation is usually gone:
+
+1. Reserve an address for the machine again, and restart the machine (or its network)
+   so it takes it.
+2. If the address changed, set `APP_BIND_ADDRESS` and `APP_URL` to it in `.env` and run
+   `docker compose up -d`. Until then the app does not start at all: Docker cannot
+   publish a port on an address the machine no longer has. The scheduler keeps posting,
+   but the links in the posts lead nowhere.
+3. Check the new router does not forward any port to the machine, and that its guest
+   network, if any, cannot see the home one.
+4. Open the app from each phone and the tablet again; bookmarks and the tablet's
+   full-screen page hold the old address.
+5. `make doctor`.
+
 ## How it's wired
 
 Three services in [`compose.yaml`](compose.yaml):
@@ -212,13 +455,15 @@ Three services in [`compose.yaml`](compose.yaml):
 | --- | --- | --- |
 | `app` | built from `Dockerfile` — PHP 8.4, Apache, Node 22 | Serves the web UI on `http://localhost:8000`, and is where every command runs |
 | `db` | `mysql:8.4` | The database. Data lives in the named volume `db_data` |
-| `scheduler` | the same image as `app` | Runs `php artisan schedule:work` in the household time zone |
+| `scheduler` | the same image as `app` | Runs `php artisan schedule:run` every minute (`docker/scheduler.sh`), in the household time zone |
 
 `app` and `scheduler` reach the database at the hostname **`db`** over the Docker
 network. MySQL's port is deliberately not published to the host: use `make db`.
 
-The web port binds to all interfaces, so phones and the kitchen tablet on the home
-LAN can reach it — which is also why it must not be exposed beyond the LAN.
+On a laptop the web port binds to all interfaces. On the machine at home,
+`compose.home.yaml` binds it to the machine's LAN address only (`APP_BIND_ADDRESS`), so
+phones and the kitchen tablet on the home wifi reach it and no other network does. See
+[Running it at home](#running-it-at-home).
 
 The project directory is bind-mounted into both PHP containers, so an edit on the
 host shows up on the next request. `node_modules` is the exception: it lives in a
@@ -249,8 +494,9 @@ applied. `HouseholdSettings::at('18:00', $date)` turns a stored time plus a date
 into a real moment in the household's zone.
 
 Scheduled work is declared in `routes/console.php`. The shopping-day post is there
-(`milly:post-plan`, every minute, see [the Slack section](#the-shopping-day-post-slack));
-MM-13 adds the reminders.
+(`milly:post-plan`, every minute, see [the Slack section](#the-shopping-day-post-slack)),
+and so is the daily backup (`milly:backup --if-due`, every fifteen minutes, see
+[Backups](#backups)); MM-13 adds the reminders.
 
 ### The database
 
@@ -306,13 +552,18 @@ app/Grocery/             The grocery list: the merge, the sections, the text (MM
 app/Review/              What the plan page shows and says about one night (MM-8)
 app/Vault/               What retiring or removing a recipe does to a plan (MM-15)
 app/Settings/            HouseholdSettings: every setting's default in one place
-app/Console/Commands/    milly:plan, milly:groceries and milly:post-plan
+app/Console/Commands/    milly:plan, milly:groceries, milly:post-plan, milly:backup and milly:doctor
 app/Slack/              The shopping-day post: when it is due, its text, the Slack call (MM-9)
 app/Reminders/           What to prep or thaw on which day, and when the next shop and prep block are (MM-14)
 app/Dashboard/           Everything the kitchen dashboard shows, read in one go (MM-14)
+app/Backup/              The daily backup: when, what to keep and copy, the dump itself (MM-10)
+app/Alerts/              The pings to the outside missed-post and missed-backup checks (MM-10)
+app/Deploy/              What milly:doctor judges about the home deploy (MM-10)
 config/                  Laravel config; livewire.php, database.php and app.php are tweaked
 database/migrations/     Laravel's own tables, then the household's (MM-3 onwards)
-docker/                  Dockerfile support: Apache vhost, php.ini, entrypoint, MySQL init
+docker/                  Dockerfile support: Apache vhost, php.ini, entrypoint, MySQL init,
+                         and the restore and password scripts the db container runs (MM-10)
+backups/                 Where the daily backups land by default (BACKUP_DIR); not committed
 resources/views/
   layouts/app.blade.php  The shared shell: head, header, nav, footer
   layouts/kiosk.blade.php The tablet's shell: no chrome, dark, reloads itself after an error (MM-14)
@@ -323,6 +574,7 @@ routes/console.php       Where scheduled work gets declared
 tests/Unit/              No framework, no database. Planning logic goes here
 tests/Feature/           Boots the app and hits MySQL
 compose.yaml             app, db, scheduler
+compose.home.yaml        The machine at home on top of it: LAN-only port, restart always (MM-10)
 Makefile                 The wrappers listed above
 ```
 
@@ -356,6 +608,9 @@ docker compose up` recreates it.
 
 **`Bind for 0.0.0.0:8000 failed: port is already allocated`.** Something else has
 port 8000. Set `APP_PORT` in `.env` to a free port and `docker compose up -d` again.
+
+**`make backup` says mysqldump could not run, or was not found.** The image predates
+MM-10, which added MySQL's own `mysqldump` to it. `docker compose up -d --build`.
 
 **Changes to `.env` don't take effect.** `docker compose restart app scheduler` —
 and remember compose itself reads `.env` for ports and credentials, so changes

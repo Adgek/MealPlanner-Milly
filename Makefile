@@ -13,7 +13,7 @@ COMPOSE := docker compose
 EXEC    := $(COMPOSE) exec app
 
 .DEFAULT_GOAL := help
-.PHONY: help dev up down logs install test lint format build watch migrate fresh seed shell db check
+.PHONY: help dev up down logs install test lint format build watch migrate fresh seed shell db check backup restore-check restore doctor
 
 help: ## List the available targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -72,3 +72,29 @@ shell: ## Open a shell in the app container
 
 db: ## Open a MySQL prompt on the db container
 	$(COMPOSE) exec db sh -c 'mysql -u"$$MYSQL_USER" -p"$$MYSQL_PASSWORD" "$$MYSQL_DATABASE"'
+
+## --- At home (MM-10) -----------------------------------------------------
+
+doctor: ## Check the home deploy: address, secrets, backups, outside alerts
+	$(EXEC) php artisan milly:doctor
+
+backup: ## Back up the database now (the scheduler also does it daily)
+	$(EXEC) php artisan milly:backup
+
+restore-check: ## Restore a backup into an empty scratch database and count its rows (BACKUP=name, default newest)
+	$(COMPOSE) exec db bash /milly/restore-check.sh $(BACKUP)
+
+restore: ## Replace the database with a backup (BACKUP=name; destructive, asks first)
+	@test -n "$(BACKUP)" || { echo "Name the backup: make restore BACKUP=milly-YYYY-MM-DD-HHMMSS.sql.gz"; ls backups 2>/dev/null | grep '^milly-' || true; exit 1; }
+	@$(COMPOSE) exec -T db test -f "/backups/$(notdir $(BACKUP))" </dev/null || { echo "There is no backup called $(notdir $(BACKUP)) in the backup folder. Nothing was changed."; exit 1; }
+	@printf 'This replaces everything in the database with %s.\nEverything since that backup is lost. Type yes to go ahead: ' "$(notdir $(BACKUP))"; \
+		read answer; [ "$$answer" = "yes" ] || { echo "Nothing was changed."; exit 1; }
+	@echo "Backing up the database as it is now, in case this is the wrong backup..."
+	-$(EXEC) php artisan milly:backup --no-prune
+	$(COMPOSE) stop app scheduler
+	@# Whatever happens to the restore, app and scheduler are started again.
+	@status=0; $(COMPOSE) exec -T db bash /milly/restore.sh "$(notdir $(BACKUP))" --yes || status=$$?; \
+		$(COMPOSE) start app scheduler; \
+		if [ $$status -eq 0 ]; then echo "Restored. The app is migrating anything newer than the backup; give it a minute."; \
+		else echo "The restore failed, and the database is as it was. The app and the scheduler are running again."; fi; \
+		exit $$status

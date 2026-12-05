@@ -31,6 +31,9 @@ setting. If a value has no home in Settings yet, add one rather than hard-coding
 
 The one exception is bootstrap configuration the app needs before it can read a
 setting — `HOUSEHOLD_TIMEZONE`, the database connection. That lives in `.env`.
+So do the machine's own operations settings — where the backups go, when they run,
+how many are kept, the outside alerts' ping URLs — because they describe the machine
+and protect the data, not the kitchen (`docs/decisions.md`, "What MM-10 added").
 
 ## Planning logic has unit tests
 

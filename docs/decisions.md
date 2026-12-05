@@ -49,7 +49,7 @@ The skeleton is in place. The derived defaults above all held, with the specific
 |---|---|---|
 | Versions | Laravel 13 on PHP 8.4, Livewire 4, Pest 4, Pint 1 | Current stable; PHP 8.4.8 is what the machine has. |
 | `app` container | `php:8.4-apache` (Apache + mod_php), with Node 22 added | One process serves the pages, so "PHP + web" is a single service. Node is in the image so the asset build also runs in the container and the host needs only Docker. |
-| `scheduler` container | The same image, running `php artisan schedule:work` | Nothing to keep in sync between two images. It waits for `app` to be healthy, so installs and migrations happen exactly once. |
+| `scheduler` container | The same image, running `php artisan schedule:work` (*changed in MM-10:* `docker/scheduler.sh`, `schedule:run` once a minute, see "What MM-10 added") | Nothing to keep in sync between two images. It waits for `app` to be healthy, so installs and migrations happen exactly once. |
 | Published ports | **Only** the web port (`APP_PORT`, default 8000) | MySQL stays on the Docker network, as decided. Nothing else needs publishing, so the stack can't collide with another project's ports. |
 | Asset tooling | **npm**, not pnpm | npm ships with Node, so the image needs nothing extra and there is one lockfile (`package-lock.json`) that the container and the host agree on. |
 | Hot reloading | None. `npm run watch` (`vite build --watch`) instead | No Vite dev server means no second published port and no HMR setup; save a file, refresh the page. |
@@ -590,8 +590,8 @@ database.
 
 ### Open, not blocking
 
-- **Reaching the app away from home.** Not decided. Today the answer is "you can't". If the household wants the plan page or Slack links to work on mobile data, the options are something like Tailscale (and then a login, because the app would be reachable from more places) or leaving it home-only. MM-10 can raise this again.
-- **Which machine at home,** and keeping it awake and on a wired or stable connection. MM-10 needs the host before it deploys.
+- **Reaching the app away from home.** Not decided. Today the answer is "you can't". If the household wants the plan page or Slack links to work on mobile data, the options are something like Tailscale (and then a login, because the app would be reachable from more places) or leaving it home-only. *MM-10 raised it again and left it open:* the home deploy binds the port to the LAN address only, so a VPN on the machine does not quietly expose it. Changing that is a new decision, and it needs a login first.
+- **Which machine at home,** and keeping it awake and on a wired or stable connection. *MM-10 built everything else and wrote down what the machine needs* (see "What MM-10 added"); the choice, the address reservation and keeping it awake are the household's.
 
 ## Proposed defaults (the household can change these)
 
@@ -1931,6 +1931,237 @@ to. Demo: [`docs/demos/MM-14.md`](demos/MM-14.md).
   and the list, and the low-stash warning as a nudge (MM-12); the reminders as Slack posts
   (MM-13); anything to tap. The dashboard writes nothing, and does not catch meal history
   up (MM-21 leaves that to planning).
+
+## What MM-10 added (going live at home)
+
+The app can run for real on a machine at home: home wifi only, back by itself after a
+reboot, backed up every day, and watched from outside so a post that never went out is
+noticed. Demo: [`docs/demos/MM-10.md`](demos/MM-10.md). The README's "Running it at home"
+is the household's guide.
+
+- **The home deploy is `compose.yaml` plus `compose.home.yaml`,** chosen with
+  `COMPOSE_FILE=compose.yaml:compose.home.yaml` in that machine's `.env`, so every
+  `docker compose` and `make` command uses both without a flag. One stack definition,
+  not a second one to keep in step: the override only binds the port to the LAN address
+  (`ports: !override`, because Compose appends port lists otherwise), sets every service
+  to `restart: always`, and makes the database passwords required. It is still the dev
+  image with the project bind-mounted; a production image was not worth a second build
+  path for one household. Updating is `git pull && docker compose up -d --build`.
+
+- **The port is bound to the machine's LAN address, not 0.0.0.0** (`APP_BIND_ADDRESS`).
+  "Don't port-forward it" is not enough on its own: a machine at home is often on more
+  than the home network — a VPN like Tailscale (the dev machine has a `100.x` address),
+  a public IPv6 address that the router may let through, Docker's own bridges — and on
+  Linux Docker's published ports bypass the host firewall. Bound to the LAN address, the
+  app answers there and nowhere else, including `localhost`. Walked: on the LAN address
+  `/up` answered 200; on `127.0.0.1`, the Tailscale address and the VM bridge the
+  connection was refused. The cost: the address must be stable (a DHCP reservation), and
+  if it changes, Docker cannot publish the port and the app does not start until `.env`
+  says the new one. `milly:doctor` and the README's router-change list cover that.
+  `compose.yaml` keeps 0.0.0.0 as its default, so a laptop is unchanged.
+
+- **`restart: always` at home, `unless-stopped` on a laptop.** At home the stack must
+  come back after a reboot even if someone stopped a container by hand to look at
+  something. Walked: Apache exited inside `app` and Docker restarted it with nobody
+  touching it. Not walked: a real reboot of the household's machine, which is theirs.
+  Note that `docker kill` and `docker stop` count as a person stopping it, so Docker does
+  not restart those until the next daemon start; that is Docker's rule, not ours.
+
+- **Which machine is still the household's choice.** What it needs: Docker; on all the
+  time, not sleeping, starting Docker by itself after a power cut (on a Mac: Docker
+  Desktop starts at sign-in, so the user signs in automatically); a reserved address on
+  the home network, preferably wired. The README lists the settings for a Mac and for
+  Linux. The open question below stays open until the household names it.
+
+- **The scheduler runs `schedule:run` once a minute, each a fresh process, instead of
+  `schedule:work`** (`docker/scheduler.sh`; this changes what MM-2 recorded). Found while
+  walking this ticket: `schedule:work` loads `.env` once into its own environment, every
+  minute's `schedule:run` inherits that copy, and Laravel never overwrites a variable that
+  is already set. So after the database password was changed the scheduler kept the old
+  one, and every run was refused until someone restarted the container — the README's
+  "Laravel reads `.env` on each run, so nothing needs restarting" (MM-9, for the Slack
+  token) was only true of commands run by hand. The loop is a shell that never reads
+  `.env`, so each minute's run reads it as it is now. Each run goes to the background, so
+  a slow one does not push the next minute back; `withoutOverlapping()` keeps a job from
+  running twice, as before. The missed-post alert caught it in the walk: no post, no
+  ping, and the check went down at its post time plus grace.
+
+- **Secrets are in `.env` only, and `compose.home.yaml` has no fallback for them.** The
+  Slack token, the database passwords and the ping URLs live in the machine's `.env`,
+  which is not committed; `.env.example` has placeholders and empties. Compose refuses to
+  start without `DB_PASSWORD` and `DB_ROOT_PASSWORD`, and `milly:doctor` says when they
+  are still the development ones. Changing a database password on a volume that has data
+  goes through MySQL first (`docker/mysql/scripts/change-password.sh`, which asks for the
+  password rather than taking it on the command line), then `.env`. Walked for both.
+  `APP_ENV=production` and `APP_DEBUG=false` at home: with no login, an error page must
+  not show the app's insides to anyone on the wifi, and production makes `make fresh`
+  ask before it wipes the household's data.
+
+- **The backup is MySQL's own `mysqldump`, copied into the image from `mysql:8.4`.**
+  Debian's client is MariaDB's, whose dumps now open with a line MySQL's own client
+  refuses to restore, and MySQL's apt repository has no arm64 build. The binary from the
+  same image as the `db` service always matches the server's version and needs only
+  libraries Debian has. The dump is `--single-transaction` (a consistent snapshot without
+  stopping the app), carries no database name (so it restores into any empty database),
+  takes its password from a 0600 defaults file rather than the command line, must end
+  with mysqldump's "Dump completed" line, and is written under a temporary name and
+  renamed into place. A failed or cut-short dump never looks like a backup, so it is never
+  counted, copied, or allowed to push a good one out of retention.
+
+- **One backup a day, at `BACKUP_AT`, or as soon as the machine is next up.** The
+  scheduler runs `milly:backup --if-due` every fifteen minutes and it decides, like the
+  post: due once the kitchen clock passes `BACKUP_AT` and no backup is dated today. A
+  file is named for the moment it was taken on the kitchen clock
+  (`milly-2026-01-11-033000.sql.gz`), which is what "dated today" and "newest" read.
+  Its zone is `app.schedule_timezone` (the `time_zone` setting, falling back to
+  `HOUSEHOLD_TIMEZONE`), so naming a backup needs no working settings table.
+
+- **Retention is a count, `BACKUP_KEEP` (7), in each folder.** A count rather than an
+  age, so a machine that was off for a fortnight comes back to seven backups, not one.
+  Only files named like a backup are ever counted, copied or deleted, so the folder can
+  be a shared one.
+
+- **`BACKUP_AT`, `BACKUP_KEEP` and the folders are in `.env`, not on the Settings page.**
+  This is the judgement AGENTS.md asks to have justified. They are not household values
+  in AGENTS.md's sense: they describe this machine's disks and its night, as `APP_PORT`
+  does. And they protect the database, so they must not live in it: a restore would
+  quietly bring back an older retention with the older data, and a page that anyone on
+  the wifi can open with no login must not be able to delete the backups by setting
+  "keep" to 1. A household that wants to change them edits `.env`, as it does for Slack.
+
+- **The off-machine copy is a second folder, `BACKUP_COPY_DIR`, that something else
+  carries away.** The household has not chosen a destination, and the choices (a NAS
+  share, a Dropbox / Google Drive / OneDrive / iCloud folder, a USB disk that leaves the
+  house) all look like a folder to the machine. So the app copies to a folder and the
+  folder's owner moves it: no cloud credentials in the app, nothing extra in the image.
+  Each run copies whatever the folder is missing among the backups being kept, so a night
+  the NAS was asleep is made up the next run. The folder has to hold a
+  `.milly-backup-target` file before anything is copied to it (added in the review, below). `compose.yaml` mounts it at `/backups-copy`
+  and sets `BACKUP_COPY_PATH` only when `BACKUP_COPY_DIR` is set
+  (`${BACKUP_COPY_DIR:+/backups-copy}`), so the container knows container paths and
+  `.env` keeps host ones.
+
+- **Restores run in the `db` container, as root, from scripts in `docker/mysql/scripts`.**
+  The app's user cannot create a database, and MySQL's own client is there.
+  `make restore-check` restores a backup into an empty scratch database
+  (`<DB_DATABASE>_restore_check`), counts every table's rows beside the live database's,
+  and drops it; the household's data is only read. `make restore` asks for `yes`, takes a
+  backup of the database as it is first, stops `app` and `scheduler`, replaces every table
+  with the backup's (so no table newer than the backup is left behind), and starts them
+  again, which migrates anything newer. Walked both: a plan and the kid foods deleted by
+  mistake were back after the restore. *Changed in the review:* the backup is loaded into
+  a scratch database first and swapped in atomically, the safety backup removes nothing,
+  and the app is started again even when the restore fails (below).
+
+- **The missed-post alert is a dead man's switch outside the house, pinged after each
+  post Slack confirmed.** A machine that is off cannot raise its own alarm, so the alarm
+  is the silence. `MISSED_POST_PING_URL` (`.env`, empty means not set up) is any
+  healthchecks.io-style ping URL. The scheduled `milly:post-plan` run, after it has
+  posted, pings once for **each shop whose post is due, that Slack has confirmed, and that
+  has not been vouched for** (`PostCheckIn::owed()`, unit-tested). That rule gives:
+  - one ping per shop, however often the scheduler runs — recorded in a new column,
+    `shopping_day_posts.checked_in_at`, on MM-9's record;
+  - never a ping for a post Slack refused or never confirmed, so every way a post can
+    fail (machine off, wifi down, Slack refusing all evening, a timeout waiting on a
+    `--resend`) ends in the same alert, which is what MM-9 left for MM-10;
+  - a ping that fails is said in the log and tried again the next minute; the run is not a
+    failure, because the post went out;
+  - a post sent early by hand (`--now` on a Thursday) is vouched for when it falls due,
+    which is when the service expects to hear. A ping at the wrong time would make a
+    cron-scheduled check expect another one.
+
+  The service is told the schedule as cron, on the kitchen clock: the post time on the
+  day before each shopping day (`PostCheckIn::cron()`, "0 19 * * 2,6" with the starting
+  settings), which `milly:doctor` prints with the time zone and a suggested one-hour grace.
+  **It is not synced automatically:** when the household changes the shopping days or the
+  post time, they paste the new schedule. Updating the service through its API would mean
+  a second credential in `.env` for one paste a year; the README and `milly:doctor` say
+  when to do it.
+
+  Walked against a real healthchecks server in Docker (`docs/demos/MM-10-alert-walk.sh`):
+  the check went down a minute after the post time while Slack refused the post (the token
+  here is the placeholder), and its webhook fired; once the post was recorded as confirmed
+  (a stand-in for Slack's answer) the next scheduler run pinged, once, and it came back up.
+  Not walked: a real Slack post, and the household's own account and phone alerts.
+
+- **`MISSED_BACKUP_PING_URL` does the same for the backup, once a day,** once today's
+  backup exists on the machine and, when there is a copy folder, off it too. The kitchen
+  date of the last ping is kept in the cache (`alerts.backup.checked_in_on`), so a ping
+  that failed is tried again on the next run.
+
+- **`php artisan milly:doctor` checks the home deploy against all of this,** in
+  sentences, and exits non-zero while anything is left: the port bound to a home-network
+  address and `APP_URL` pointing at it (same address, same port), the development
+  passwords, `APP_DEBUG` and `APP_ENV`, Slack, the missed-post check and its schedule,
+  the backups' age in both folders, and the missed-backup check. Its judgements are
+  `App\Deploy\GoLiveChecks`, unit-tested. It is the first thing to run after a power cut
+  or a router change.
+
+- **Changed in the MM-10 review**, each from a way the first version could lose a backup,
+  leak a secret or not come back:
+  - *`make restore` never removes the backup it restores.* Its safety backup is
+    `milly:backup --no-prune`: one dump, no copy, no pruning, no check-in. A full run
+    removed the oldest backup once there were `BACKUP_KEEP`, which was the one being
+    restored, and the restore then failed with the app stopped. It also checks the named
+    file is there before anything else, and starts `app` and `scheduler` again whatever the
+    restore did. Walked with `BACKUP_KEEP=6` and seven backups, restoring the oldest.
+  - *The live database is never emptied on a guess.* `restore.sh` loads the backup into an
+    empty scratch database and only then swaps its tables in, all in one `RENAME TABLE`,
+    which MySQL does atomically (foreign keys follow a table across databases; checked).
+    Walked with a backup that fails on its second statement: "The backup did not load, so
+    milly was not touched", the data intact, the app and scheduler running.
+  - *A backup is trusted only once it reads back whole.* `gzclose()` is checked, and the
+    file is read back to its end and its gzip trailer (CRC-32 and length) compared with
+    what went in (`GzipFile`; PHP's reader forgives a missing trailer, so the trailer is
+    checked by hand), then `fsync`ed, then renamed. Temporary names carry a random suffix.
+    The copy to the off-machine folder is compared by size and `fsync`ed the same way.
+  - *The off-machine folder must say it is the real one*: a `.milly-backup-target` file
+    the household puts in it once it is mounted. An unmounted NAS or USB disk leaves an
+    empty folder at the same path (and Docker makes one if it is missing), so without the
+    file nothing is copied and no check-in is sent. `milly:doctor` checks for it, and no
+    longer makes a missing folder while it looks.
+  - *The ping URL is a secret, and is kept out of the logs.* The HTTP client's error
+    messages contain it; `CheckIn` replaces it with the setting's name, and does not chain
+    the original exception.
+  - *The scheduler finishes what it started on a stop.* On SIGTERM `docker/scheduler.sh`
+    starts no new run and waits for those under way; `stop_grace_period: 2m`, and
+    `stop_signal: SIGTERM`, because the php:apache image stops containers with SIGWINCH,
+    which the loop would have ignored until it was killed. Walked: a stop during a
+    20-second run waited for it and exited 0.
+  - *No password on a command line:* `change-password.sh` pipes its `ALTER USER` into
+    `mysql` from a shell builtin, and the `db` healthcheck uses `MYSQL_PWD`, not `-p`.
+  - *A LAN address that is late at boot.* A container that cannot publish its port is left
+    *Created*, and Docker does not retry it: `restart: always` only restarts a container
+    that started (checked with a container bound to an address the machine did not have).
+    The README's "Deploying" gives the fix: `net.ipv4.ip_nonlocal_bind=1` on Linux, and on a
+    Mac `docker compose up -d` from cron every five minutes. Rebooting once and checking is
+    a gate in the household's checklist.
+  - *`APP_DEBUG` is `"false"` in `compose.home.yaml` whatever `.env` says* (checked:
+    `.env` saying true, the app reading false; the suite is unaffected).
+  - *The alert's schedule comes from the post's own rule*: `PostCheckIn` asks
+    `PlanPostTiming::postsAt()` when each shop's post falls due, rather than working out
+    "the day before" again, so the two cannot drift.
+  - *AGENTS.md now names the exception* this ticket made: the machine's operations
+    settings live in `.env`.
+  - Left for later (review nits 10 and 13): a manual backup uses up a retention slot, and
+    a Docker bridge address in 172.16/12 counts as a home-network address in `milly:doctor`.
+
+- **What is proved, and where.** Unit: `tests/Unit/Alerts/PostCheckInTest.php` (which
+  shops are owed a ping, the cron and its words, a Monday shop wrapping to Sunday),
+  `tests/Unit/Alerts/CheckInUrlTest.php`, `tests/Unit/Backup/BackupRulesTest.php` (when a
+  backup is due, the kitchen date against UTC, the catch-up, retention by count,
+  copying, the daily check-in), `tests/Unit/Deploy/GoLiveChecksTest.php`. Feature, with
+  HTTP faked: `tests/Feature/Alerts/MissedPostAlertTest.php` (a ping after the post and
+  once only, none for a refused or unconfirmed post, a retry after an unreachable or 404
+  service, a hand-sent post vouched for when due, not set up, a placeholder URL);
+  `tests/Feature/Backup/BackupCommandTest.php`, with real dumps of the test database
+  (the dump's contents, the daily catch-up, retention, the copy and a missing copy
+  folder, the backup check-in and its retry, a failed and a cut-short dump leaving
+  nothing, the password kept off the command line, a bad setting, the schedule entry);
+  `tests/Feature/DoctorCommandTest.php`. From the review: `tests/Unit/Backup/GzipFileTest.php`
+  (a gzip cut short, or missing only its trailer, is refused), the copy refused without
+  the marker, `--no-prune` removing nothing, the ping URL kept out of the output, and the
+  doctor neither passing an unmarked folder nor making a missing one.
 
 ## What MM-11 added (bulk-buy pairing, the raw split)
 

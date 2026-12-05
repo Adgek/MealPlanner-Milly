@@ -2,7 +2,8 @@
 #
 # One image for both PHP services:
 #   - `app`       runs Apache + mod_php and serves the web UI
-#   - `scheduler` runs the same image with `artisan schedule:work`
+#   - `scheduler` runs the same image with docker/scheduler.sh, `artisan
+#     schedule:run` once a minute
 #
 # Node lives in here too, so `build` (Vite) also runs inside the container and
 # the host never needs a toolchain of its own.
@@ -51,6 +52,16 @@ RUN set -eux; \
     ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx; \
     node --version; \
     npm --version
+
+# --- mysqldump, for the nightly backup (MM-10) --------------------------------
+# Taken from the same mysql:8.4 image the `db` service runs, so the dump tool is
+# always MySQL's own and the server's version. Debian's `default-mysql-client` is
+# MariaDB's, whose dumps open with a line MySQL's own client refuses to restore,
+# and MySQL's apt repository has no arm64 build. mysqldump needs only libraries
+# Debian already has; the `mysql` shell is not copied, because restores run in the
+# `db` container (README, "Backups").
+COPY --from=mysql:8.4 /usr/bin/mysqldump /usr/local/bin/mysqldump
+RUN mysqldump --version
 
 # --- Apache -----------------------------------------------------------------
 RUN set -eux; \

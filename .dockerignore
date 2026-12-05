@@ -18,3 +18,5 @@ storage/framework/sessions/*
 storage/framework/views/*
 storage/logs/*
 vendor
+# The database backups (MM-10): data, not build context.
+backups

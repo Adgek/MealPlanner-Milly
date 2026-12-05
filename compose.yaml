@@ -4,6 +4,11 @@
 #   db         MySQL 8.4, data in the named volume `db_data`
 #   scheduler  the same image running Laravel's scheduler in the household time zone
 #
+# This file is the whole stack, for development and at home alike. The machine at
+# home adds `compose.home.yaml` on top (MM-10): the web port bound to the LAN
+# address only, restarts that survive anything, and no fallback passwords. See the
+# README, "Running it at home".
+#
 # `app` reaches `db` at the hostname `db` over the Docker network. MySQL's port is
 # deliberately NOT published: nothing outside the compose network needs it.
 #
@@ -28,22 +33,40 @@ x-php-service: &php-service
     # ...except node_modules: Vite's native binaries differ between the host OS
     # and the container, so each keeps its own copy.
     - node_modules:/var/www/html/node_modules
+    # The nightly backups (MM-10) are written here, outside the container, so they
+    # outlive it and the database volume. BACKUP_DIR is a folder on this machine.
+    - ${BACKUP_DIR:-./backups}:/backups
+    # And copied here, if BACKUP_COPY_DIR names a folder that leaves the machine (a
+    # NAS share, a synced cloud folder, a USB disk). Unset, this is the same folder
+    # as above and nothing is copied (BACKUP_COPY_PATH below stays empty).
+    - ${BACKUP_COPY_DIR:-./backups}:/backups-copy
+
+# What both PHP containers are told about where things are. Container paths only:
+# the host's paths stay in .env, where compose reads them.
+x-php-environment: &php-environment
+  # The container clock, so logs read in kitchen time. The app itself computes and
+  # stores in UTC regardless (config/app.php).
+  TZ: ${HOUSEHOLD_TIMEZONE:-America/Toronto}
+  BACKUP_PATH: /backups
+  BACKUP_COPY_PATH: ${BACKUP_COPY_DIR:+/backups-copy}
+  # What the port is published on, so `milly:doctor` can say (MM-10).
+  APP_BIND_ADDRESS: ${APP_BIND_ADDRESS:-0.0.0.0}
 
 services:
   app:
     <<: *php-service
     environment:
+      <<: *php-environment
       CONTAINER_ROLE: app
-      # The container clock, so logs read in kitchen time. The app itself computes
-      # and stores in UTC regardless (config/app.php).
-      TZ: ${HOUSEHOLD_TIMEZONE:-America/Toronto}
       APP_PORT: ${APP_PORT:-8000}
     ports:
-      # Bind to 0.0.0.0 so phones and the kitchen tablet on the home LAN can reach it.
-      # Do not port-forward this: there is no login yet (see docs/decisions.md).
+      # APP_BIND_ADDRESS is the address the port is published on. Unset it is 0.0.0.0,
+      # every interface, which is fine on a laptop. At home it is the machine's LAN
+      # address, and compose.home.yaml refuses to start without it (MM-10).
+      # Do not port-forward this: there is no login (see docs/decisions.md).
       # This is the only published port: MySQL stays on the Docker network, and the
       # asset build runs in the container rather than over a Vite dev server.
-      - "${APP_PORT:-8000}:80"
+      - "${APP_BIND_ADDRESS:-0.0.0.0}:${APP_PORT:-8000}:80"
     depends_on:
       db:
         condition: service_healthy
@@ -69,6 +92,11 @@ services:
       - db_data:/var/lib/mysql
       # Runs only when db_data is empty; creates the `*_test` database.
       - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+      # The backups, read-only, and the household's scripts (MM-10): restoring a
+      # backup, checking one restores, changing a password. They run here, with
+      # MySQL's own client and the root account.
+      - ${BACKUP_DIR:-./backups}:/backups:ro
+      - ./docker/mysql/scripts:/milly:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
       interval: 5s
@@ -79,12 +107,14 @@ services:
   scheduler:
     <<: *php-service
     environment:
-      CONTAINER_ROLE: scheduler
-      # The container clock. What actually makes "7:00 pm the evening before
+      # TZ is the container clock. What actually makes "7:00 pm the evening before
       # shopping" mean 7:00 pm in the kitchen is app.schedule_timezone, which the
-      # app takes from the household's 'time_zone' setting (falling back to this).
-      TZ: ${HOUSEHOLD_TIMEZONE:-America/Toronto}
-    command: ["php", "artisan", "schedule:work"]
+      # app takes from the household's 'time_zone' setting (falling back to TZ).
+      <<: *php-environment
+      CONTAINER_ROLE: scheduler
+    # `schedule:run` once a minute, each a fresh process, so a change to .env is
+    # read on the next minute rather than at the next restart (MM-10).
+    command: ["bash", "docker/scheduler.sh"]
     depends_on:
       db:
         condition: service_healthy

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Alerts\MissedPostAlert;
 use App\Console\Commands\Concerns\ReadsShoppingDate;
 use App\Planning\MealPlanner;
 use App\Planning\ShoppingWindow;
@@ -21,7 +22,8 @@ use Throwable;
  *     posts each shop whose post is due (from the evening before it, at
  *     `plan_post_time`, until the shop's own time), and does nothing when nothing is
  *     due or the shop is already posted. Running it twice, or late, cannot post a shop
- *     twice (ShoppingDayPost::claim()).
+ *     twice (ShoppingDayPost::claim()). Then it pings the outside missed-post check
+ *     for each due shop Slack has confirmed, once (MM-10, MissedPostAlert).
  *   - **`--now`** posts the next shop's plan at once, whatever the time. This is the
  *     send-now for testing (docs/demos/MM-9.md).
  *   - **`--shopping-date=`** does the same for the shop on that date, as `milly:plan`
@@ -116,7 +118,39 @@ class PostPlanCommand extends Command
             }
         }
 
+        $this->tellTheMissedPostCheck($windows);
+
         return $status;
+    }
+
+    /**
+     * Tell the outside missed-post check about each due shop Slack has confirmed, once
+     * (MM-10). Only the scheduled run does this: a post sent early by hand is vouched
+     * for when it falls due, which is when the check expects to hear. A failed ping
+     * is said, and does not fail the run: the post went out, and the next minute's run
+     * tries the ping again.
+     *
+     * @param  array<int, ShoppingWindow>  $windows
+     */
+    private function tellTheMissedPostCheck(array $windows): void
+    {
+        $alert = MissedPostAlert::fromConfig();
+
+        if (! $alert->isSetUp()) {
+            $this->whenVerbose('The missed-post check is not set up (MISSED_POST_PING_URL), so nobody outside the house is told.');
+
+            return;
+        }
+
+        $result = $alert->checkIn($windows);
+
+        foreach ($result['told'] as $line) {
+            $this->components->info($line);
+        }
+
+        foreach ($result['failed'] as $line) {
+            $this->components->warn($line);
+        }
     }
 
     /**

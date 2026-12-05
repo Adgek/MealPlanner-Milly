@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\DB;
  * @property CarbonImmutable|null $posted_at
  * @property string|null $slack_ts
  * @property bool $list_posted
+ * @property CarbonImmutable|null $checked_in_at
  *
  * @method static ShoppingDayPostFactory factory($count = null, $state = [])
  */
@@ -36,6 +37,7 @@ class ShoppingDayPost extends Model
         'posted_at',
         'slack_ts',
         'list_posted',
+        'checked_in_at',
     ];
 
     protected function casts(): array
@@ -45,6 +47,7 @@ class ShoppingDayPost extends Model
             'claimed_at' => 'immutable_datetime',
             'posted_at' => 'immutable_datetime',
             'list_posted' => 'boolean',
+            'checked_in_at' => 'immutable_datetime',
         ];
     }
 
@@ -122,6 +125,18 @@ class ShoppingDayPost extends Model
                 'list_posted' => $listPosted,
                 'updated_at' => CarbonImmutable::now(),
             ]);
+    }
+
+    /**
+     * Record that the outside missed-post check has been told this shop was posted
+     * (MM-10). Only ever for a post Slack confirmed.
+     */
+    public static function markCheckedIn(CarbonImmutable $shoppingDate): void
+    {
+        DB::table('shopping_day_posts')
+            ->where('shopping_date', $shoppingDate->toDateString())
+            ->whereNotNull('posted_at')
+            ->update(['checked_in_at' => CarbonImmutable::now(), 'updated_at' => CarbonImmutable::now()]);
     }
 
     public static function forShop(CarbonImmutable $shoppingDate): ?self

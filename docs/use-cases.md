@@ -104,7 +104,7 @@ flowchart LR
 | **Me** | Cook, and the one who runs the planner | The terminal; the vault pages on a phone |
 | **My partner** | Cook, equally a planner. Solo nights are the constraint the picker bends for | The vault and Settings pages on a phone |
 | **The kids** | Never users. They are *served*: every recipe carries a kid off-ramp note and the backup inventory goes on every list | — |
-| **The scheduler** | Runs `schedule:work` in its own container, on the household's clock | Running, with **one job**: `milly:post-plan`, every minute, which posts the shop's plan when it is due (MM-9). Reminders (MM-13) and the backup and missed-post alert (MM-10) are not yet |
+| **The scheduler** | Runs `schedule:run` every minute in its own container, on the household's clock | Running, with **two jobs**: `milly:post-plan`, every minute, which posts the shop's plan when it is due (MM-9) and then tells the outside missed-post check (MM-10); and `milly:backup --if-due`, every fifteen minutes, which makes the day's backup and copies it off the machine (MM-10). Reminders (MM-13) are not yet |
 | **Slack** | The shared household group both cooks read | **Posts the plan and the list the evening before each shop** (MM-9), through `App\Slack\SlackBot` with the bot token in `.env`. Nothing else posts yet: the reminders are MM-13 |
 
 The phone layout is real for the pages that exist — `tests/Feature/PhoneLayoutTest.php`
@@ -416,14 +416,14 @@ flowchart LR
     slack(("Slack"))
     cooks(("Me or<br/>my partner"))
 
-    subgraph app["Scheduled: one job built, the rest waiting"]
+    subgraph app["Scheduled: two built, the rest waiting"]
         direction TB
         post(["Post the plan and the list the<br/>evening before each shop<br/>built · MM-9"])
         daily(["Post tonight's dinner, the cook<br/>and the kid off-ramp<br/>planned · MM-13"])
         upstream(["Nudge the upstream prep:<br/>soak the beans tonight<br/>planned · MM-13"])
         blocks(["Remind us of the shopping and<br/>prep blocks, and what is due<br/>planned · MM-13"])
         low(["Warn when the freezer stash runs low<br/>planned · MM-12"])
-        missed(["Alert us when a post never went out<br/>planned · MM-10"])
+        missed(["Alert us when a post never went out<br/>built · MM-10"])
     end
 
     sched --> post
@@ -442,8 +442,8 @@ flowchart LR
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class sched,slack,cooks actor
-    class post built
-    class daily,upstream,blocks,low,missed planned
+    class post,missed built
+    class daily,upstream,blocks,low planned
 ```
 
 | Use case | State | Where it lives |
@@ -453,8 +453,9 @@ flowchart LR
 | The upstream prep nudge — soak the beans for tomorrow's chili | planned · MM-13 | The rule is built and on the tablet (MM-14): `PrepReminders::fromSettings()->dueOn($today, $tomorrow)`, with `DueAhead::isAheadOfTheDay()` for the steps that start the day before. Only the Slack post is missing |
 | The thaw reminder, and the shopping and prep block reminders | planned · MM-13 | As above. `/dashboard` shows the next shop and prep block (`App\Reminders\NextBlocks`, MM-14); nothing posts them yet |
 | The low-stash warning | planned · MM-12 | `FreezerItem::isRunningLow()` and the `low_freezer_stash_portions` setting both exist. The tablet marks a low item "low" (MM-14); nothing *warns* anyone — that nudge is MM-12's |
-| An alert when a shopping-day post never went out | planned · MM-10 | Nothing. Needs an outside check, since a home machine that is off cannot raise its own alarm |
-| Where they would be declared | — | `routes/console.php`, which holds the one job built (MM-9) and names MM-13 and MM-10 as its owners |
+| An alert when a shopping-day post never went out | built · MM-10 | Outside the house, since a machine that is off cannot raise its own alarm: after each post Slack confirmed, the scheduled `milly:post-plan` pings a dead man's switch (`MISSED_POST_PING_URL`, `App\Alerts\MissedPostAlert`), once per shop; the service alerts when the ping does not come. `make doctor` prints the schedule to give it. Walked against a real healthchecks server in Docker, with a stand-in for Slack's yes; the household's own account and phones are theirs to set up. [demo](demos/MM-10.md), `docs/decisions.md` "What MM-10 added" |
+| A backup of everything, every day, that can be put back | built · MM-10 | `milly:backup --if-due` on the scheduler; `make backup`, `make restore-check`, `make restore BACKUP=…`. Kept a week, copied to `BACKUP_COPY_DIR` once the household names where. Restored for real in the walk |
+| Where they would be declared | — | `routes/console.php`, which holds the jobs built (MM-9, MM-10) and names MM-13 as the owner of the rest |
 
 ---
 
@@ -523,7 +524,8 @@ flowchart LR
 | `/plan` | The window's nights, the one-night changes, and the tickable list (MM-8) |
 | `/dashboard` | The kitchen tablet: tonight, the week, prep and thaws, the next shop and prep block, projects due and the stash; refreshes itself (MM-14) |
 | Slack | The plan and the list, the evening before each shop (MM-9). Nothing else yet (MM-13) |
-| The scheduler | Running `milly:post-plan` every minute (MM-9). Nothing else yet (MM-13, MM-10) |
+| The scheduler | Running `milly:post-plan` every minute (MM-9), which also pings the missed-post check, and `milly:backup --if-due` (MM-10). The reminders are MM-13's |
+| The machine at home | `compose.home.yaml`: the port on the LAN address only, `restart: always`; `make doctor` says what is left to set up (MM-10) |
 
 ## The gaps
 
@@ -564,7 +566,9 @@ personal calendar app." Today that means on home wifi only — MM-1 chose no log
 because the app never leaves the LAN, and MM-9's Slack post carries a link that
 only opens at home. `docs/decisions.md` records this under "Open, not blocking" and
 says MM-10 "can raise this again"; MM-10's own scope is explicitly LAN-only. So the
-question — accept it, or Tailscale plus a login — is recorded and unowned.
+question — accept it, or Tailscale plus a login — is recorded and unowned. MM-10 made
+the LAN-only answer hold on purpose: the home deploy binds the port to the LAN address,
+so a VPN on that machine does not quietly answer it.
 
 ### 3. A second prep block in a week
 

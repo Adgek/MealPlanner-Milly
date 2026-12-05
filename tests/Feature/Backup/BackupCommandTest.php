@@ -1,5 +1,6 @@
 <?php
 
+use App\Backup\BackupFolder;
 use App\Backup\BackupName;
 use App\Console\Commands\BackupCommand;
 use Illuminate\Console\Scheduling\Schedule;
@@ -62,6 +63,8 @@ function oldBackupsIn(string $folder, string ...$moments): void
 beforeEach(function () {
     $this->local = aBackupFolder('local');
     $this->copy = aBackupFolder('copy');
+    // The household's mark that this really is the off-machine folder (MM-10 review).
+    touch($this->copy.'/'.BackupFolder::MARKER);
 
     config([
         'app.schedule_timezone' => 'America/Toronto',
@@ -147,6 +150,7 @@ it('copies to the off-machine folder what it is missing, and keeps the newest fe
         ->and($output)->toContain('Copied milly-2026-01-10-033000.sql.gz to the off-machine folder.')
         ->and($output)->toContain('Copied milly-2026-01-11-033000.sql.gz to the off-machine folder.')
         ->and(filesIn($this->copy))->toBe([
+            BackupFolder::MARKER,
             'milly-2026-01-09-033000.sql.gz',
             'milly-2026-01-10-033000.sql.gz',
             'milly-2026-01-11-033000.sql.gz',
@@ -164,7 +168,7 @@ it('says plainly when the off-machine folder is not there, keeps the backup, and
     [$status, $output] = backupRun(['--if-due' => true]);
 
     expect($status)->toBe(1)
-        ->and($output)->toContain('The off-machine folder (/proc/no-such-share) does not exist and could not be made')
+        ->and($output)->toContain('The off-machine folder (/proc/no-such-share) is not there')
         ->and($output)->toContain('BACKUP_COPY_DIR')
         ->and(filesIn($this->local))->toBe(['milly-2026-01-11-033000.sql.gz']);
 
@@ -278,4 +282,43 @@ it('is scheduled every fifteen minutes, deciding for itself, with its output in 
         ->and($events->first()->command)->toContain('--if-due')
         ->and($events->first()->expression)->toBe('*/15 * * * *')
         ->and($events->first()->output)->toEndWith('storage/logs/backup.log');
+});
+
+it('copies nothing and tells nobody when the off-machine folder lacks its marker, as an unmounted disk leaves it', function () {
+    // The NAS is not mounted: its mount point is an ordinary, empty folder on this machine.
+    unlink($this->copy.'/'.BackupFolder::MARKER);
+
+    config([
+        'backup.copy_path' => $this->copy,
+        'alerts.missed_backup_ping_url' => BACKUP_PING_URL,
+    ]);
+
+    [$status, $output] = backupRun(['--if-due' => true]);
+
+    expect($status)->toBe(1)
+        ->and($output)->toContain('has no .milly-backup-target file')
+        ->and(filesIn($this->copy))->toBe([])
+        ->and(filesIn($this->local))->toBe(['milly-2026-01-11-033000.sql.gz']);
+
+    Http::assertNothingSent();
+});
+
+it('makes one backup and touches nothing else with --no-prune, so a restore never removes the backup it is restoring', function () {
+    config(['backup.copy_path' => $this->copy, 'alerts.missed_backup_ping_url' => BACKUP_PING_URL]);
+    oldBackupsIn($this->local, '2026-01-08 03:30:00', '2026-01-09 03:30:00', '2026-01-10 03:30:00');
+
+    [$status, $output] = backupRun(['--no-prune' => true]);
+
+    expect($status)->toBe(0)
+        ->and($output)->toContain('Backed up the database "milly_test" to milly-2026-01-11-033000.sql.gz')
+        ->and($output)->not->toContain('Removed')
+        ->and(filesIn($this->local))->toBe([
+            'milly-2026-01-08-033000.sql.gz',
+            'milly-2026-01-09-033000.sql.gz',
+            'milly-2026-01-10-033000.sql.gz',
+            'milly-2026-01-11-033000.sql.gz',
+        ])
+        ->and(filesIn($this->copy))->toBe([BackupFolder::MARKER]);
+
+    Http::assertNothingSent();
 });

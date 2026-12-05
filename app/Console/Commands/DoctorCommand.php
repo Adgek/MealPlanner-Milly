@@ -117,12 +117,20 @@ class DoctorCommand extends Command
         $now = CarbonImmutable::now();
         $local = new BackupFolder((string) config('backup.path'), 'backup folder');
 
+        // Read-only: the doctor never makes a folder, so it cannot hide a missing one.
+        $problem = $local->problem();
+
+        if ($problem !== null) {
+            $this->report('Backup folder', [$problem]);
+
+            return;
+        }
+
         try {
-            $local->assertWritable();
             $keep = BackupRules::keep(config('backup.keep'));
             $at = BackupRules::time((string) config('backup.at'));
         } catch (Throwable $failure) {
-            $this->report('Backup folder', [$failure->getMessage()]);
+            $this->report('Backup settings', [$failure->getMessage()]);
 
             return;
         }
@@ -137,13 +145,11 @@ class DoctorCommand extends Command
             $this->report('Copied off the machine', ['BACKUP_COPY_DIR is not set, so the backups are only on this machine, and a dead disk takes them with the data. The README, "Backups", lists places to point it.']);
         } else {
             $copy = new BackupFolder((string) $copyPath, 'off-machine folder');
+            $problem = $copy->problem(requireMarker: true);
 
-            try {
-                $copy->assertWritable();
-                $this->freshness('Backups off the machine', $copy->names(), $now, 'BACKUP_COPY_DIR');
-            } catch (Throwable $failure) {
-                $this->report('Copied off the machine', [$failure->getMessage()]);
-            }
+            $problem === null
+                ? $this->freshness('Backups off the machine', $copy->names(), $now, 'BACKUP_COPY_DIR')
+                : $this->report('Copied off the machine', [$problem]);
         }
 
         $url = config('alerts.missed_backup_ping_url');

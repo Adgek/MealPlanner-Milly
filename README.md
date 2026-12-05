@@ -243,6 +243,24 @@ router change.
    - *Linux:* `sudo systemctl enable docker`, stop it suspending
      (`sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target`),
      and in the BIOS set *power on after AC loss*.
+3. **Make sure the app comes back even if the network is slow to.** The port is published
+   on the machine's LAN address only, and if that address is not up yet when Docker
+   starts after a reboot, `app` cannot publish its port. Docker then leaves it *Created*
+   and does not try again: `restart: always` only restarts a container that started.
+   (Checked: a container with `restart: always` bound to an address the machine did not
+   have stayed *Created* with no restarts.) The scheduler, which publishes nothing,
+   carries on posting, but the phones and the tablet get nothing. So:
+   - *Linux:* let the address be bound before it exists, so the port is published
+     whatever the order:
+     `echo 'net.ipv4.ip_nonlocal_bind = 1' | sudo tee /etc/sysctl.d/99-milly.conf && sudo sysctl --system`.
+   - *A Mac* has no such setting. Have `docker compose up -d` run every five minutes; it
+     changes nothing when the stack is up, and starts whatever is not. In `crontab -e`:
+     `*/5 * * * * cd /path/to/mealplanner-milly && /usr/local/bin/docker compose up -d >/dev/null 2>&1`
+     (if the clone is in Documents or Desktop, give `cron` Full Disk Access in System
+     Settings → Privacy & Security, or keep the clone elsewhere). Wired Ethernet also
+     makes the address come up sooner.
+   - **Either way, reboot it once and check** (`docker compose ps`: all three *Up*, then
+     open the app from a phone) **before the household relies on it.**
 
 **Then, on the machine:**
 
@@ -346,6 +364,19 @@ write to that ends up somewhere else:
 - a share on a NAS, mounted on the machine;
 - a USB disk that someone takes out of the house now and then.
 
+**Then put an empty file called `.milly-backup-target` in that folder** — on the disk,
+share or synced folder itself, once it is mounted:
+
+```sh
+touch "/Volumes/nas/milly-backups/.milly-backup-target"
+```
+
+It is how the app knows it is writing to the real thing. A NAS or USB disk that is not
+mounted leaves an ordinary empty folder at the same path (Docker even makes one), and a
+copy written there would be on the same disk as the data while the missed-backup check
+was told it was safe. Without the file nothing is copied, nobody is told the backup is
+done, `storage/logs/backup.log` says why, and `make doctor` says so too.
+
 Then `docker compose up -d`, and `make backup` to see the first copy arrive.
 
 | Task | Command |
@@ -354,12 +385,15 @@ Then `docker compose up -d`, and `make backup` to see the first copy arrive.
 | check a backup really restores (into an empty scratch database; the household's data is only read) | `make restore-check` (the newest) or `make restore-check BACKUP=milly-2026-01-11-033000.sql.gz` |
 | **put a backup back**, replacing everything | `make restore BACKUP=milly-2026-01-11-033000.sql.gz` |
 
-`make restore` asks you to type `yes`, backs up the database as it is first (in case it
-is the wrong backup; skipped if the app is not running), stops the app and the
-scheduler, empties the database and loads the backup into it, then starts them again,
-which migrates anything newer than the backup. Everything since the backup was taken is
-lost, including grocery ticks. To restore from the off-machine copy, put the file in the
-`backups` folder first.
+`make restore` checks the backup is there, asks you to type `yes`, and backs up the
+database as it is first (in case it is the wrong backup; skipped if the app is not
+running; it removes no old backup, so the one being restored is safe). Then it stops the
+app and the scheduler, loads the backup into an empty scratch database, and only once
+all of it has loaded swaps it in for the household's tables in one step. A backup that
+will not load leaves the database exactly as it was. Either way it starts the app and
+the scheduler again, which migrates anything newer than the backup. Everything since the
+backup was taken is lost, including grocery ticks. To restore from the off-machine copy,
+put the file in the `backups` folder first.
 
 Run `make restore-check` now and then: a backup nobody has restored is a hope, not a
 backup.

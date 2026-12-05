@@ -48,7 +48,9 @@ for account in "${accounts[@]}"; do
     host="${account##*@}"
     exists="$(mysql --user=root --batch --skip-column-names -e "SELECT COUNT(*) FROM mysql.user WHERE user = ${user} AND host = ${host};")"
     if [ "$exists" = "1" ]; then
-        mysql --user=root -e "ALTER USER ${account} IDENTIFIED BY '${password}';"
+        # On stdin, from a shell builtin: on the command line (`mysql -e`) the new
+        # password would be visible to anyone running `ps` (MM-10 review).
+        printf "ALTER USER %s IDENTIFIED BY '%s';\n" "$account" "$password" | mysql --user=root
     fi
 done
 

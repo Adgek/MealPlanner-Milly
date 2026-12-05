@@ -22,6 +22,7 @@ beforeEach(function () {
     $backup = BackupName::for(Carbon::parse('2026-01-11 03:30:00', 'America/Toronto'), 'America/Toronto');
     touch($this->local.'/'.$backup);
     touch($this->copy.'/'.$backup);
+    touch($this->copy.'/.milly-backup-target');
 
     config([
         'app.url' => 'http://192.168.1.50:8000',
@@ -92,4 +93,20 @@ it('says when the newest backup is more than a day old', function () {
     Artisan::call('milly:doctor');
 
     expect(Artisan::output())->toContain('The newest backup is from Sun 11 Jan, 3:30 am. Is the scheduler running?');
+});
+
+it('says when the off-machine folder has no marker, and makes no folder that is missing', function () {
+    unlink($this->copy.'/.milly-backup-target');
+    config(['backup.path' => $this->local.'-not-there']);
+
+    Artisan::call('milly:doctor');
+    $output = Artisan::output();
+
+    expect($output)->toContain('is not there')
+        ->and(is_dir($this->local.'-not-there'))->toBeFalse();
+
+    config(['backup.path' => $this->local]);
+    Artisan::call('milly:doctor');
+
+    expect(Artisan::output())->toContain('has no .milly-backup-target file');
 });

@@ -19,6 +19,10 @@ use Throwable;
  *
  *   - **`milly:backup`** makes a backup now, whatever the time: before an upgrade, or
  *     to try it.
+ *   - **`milly:backup --no-prune`** makes one backup and does nothing else. `make
+ *     restore` runs it before it replaces the database: a full run would remove the
+ *     oldest backup when there are already BACKUP_KEEP, and that may be the very one
+ *     being restored (MM-10 review).
  *   - **`milly:backup --if-due`** is what the scheduler runs. It makes today's backup
  *     once the kitchen clock passes BACKUP_AT, or as soon as the machine is next up
  *     after that, and does nothing otherwise.
@@ -34,7 +38,8 @@ class BackupCommand extends Command
     public const CHECKED_IN_ON = 'alerts.backup.checked_in_on';
 
     protected $signature = 'milly:backup
-        {--if-due : Only back up if today\'s backup has not been made yet and BACKUP_AT has passed (what the scheduler runs)}';
+        {--if-due : Only back up if today\'s backup has not been made yet and BACKUP_AT has passed (what the scheduler runs)}
+        {--no-prune : Make this one backup and touch nothing else: no copy, no old backups removed, no check-in (what make restore runs first)}';
 
     protected $description = 'Back up the database to the backup folder, copy it off the machine, and keep the newest few';
 
@@ -53,6 +58,12 @@ class BackupCommand extends Command
                 ? new BackupFolder((string) config('backup.copy_path'), 'off-machine folder')
                 : null;
 
+            if ($this->option('no-prune')) {
+                $this->backUp($local, $now, $timeZone);
+
+                return self::SUCCESS;
+            }
+
             if (! $this->option('if-due') || BackupRules::isDue($now, $timeZone, $at, $local->names())) {
                 $this->backUp($local, $now, $timeZone);
             } else {
@@ -60,7 +71,7 @@ class BackupCommand extends Command
             }
 
             if ($copy !== null) {
-                $copy->assertWritable();
+                $copy->assertReadyForCopies();
                 $this->copy($local, $copy, $keep);
             }
 

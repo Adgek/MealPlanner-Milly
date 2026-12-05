@@ -98,7 +98,8 @@ services:
       - ${BACKUP_DIR:-./backups}:/backups:ro
       - ./docker/mysql/scripts:/milly:ro
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      # The password through MYSQL_PWD, not -p, so it is not in `ps` every 5 seconds.
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 -u root --silent"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -115,6 +116,13 @@ services:
     # `schedule:run` once a minute, each a fresh process, so a change to .env is
     # read on the next minute rather than at the next restart (MM-10).
     command: ["bash", "docker/scheduler.sh"]
+    # On stop, docker/scheduler.sh starts nothing new and waits for the runs under
+    # way: a post on its way to Slack (15 s at most) or a dump being written.
+    stop_grace_period: 2m
+    # The php:apache image stops its containers with SIGWINCH (Apache's graceful
+    # stop); the loop listens for SIGTERM. Without this the scheduler ignored the
+    # stop and was killed at the end of the grace period.
+    stop_signal: SIGTERM
     depends_on:
       db:
         condition: service_healthy

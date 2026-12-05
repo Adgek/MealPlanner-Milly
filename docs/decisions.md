@@ -2035,7 +2035,8 @@ is the household's guide.
   house) all look like a folder to the machine. So the app copies to a folder and the
   folder's owner moves it: no cloud credentials in the app, nothing extra in the image.
   Each run copies whatever the folder is missing among the backups being kept, so a night
-  the NAS was asleep is made up the next run. `compose.yaml` mounts it at `/backups-copy`
+  the NAS was asleep is made up the next run. The folder has to hold a
+  `.milly-backup-target` file before anything is copied to it (added in the review, below). `compose.yaml` mounts it at `/backups-copy`
   and sets `BACKUP_COPY_PATH` only when `BACKUP_COPY_DIR` is set
   (`${BACKUP_COPY_DIR:+/backups-copy}`), so the container knows container paths and
   `.env` keeps host ones.
@@ -2045,10 +2046,12 @@ is the household's guide.
   `make restore-check` restores a backup into an empty scratch database
   (`<DB_DATABASE>_restore_check`), counts every table's rows beside the live database's,
   and drops it; the household's data is only read. `make restore` asks for `yes`, takes a
-  backup of the database as it is first, stops `app` and `scheduler`, drops and recreates
-  the database (so no table newer than the backup is left behind), loads the backup, and
-  starts them again, which migrates anything newer. Walked both: a plan and the kid foods
-  deleted by mistake were back after the restore.
+  backup of the database as it is first, stops `app` and `scheduler`, replaces every table
+  with the backup's (so no table newer than the backup is left behind), and starts them
+  again, which migrates anything newer. Walked both: a plan and the kid foods deleted by
+  mistake were back after the restore. *Changed in the review:* the backup is loaded into
+  a scratch database first and swapped in atomically, the safety backup removes nothing,
+  and the app is started again even when the restore fails (below).
 
 - **The missed-post alert is a dead man's switch outside the house, pinged after each
   post Slack confirmed.** A machine that is off cannot raise its own alarm, so the alarm
@@ -2094,6 +2097,55 @@ is the household's guide.
   `App\Deploy\GoLiveChecks`, unit-tested. It is the first thing to run after a power cut
   or a router change.
 
+- **Changed in the MM-10 review**, each from a way the first version could lose a backup,
+  leak a secret or not come back:
+  - *`make restore` never removes the backup it restores.* Its safety backup is
+    `milly:backup --no-prune`: one dump, no copy, no pruning, no check-in. A full run
+    removed the oldest backup once there were `BACKUP_KEEP`, which was the one being
+    restored, and the restore then failed with the app stopped. It also checks the named
+    file is there before anything else, and starts `app` and `scheduler` again whatever the
+    restore did. Walked with `BACKUP_KEEP=6` and seven backups, restoring the oldest.
+  - *The live database is never emptied on a guess.* `restore.sh` loads the backup into an
+    empty scratch database and only then swaps its tables in, all in one `RENAME TABLE`,
+    which MySQL does atomically (foreign keys follow a table across databases; checked).
+    Walked with a backup that fails on its second statement: "The backup did not load, so
+    milly was not touched", the data intact, the app and scheduler running.
+  - *A backup is trusted only once it reads back whole.* `gzclose()` is checked, and the
+    file is read back to its end and its gzip trailer (CRC-32 and length) compared with
+    what went in (`GzipFile`; PHP's reader forgives a missing trailer, so the trailer is
+    checked by hand), then `fsync`ed, then renamed. Temporary names carry a random suffix.
+    The copy to the off-machine folder is compared by size and `fsync`ed the same way.
+  - *The off-machine folder must say it is the real one*: a `.milly-backup-target` file
+    the household puts in it once it is mounted. An unmounted NAS or USB disk leaves an
+    empty folder at the same path (and Docker makes one if it is missing), so without the
+    file nothing is copied and no check-in is sent. `milly:doctor` checks for it, and no
+    longer makes a missing folder while it looks.
+  - *The ping URL is a secret, and is kept out of the logs.* The HTTP client's error
+    messages contain it; `CheckIn` replaces it with the setting's name, and does not chain
+    the original exception.
+  - *The scheduler finishes what it started on a stop.* On SIGTERM `docker/scheduler.sh`
+    starts no new run and waits for those under way; `stop_grace_period: 2m`, and
+    `stop_signal: SIGTERM`, because the php:apache image stops containers with SIGWINCH,
+    which the loop would have ignored until it was killed. Walked: a stop during a
+    20-second run waited for it and exited 0.
+  - *No password on a command line:* `change-password.sh` pipes its `ALTER USER` into
+    `mysql` from a shell builtin, and the `db` healthcheck uses `MYSQL_PWD`, not `-p`.
+  - *A LAN address that is late at boot.* A container that cannot publish its port is left
+    *Created*, and Docker does not retry it: `restart: always` only restarts a container
+    that started (checked with a container bound to an address the machine did not have).
+    The README's "Deploying" gives the fix: `net.ipv4.ip_nonlocal_bind=1` on Linux, and on a
+    Mac `docker compose up -d` from cron every five minutes. Rebooting once and checking is
+    a gate in the household's checklist.
+  - *`APP_DEBUG` is `"false"` in `compose.home.yaml` whatever `.env` says* (checked:
+    `.env` saying true, the app reading false; the suite is unaffected).
+  - *The alert's schedule comes from the post's own rule*: `PostCheckIn` asks
+    `PlanPostTiming::postsAt()` when each shop's post falls due, rather than working out
+    "the day before" again, so the two cannot drift.
+  - *AGENTS.md now names the exception* this ticket made: the machine's operations
+    settings live in `.env`.
+  - Left for later (review nits 10 and 13): a manual backup uses up a retention slot, and
+    a Docker bridge address in 172.16/12 counts as a home-network address in `milly:doctor`.
+
 - **What is proved, and where.** Unit: `tests/Unit/Alerts/PostCheckInTest.php` (which
   shops are owed a ping, the cron and its words, a Monday shop wrapping to Sunday),
   `tests/Unit/Alerts/CheckInUrlTest.php`, `tests/Unit/Backup/BackupRulesTest.php` (when a
@@ -2106,7 +2158,10 @@ is the household's guide.
   (the dump's contents, the daily catch-up, retention, the copy and a missing copy
   folder, the backup check-in and its retry, a failed and a cut-short dump leaving
   nothing, the password kept off the command line, a bad setting, the schedule entry);
-  `tests/Feature/DoctorCommandTest.php`.
+  `tests/Feature/DoctorCommandTest.php`. From the review: `tests/Unit/Backup/GzipFileTest.php`
+  (a gzip cut short, or missing only its trailer, is refused), the copy refused without
+  the marker, `--no-prune` removing nothing, the ping URL kept out of the output, and the
+  doctor neither passing an unmarked folder nor making a missing one.
 
 ## What MM-11 added (bulk-buy pairing, the raw split)
 

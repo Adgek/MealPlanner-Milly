@@ -192,3 +192,19 @@ it('refuses a placeholder ping URL in a sentence, and the post still goes out', 
         ->and($output)->toContain('Posted the plan')
         ->and($output)->toContain('MISSED_POST_PING_URL in .env is still the placeholder');
 });
+
+it('never writes the secret ping URL into the log when the check cannot be reached', function () {
+    Http::swap(new Factory);
+    Http::fake([
+        SlackBot::ENDPOINT => Http::response(['ok' => true, 'ts' => '1768089600.000100']),
+        PING_URL => fn () => Http::failedConnection('cURL error 28: Connection timed out after 10001 milliseconds (see https://curl.haxx.se/libcurl/c/libcurl-errors.html) for '.PING_URL),
+    ]);
+
+    theKitchenClockSays('2026-01-10 19:00:00');
+    [, $output] = postPlanRun();
+
+    expect($output)->toContain('could not be reached: cURL error 28')
+        ->and($output)->toContain('for <MISSED_POST_PING_URL>')
+        ->and($output)->not->toContain('5f1c0c4e-1111-4a5b-9c3d-2e2f2a2b2c2d')
+        ->and($output)->not->toContain('hc-ping.com/');
+});

@@ -21,7 +21,8 @@ use Throwable;
  * - **The password never on a command line**, where `ps` would show it. It goes in
  *   a defaults file only this process can read, deleted afterwards.
  * - **Whole or nothing**: the dump must end with mysqldump's "Dump completed" line,
- *   and the gzip is written under a temporary name and renamed into place. A dump
+ *   and the gzip is written under a temporary name, read back to the end, flushed
+ *   to disk, and only then renamed into place. A dump
  *   that failed halfway never looks like a backup, so it is never counted, copied,
  *   or allowed to push a good backup out of retention.
  */
@@ -75,7 +76,8 @@ final class DatabaseDump
 
         $credentials = $this->temporaryFile('milly-dump-credentials-');
         $sql = $this->temporaryFile('milly-dump-');
-        $partial = dirname($path).'/.'.basename($path).'.partial';
+        // Its own name, so two runs in the same second never write one file.
+        $partial = dirname($path).'/.'.basename($path).'.'.bin2hex(random_bytes(4)).'.partial';
 
         try {
             chmod($credentials, 0600);
@@ -117,6 +119,14 @@ final class DatabaseDump
             }
 
             $this->gzip($sql, $partial);
+
+            // Read the whole thing back before it is allowed to look like a backup: a
+            // disk that filled up mid-write can leave a gzip that ends early.
+            if (! GzipFile::readsBackAs($partial, (int) filesize($sql))) {
+                throw new BackupFailed('The backup did not read back whole after it was written, so it was not kept. Is the disk full?');
+            }
+
+            GzipFile::flushToDisk($partial);
 
             if (! rename($partial, $path)) {
                 throw new BackupFailed("The backup was written but could not be moved into place at {$path}.");
@@ -163,6 +173,8 @@ final class DatabaseDump
             throw new BackupFailed("The backup folder could not be written to: {$to}");
         }
 
+        $closed = false;
+
         try {
             while (! feof($in)) {
                 $chunk = (string) fread($in, 1024 * 1024);
@@ -171,9 +183,19 @@ final class DatabaseDump
                     throw new BackupFailed('The backup could not be written in full. Is the disk full?');
                 }
             }
+
+            // Closing writes the last block and the checksum, so it can fail too.
+            $closed = true;
+
+            if (! gzclose($out)) {
+                throw new BackupFailed('The backup could not be finished on disk. Is the disk full?');
+            }
         } finally {
             fclose($in);
-            gzclose($out);
+
+            if (! $closed) {
+                gzclose($out);
+            }
         }
     }
 

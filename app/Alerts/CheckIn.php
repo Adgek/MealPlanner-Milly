@@ -79,11 +79,13 @@ final class CheckIn
                 ->withBody($what, 'text/plain')
                 ->post(trim($this->url));
         } catch (Throwable $failure) {
+            // Not `previous: $failure`: its message carries the URL, and whoever logs
+            // this exception would log the secret with it.
             throw new CheckInFailed(sprintf(
                 'The outside check (%s) could not be reached: %s',
                 $this->name,
-                $failure->getMessage(),
-            ), previous: $failure);
+                $this->withoutTheUrl($failure->getMessage()),
+            ));
         }
 
         if (! $response->successful()) {
@@ -94,5 +96,22 @@ final class CheckIn
                 $response->status() === 404 ? ', which means it does not know that check' : '',
             ));
         }
+    }
+
+    /**
+     * The message with the ping URL taken out (MM-10 review). The URL is a secret like
+     * the Slack token: anyone holding it can report a post that never went out. The
+     * HTTP client puts it in its error messages (cURL's "for https://hc-ping.com/…"),
+     * and those end up in storage/logs/post-plan.log and backup.log.
+     */
+    public function withoutTheUrl(string $message): string
+    {
+        $url = trim($this->url);
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        $secrets = array_filter([$url, rtrim($url, '/'), strlen($path) > 1 ? $path : null]);
+
+        usort($secrets, fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+
+        return str_replace($secrets, "<{$this->name}>", $message);
     }
 }

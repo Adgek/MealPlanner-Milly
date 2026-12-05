@@ -27,3 +27,12 @@ it('names the setting when the URL is a placeholder or not a web address', funct
         ->and(CheckIn::problemWith('ftp://example.com/x', 'MISSED_POST_PING_URL'))
         ->toContain('is not a web address');
 });
+
+it('takes the URL, and its secret path, out of a message', function () {
+    $checkIn = new CheckIn('https://hc-ping.com/5f1c0c4e-1111-4a5b-9c3d-2e2f2a2b2c2d', 'MISSED_POST_PING_URL');
+
+    expect($checkIn->withoutTheUrl('cURL error 6: Could not resolve host: hc-ping.com for https://hc-ping.com/5f1c0c4e-1111-4a5b-9c3d-2e2f2a2b2c2d'))
+        ->toBe('cURL error 6: Could not resolve host: hc-ping.com for <MISSED_POST_PING_URL>')
+        ->and($checkIn->withoutTheUrl('POST /5f1c0c4e-1111-4a5b-9c3d-2e2f2a2b2c2d failed'))
+        ->toBe('POST <MISSED_POST_PING_URL> failed');
+});

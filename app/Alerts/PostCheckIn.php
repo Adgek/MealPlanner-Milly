@@ -3,7 +3,7 @@
 namespace App\Alerts;
 
 use App\Enums\Weekday;
-use App\Settings\TimeOfDay;
+use App\Slack\PlanPostTiming;
 use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
@@ -47,7 +47,7 @@ final class PostCheckIn
 
     /**
      * The service's schedule, as a cron expression on the kitchen clock: one ping
-     * expected at the post time on the day before each shopping day.
+     * expected at each moment a post becomes due.
      *
      * Weekdays are cron's own numbers, Sunday 0 to Saturday 6, in order. With the
      * starting settings (shops on Sunday and Wednesday, post at 19:00) that is
@@ -57,16 +57,12 @@ final class PostCheckIn
      */
     public static function cron(array $shoppingTimes, string $postTime): string
     {
-        [$hour, $minute] = self::hourAndMinute($postTime);
-
-        $days = array_map(
-            fn (Weekday $weekday): int => $weekday->carbonDayOfWeek(),
-            self::postDays($shoppingTimes),
-        );
+        $moments = self::postMoments($shoppingTimes, $postTime);
+        $days = array_values(array_unique(array_map(fn (CarbonImmutable $moment): int => $moment->dayOfWeek, $moments)));
 
         sort($days);
 
-        return sprintf('%d %d * * %s', $minute, $hour, implode(',', $days));
+        return sprintf('%d %d * * %s', $moments[0]->minute, $moments[0]->hour, implode(',', $days));
     }
 
     /**
@@ -76,62 +72,47 @@ final class PostCheckIn
      */
     public static function describe(array $shoppingTimes, string $postTime): string
     {
-        self::hourAndMinute($postTime);
+        $moments = self::postMoments($shoppingTimes, $postTime);
 
-        $days = self::postDays($shoppingTimes);
+        usort($moments, fn (CarbonImmutable $a, CarbonImmutable $b): int => $a->dayOfWeekIso <=> $b->dayOfWeekIso);
 
-        usort($days, fn (Weekday $a, Weekday $b): int => $a->isoNumber() <=> $b->isoNumber());
-
-        $names = array_map(fn (Weekday $weekday): string => $weekday->label(), $days);
+        $names = array_values(array_unique(array_map(fn (CarbonImmutable $moment): string => $moment->format('l'), $moments)));
         $last = array_pop($names);
 
         return sprintf(
             '%s on %s',
-            TimeOfDay::label($postTime),
+            $moments[0]->format('g:i a'),
             $names === [] ? $last : implode(', ', $names).' and '.$last,
         );
     }
 
     /**
-     * The days a post goes out: the day before each shopping day, each once.
+     * When the post for a shop on each shopping weekday falls due, worked out by the
+     * post's own rule (PlanPostTiming::postsAt()), so the schedule given to the
+     * service cannot drift from when the post really goes out (MM-10 review).
+     *
+     * Each shopping weekday is placed in one fixed week, and the moment is read on a
+     * clock with no daylight saving: only its weekday, hour and minute are used.
      *
      * @param  array<int, array{weekday: Weekday, time: string}>  $shoppingTimes
-     * @return array<int, Weekday>
+     * @return array<int, CarbonImmutable>
      */
-    private static function postDays(array $shoppingTimes): array
+    private static function postMoments(array $shoppingTimes, string $postTime): array
     {
         if ($shoppingTimes === []) {
             throw new InvalidArgumentException('There are no shopping days, so no post is ever expected.');
         }
 
-        $days = [];
+        // Monday 5 January 2026: any week would do.
+        $monday = CarbonImmutable::create(2026, 1, 5, 0, 0, 0, 'UTC');
 
-        foreach ($shoppingTimes as $time) {
-            $before = $time['weekday']->isoNumber() === 1 ? 7 : $time['weekday']->isoNumber() - 1;
-
-            foreach (Weekday::cases() as $weekday) {
-                if ($weekday->isoNumber() === $before) {
-                    $days[$weekday->value] = $weekday;
-                }
-            }
-        }
-
-        return array_values($days);
-    }
-
-    /**
-     * @return array{0: int, 1: int}
-     */
-    private static function hourAndMinute(string $time): array
-    {
-        $normalized = TimeOfDay::normalize($time);
-
-        if ($normalized === null) {
-            throw new InvalidArgumentException(sprintf('"%s" is not a time written HH:MM.', $time));
-        }
-
-        [$hour, $minute] = array_map('intval', explode(':', $normalized));
-
-        return [$hour, $minute];
+        return array_map(
+            fn (array $time): CarbonImmutable => PlanPostTiming::postsAt(
+                $monday->addDays($time['weekday']->isoNumber() - 1),
+                $postTime,
+                'UTC',
+            ),
+            array_values($shoppingTimes),
+        );
     }
 }

@@ -10,13 +10,21 @@
 # and starts them again, which migrates anything newer than the backup. Everything
 # in the database since the backup was taken is lost.
 #
-# The database is dropped and made again, empty, before the backup goes in, so no
-# table from after the backup is left behind. The app's user keeps its access: its
-# grant is on the database's name, not on the database.
+# The live database is never emptied on a guess (MM-10 review). The backup is loaded
+# into an empty scratch database first; only once every statement in it has gone in
+# are its tables swapped in, all of them in one RENAME TABLE, which MySQL does
+# atomically. A backup that fails to load leaves the database exactly as it was. The
+# tables it replaces are dropped afterwards, along with any table newer than the
+# backup, which the app's migrations put back when it starts. The app's user keeps
+# its access: its grant is on the database's name, not on the tables.
 set -euo pipefail
 
 LIVE="${MYSQL_DATABASE:?MYSQL_DATABASE is not set}"
+INCOMING="${LIVE}_restore_incoming"
+OUTGOING="${LIVE}_before_restore"
 export MYSQL_PWD="${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is not set}"
+
+sql() { mysql --user=root --batch --skip-column-names "$@"; }
 
 if [ $# -lt 1 ] || [ -z "$1" ]; then
     echo "Name the backup to restore, like: make restore BACKUP=milly-2026-01-11-033000.sql.gz" >&2
@@ -28,7 +36,7 @@ fi
 BACKUP="/backups/$(basename "$1")"
 
 if [ ! -f "$BACKUP" ]; then
-    echo "There is no backup called $(basename "$1") in the backup folder." >&2
+    echo "There is no backup called $(basename "$1") in the backup folder. Nothing was changed." >&2
     exit 1
 fi
 
@@ -40,9 +48,38 @@ fi
 
 gzip --test "$BACKUP"
 
-echo "Replacing the database ${LIVE} with $(basename "$BACKUP")..."
-mysql --user=root -e "DROP DATABASE IF EXISTS \`${LIVE}\`; CREATE DATABASE \`${LIVE}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-gunzip -c "$BACKUP" | mysql --user=root "$LIVE"
+sql -e "DROP DATABASE IF EXISTS \`${INCOMING}\`; DROP DATABASE IF EXISTS \`${OUTGOING}\`;
+        CREATE DATABASE \`${INCOMING}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+        CREATE DATABASE \`${OUTGOING}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+trap 'sql -e "DROP DATABASE IF EXISTS \`${INCOMING}\`; DROP DATABASE IF EXISTS \`${OUTGOING}\`;"' EXIT
 
-tables="$(mysql --user=root --batch --skip-column-names -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '${LIVE}';")"
-echo "Restored ${tables} tables into ${LIVE}."
+echo "Loading $(basename "$BACKUP") into an empty database first..."
+if ! gunzip -c "$BACKUP" | mysql --user=root "$INCOMING"; then
+    echo "The backup did not load, so ${LIVE} was not touched." >&2
+    exit 1
+fi
+
+tables() {
+    sql -e "SELECT table_name FROM information_schema.tables WHERE table_schema = '$1' AND table_type = 'BASE TABLE' ORDER BY table_name;"
+}
+
+incoming="$(tables "$INCOMING")"
+
+if [ -z "$incoming" ]; then
+    echo "The backup loaded no tables at all, so ${LIVE} was not touched." >&2
+    exit 1
+fi
+
+# One statement: the live tables out, the backup's in. Either all of it happens or none.
+renames=()
+for table in $(tables "$LIVE"); do
+    renames+=("\`${LIVE}\`.\`${table}\` TO \`${OUTGOING}\`.\`${table}\`")
+done
+for table in $incoming; do
+    renames+=("\`${INCOMING}\`.\`${table}\` TO \`${LIVE}\`.\`${table}\`")
+done
+
+echo "Swapping it in..."
+sql -e "RENAME TABLE $(IFS=,; echo "${renames[*]}");"
+
+echo "Restored $(echo "$incoming" | wc -l | tr -d ' ') tables into ${LIVE} from $(basename "$BACKUP")."

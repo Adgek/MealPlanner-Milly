@@ -260,7 +260,7 @@
             title="Prep block"
             :description="$prepBlockLabel === null
                 ? $nextPrepBlock
-                : $prepBlockLabel.'. Kitchen projects that come due go on it, and what they need goes on this shop’s list.'"
+                : $prepBlockLabel.' Kitchen projects that come due go on it, and what they need goes on this shop’s list.'"
         >
             @if ($prepBlockLabel !== null && $projects->isEmpty())
                 <x-empty-state>Nothing is due on this prep block.</x-empty-state>
@@ -284,9 +284,13 @@
                         <p class="mt-1 text-sm text-stone-600">Its ingredients are on the list below.</p>
                     @endif
 
-                    @unless ($project->isDone())
+                    @if ($project->notYetNote($kitchenToday))
+                        <p class="mt-1 text-sm text-stone-600">{{ $project->notYetNote($kitchenToday) }}</p>
+                    @endif
+
+                    @if ($project->canBeDone($kitchenToday))
                         @if ($confirmingProject === $project->id)
-                            <x-confirm-panel :title="$project->confirmation()">
+                            <x-confirm-panel :title="$project->confirmation($kitchenToday)">
                                 <x-button tone="primary" wire:click="markProjectDone({{ $project->id }})">
                                     Yes, it’s done<span class="sr-only">: {{ $project->name }}</span>
                                 </x-button>
@@ -299,7 +303,7 @@
                                 </x-button>
                             </div>
                         @endif
-                    @endunless
+                    @endif
                 </article>
             @endforeach
         </x-settings-section>

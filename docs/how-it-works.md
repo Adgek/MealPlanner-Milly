@@ -186,7 +186,7 @@ erDiagram
         bigint kitchen_project_id FK "unique per plan"
         date prep_date "the prep block it is on"
         string reason "never_done, due, stash_low"
-        date done_on "the kitchen date done was tapped"
+        date done_on "the block's day, or the day made if earlier (DoneDay)"
     }
     MEAL_HISTORY {
         date cooked_on
@@ -443,7 +443,7 @@ sequenceDiagram
         MP->>WP: pick(briefs, pool, SeededRandom, kept nights)
         WP-->>MP: one Pick per night
         MP->>DB: plan_nights. Write the dinner, note and reason. Freezer pick locks the item and spends a portion
-        MP->>DB: plan_projects. KitchenProjects.placeOn. The projects due by the window's prep block, read after the dinners spent their portions (MM-12)
+        MP->>DB: plan_projects. KitchenProjects.placeOn reads, BlockPlacements.decide decides, placeOn writes. The projects due by the window's prep block, read after the dinners spent their portions (MM-12)
     end
     Note over MP,DB: after the commit (MM-24). A failure here is reported, and the dinner stays
     MP->>GB: rebuild(plan), and every plan that gave nights up
@@ -563,8 +563,9 @@ stateDiagram-v2
   and returns portions while the page is open, and posting every row back would undo
   that.
 - **"Done" on a kitchen project adds its portions** (`KitchenProjects::markDone()`,
-  MM-12), under the same row lock the planner spends under, taken first, and stopping at
-  99. It touches no night, so the stash's recency (MM-18) does not move: a batch made is
+  MM-12), under row locks taken project, freezer meal, placement — the freezer meal
+  before the placement, as the planner takes them — and stopping at 99. It records the
+  block's day (`DoneDay`), so a tap the morning after does not push the next block back. It touches no night, so the stash's recency (MM-18) does not move: a batch made is
   not a portion eaten.
 - **At or under `low_freezer_stash_portions` an item is low** (`StashLevel`, 0 means
   never, a retired item never), flagged on `/plan` and `/dashboard`, and its project
@@ -825,5 +826,5 @@ flowchart LR
 | **MM-8** plan page | Built: all six `MealPlanner` night methods, `GroceryListBuilder::currentFor()`, `PlanGroceryItem::check()`, `Plan::groceryListChangedAfterShopping()` |
 | **MM-13** reminders | `NightCardBuilder` for tonight's dinner, cook and off-ramp; **`PrepReminders::fromSettings()->dueOn($today, $tomorrow)`** for the prep and thaw nudges (`DueAhead::isAheadOfTheDay()` picks out the upstream ones); `NextBlocks` for the shopping and prep blocks; `HouseholdSettings::readingOnce()`; the reminder-time settings. `RecipePrepStep::isAheadOfTheDay()` is superseded by the rule (see MM-14 in `decisions.md`) |
 | **MM-14** dashboard | Built: `/dashboard`, see section 8 |
-| **MM-12** projects | Built. `ProjectCadence` (when a project is due), `PrepBlockPlacement` (which block, which window), `StashLevel` (the threshold) over plain values; `KitchenProjects` is the database door — `placeOn()` inside `planWindow()`'s transaction, `markDone()` on `/plan`, `needsFor()` into `GroceryBasket::needs()`. `plan_projects` stores the placements. MM-13's "what is due" reminder can read `plan_projects` for the next prep block, as the dashboard does. See `decisions.md`, "What MM-12 added" |
+| **MM-12** projects | Built. `ProjectCadence` (when a project is due), `PrepBlockPlacement` (where the block falls), `BlockPlacements` (which projects go on a plan's block), `DoneDay` (which day "done" records), `StashLevel` (the threshold) over plain values; `KitchenProjects` is the database door — `placeOn()` inside `planWindow()`'s transaction, `markDone()` on `/plan`, `needsFor()` into `GroceryBasket::needs()`. `plan_projects` stores the placements. MM-13's "what is due" reminder can read `plan_projects` for the next prep block, as the dashboard does. See `decisions.md`, "What MM-12 added" |
 | **MM-11** bulk pairing | Built. `RawSplitPairing` (the rule) and `BulkPack` (the fridge-life maths) over plain values; `NightPicker` bends its weights through `WindowMeals`; `MealPlanner::splitsFor()` / `picksFor()` work the splits out on read and hand them to `Pick::explain()` and `GroceryBasket::needs()`. See `decisions.md`, "What MM-11 added" |

@@ -23,6 +23,9 @@ final class ProjectCard
         public readonly ?string $freezerItem = null,
         public readonly int $makes = 0,
         public readonly int $ingredientCount = 0,
+        /** The shop that buys for the block, and the window's last night: when "done" can be marked (DoneDay). */
+        public readonly ?CarbonImmutable $shoppingDate = null,
+        public readonly ?CarbonImmutable $lastNight = null,
     ) {}
 
     public static function of(PlanProject $row): self
@@ -40,6 +43,8 @@ final class ProjectCard
             freezerItem: $item?->name,
             makes: $item === null ? 0 : (int) $project->produces_portions,
             ingredientCount: (int) ($project->ingredients_count ?? 0),
+            shoppingDate: $row->plan?->shopping_date,
+            lastNight: $row->plan?->last_night,
         );
     }
 
@@ -77,17 +82,50 @@ final class ProjectCard
         return sprintf('Makes %d %s of %s', $this->makes, $this->makes === 1 ? 'portion' : 'portions', $this->freezerItem);
     }
 
-    /** What tapping "done" will do, for the confirmation before it does it. */
-    public function confirmation(): string
+    /**
+     * Can "done" be marked today? Not before the shop that buys for the block, and
+     * not once its window is over (DoneDay). True when the plan's dates are unknown,
+     * leaving the refusal to markDone().
+     */
+    public function canBeDone(CarbonImmutable $today): bool
     {
-        return $this->freezerItem === null || $this->makes < 1
-            ? sprintf('Mark %s done today?', $this->name)
-            : sprintf(
-                'Mark %s done today? It adds %d %s of %s to the freezer count.',
-                $this->name,
-                $this->makes,
-                $this->makes === 1 ? 'portion' : 'portions',
-                $this->freezerItem,
-            );
+        if ($this->isDone()) {
+            return false;
+        }
+
+        return $this->shoppingDate === null || $this->lastNight === null
+            || DoneDay::allows($today, $this->shoppingDate, $this->lastNight);
+    }
+
+    /** Why there is no Done button yet, when it is the shop still to come. */
+    public function notYetNote(CarbonImmutable $today): ?string
+    {
+        if ($this->isDone() || $this->shoppingDate === null || ! $today->lessThan($this->shoppingDate)) {
+            return null;
+        }
+
+        return sprintf('Done can be marked once it is made, from the %s shop on.', $this->shoppingDate->format('D j M'));
+    }
+
+    /**
+     * What tapping "done" will do, for the question before it does it. It says
+     * which day is recorded, because the next due date counts from it (DoneDay).
+     */
+    public function confirmation(CarbonImmutable $today): string
+    {
+        $question = $today->lessThan($this->prepDate)
+            ? sprintf('Mark %s done today, ahead of its %s prep block?', $this->name, $this->prepDate->format('D j M'))
+            : sprintf('Mark %s done for the %s prep block? It counts from that day.', $this->name, $this->prepDate->format('D j M'));
+
+        if ($this->freezerItem === null || $this->makes < 1) {
+            return $question;
+        }
+
+        return $question.sprintf(
+            ' It adds %d %s of %s to the freezer count.',
+            $this->makes,
+            $this->makes === 1 ? 'portion' : 'portions',
+            $this->freezerItem,
+        );
     }
 }

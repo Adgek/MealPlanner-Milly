@@ -7,6 +7,7 @@ use App\Enums\EffortTier;
 use App\Enums\NightSelection;
 use App\Grocery\GroceryListBuilder;
 use App\Kitchen\KitchenProjects;
+use App\Kitchen\ProjectCard;
 use App\Models\FreezerItem;
 use App\Models\MealHistoryEntry;
 use App\Models\Plan;
@@ -191,10 +192,24 @@ final class MealPlanner
      */
     public function previewWindow(?ShoppingWindow $window = null, ?int $seed = null, bool $replan = false): array
     {
+        return $this->previewWindowAndBlock($window, $seed, $replan)[0];
+    }
+
+    /**
+     * The same preview, with the kitchen projects the plan would put on its prep
+     * block (MM-12), so a dry run can show them too. Both are plain values, so
+     * they outlive the rollback.
+     *
+     * @return array{0: array<int, Pick>, 1: array<int, ProjectCard>}
+     */
+    public function previewWindowAndBlock(?ShoppingWindow $window = null, ?int $seed = null, bool $replan = false): array
+    {
         DB::beginTransaction();
 
         try {
-            return $this->picksFor($this->planWindow($window, $seed, $replan));
+            $plan = $this->planWindow($window, $seed, $replan);
+
+            return [$this->picksFor($plan), $this->kitchen()->onPlan($plan)->all()];
         } finally {
             DB::rollBack();
         }

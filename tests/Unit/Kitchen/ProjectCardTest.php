@@ -35,16 +35,27 @@ it('says why a project is on the block', function () {
 it('says what a project makes, and what tapping done will do', function () {
     expect(aProjectCard(ProjectDueReason::Due)->makesLabel())->toBe('Makes 6 portions of Frozen minestrone')
         ->and(aProjectCard(ProjectDueReason::Due, item: null, makes: 0)->makesLabel())->toBe('Stocks the fridge')
-        ->and(aProjectCard(ProjectDueReason::Due)->confirmation())
-        ->toBe('Mark Big batch minestrone done today? It adds 6 portions of Frozen minestrone to the freezer count.')
-        ->and(aProjectCard(ProjectDueReason::Due, item: null, makes: 0)->confirmation())->toBe('Mark Big batch minestrone done today?');
+        ->and(aProjectCard(ProjectDueReason::Due)->confirmation(aDate('2026-01-11')))
+        ->toBe('Mark Big batch minestrone done today, ahead of its Mon 12 Jan prep block? It adds 6 portions of Frozen minestrone to the freezer count.')
+        ->and(aProjectCard(ProjectDueReason::Due, item: null, makes: 0)->confirmation(aDate('2026-01-13')))
+        ->toBe('Mark Big batch minestrone done for the Mon 12 Jan prep block? It counts from that day.');
 });
 
 it('says what a finished batch did to the count', function () {
-    $done = new ProjectDone('Big batch minestrone', aDate('2026-01-12'), aDate('2026-02-02'), 'Frozen minestrone', 1, 1);
+    $done = new ProjectDone(
+        project: 'Big batch minestrone',
+        doneOn: aDate('2026-01-12'),
+        prepDate: aDate('2026-01-12'),
+        nextDue: aDate('2026-02-02'),
+        freezerItem: 'Frozen minestrone',
+        portionsAdded: 1,
+        portionsNow: 1,
+    );
+    $early = new ProjectDone('Fresh hummus', doneOn: aDate('2026-01-11'), prepDate: aDate('2026-01-12'), nextDue: aDate('2026-01-18'));
 
     expect($done->sentence())
-        ->toBe('Big batch minestrone is done. 1 portion of Frozen minestrone went in the freezer, so there is 1 now. Next due Mon 2 Feb.');
+        ->toBe('Big batch minestrone is done, on the Mon 12 Jan prep block. 1 portion of Frozen minestrone went in the freezer, so there is 1 now. Next due Mon 2 Feb.')
+        ->and($early->sentence())->toBe('Fresh hummus is done, made Sun 11 Jan, ahead of its prep block. Next due Sun 18 Jan.');
 });
 
 it('flags a low count with what to do about it', function () {

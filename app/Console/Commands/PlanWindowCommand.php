@@ -43,9 +43,9 @@ class PlanWindowCommand extends Command
             $window = $this->window($planner);
 
             $plan = $dryRun ? null : $planner->planWindow($window, $seed, $replan);
-            $picks = $dryRun
-                ? $planner->previewWindow($window, $seed, $replan)
-                : $planner->picksFor($plan);
+            [$picks, $projects] = $dryRun
+                ? $planner->previewWindowAndBlock($window, $seed, $replan)
+                : [$planner->picksFor($plan), $planner->kitchen()->onPlan($plan)->all()];
         } catch (Throwable $exception) {
             $this->components->error($exception->getMessage());
 
@@ -61,9 +61,7 @@ class PlanWindowCommand extends Command
         // than printing "Planned" as though the shop were ready.
         $listBehind = $plan !== null && $planner->groceries()->isStale($plan);
 
-        if ($plan !== null) {
-            $this->prepBlock($planner->kitchen()->onPlan($plan)->all());
-        }
+        $this->prepBlock($projects, $dryRun);
 
         $this->footer($picks, $dryRun, $listBehind);
 
@@ -140,12 +138,12 @@ class PlanWindowCommand extends Command
 
     /**
      * The kitchen projects the plan put on its prep block (MM-12), in the plan
-     * page's words. A dry run rolls them back with everything else, so it prints
-     * none.
+     * page's words — or, on a dry run, would have: the preview rolls them back
+     * with everything else, but hands them back as plain values first.
      *
      * @param  array<int, ProjectCard>  $projects
      */
-    private function prepBlock(array $projects): void
+    private function prepBlock(array $projects, bool $dryRun): void
     {
         if ($projects === []) {
             return;
@@ -153,12 +151,13 @@ class PlanWindowCommand extends Command
 
         $this->newLine();
         $this->line(sprintf(
-            '  Prep block %s: %s. Their ingredients are on the list.',
+            '  Prep block %s: %s. Their ingredients %s on the list.',
             $projects[0]->prepDate->format('D j M'),
             implode(', ', array_map(
                 fn (ProjectCard $project) => $project->name.' ('.$project->status().')',
                 $projects,
             )),
+            $dryRun ? 'would be' : 'are',
         ));
     }
 

@@ -59,8 +59,8 @@ it('records the kitchen date and adds what it made to the stash', function () {
         ->and($project->fresh()->last_done_on->toDateString())->toBe('2026-01-12')
         ->and($soup->fresh()->portions_left)->toBe(7)
         ->and($done->sentence())->toBe(
-            'Big batch minestrone is done. 6 portions of Frozen minestrone went in the freezer, so there are 7 now. '
-            .'Next due Mon 2 Feb.'
+            'Big batch minestrone is done, on the Mon 12 Jan prep block. 6 portions of Frozen minestrone went in the '
+            .'freezer, so there are 7 now. Next due Mon 2 Feb.'
         );
 });
 
@@ -138,7 +138,7 @@ it('tops up a project that stocks the fridge without touching the freezer', func
     $done = (new KitchenProjects)->markDone($plan->projects()->firstOrFail());
 
     expect($stock->fresh()->last_done_on->toDateString())->toBe('2026-01-12')
-        ->and($done->sentence())->toBe('Chicken stock is done. Next due Mon 26 Jan.');
+        ->and($done->sentence())->toBe('Chicken stock is done, on the Mon 12 Jan prep block. Next due Mon 26 Jan.');
 });
 
 it('counts the portions on a freezer meal the household retired, and says the picker leaves it alone', function () {
@@ -199,16 +199,70 @@ it('leaves the stash’s recency alone: a batch made is not a portion eaten', fu
         ->and($after?->toDateString())->toBe($before?->toDateString());
 });
 
-it('can be tapped the day after the block, and records the day it was tapped', function () {
-    // Nobody tapped it on Monday night. Tuesday's window still shows it.
-    [$placement, $soup, $project] = theSoupOnTheBlock(portionsLeft: 1);
+it('records the block’s day when it is tapped the day after, so the next block still gets it (MM-12 review, B1)', function () {
+    // Weekly hummus, made on Monday night's block, Done tapped on Tuesday morning.
+    // Recording Tuesday made it due next Tuesday: it missed next Monday's block and
+    // landed a fortnight out.
+    $hummus = KitchenProject::factory()->neverDone()->create(['name' => 'Fresh hummus', 'every_days' => 7]);
+    $planner = new MealPlanner;
+    $plan = $planner->planWindow($planner->windowFor(aDate('2026-01-11')));
+
     theKitchenClockSays('2026-01-13 08:00');
+    $done = (new KitchenProjects)->markDone($plan->projects()->firstOrFail());
+
+    expect($hummus->fresh()->last_done_on->toDateString())->toBe('2026-01-12')
+        ->and($plan->projects()->first()->done_on->toDateString())->toBe('2026-01-12')
+        ->and($done->sentence())->toBe('Fresh hummus is done, on the Mon 12 Jan prep block. Next due Mon 19 Jan.');
+
+    // The next window with a block puts it on the very next one.
+    theKitchenClockSays('2026-01-17 19:00');
+    $next = $planner->planWindow($planner->windowFor(aDate('2026-01-18')));
+
+    expect($next->projects()->first()?->prep_date->toDateString())->toBe('2026-01-19');
+});
+
+it('records the day it was made when that is before the block, after the shop', function () {
+    [$placement, , $project] = theSoupOnTheBlock();
+    theKitchenClockSays('2026-01-11 15:00'); // Sunday afternoon, after the shop
 
     (new KitchenProjects)->markDone($placement);
 
-    expect($project->fresh()->last_done_on->toDateString())->toBe('2026-01-13')
-        ->and($placement->fresh()->done_on->toDateString())->toBe('2026-01-13')
-        ->and($soup->fresh()->portions_left)->toBe(7);
+    expect($project->fresh()->last_done_on->toDateString())->toBe('2026-01-11');
+});
+
+it('refuses done before the shop that buys for it, and on a window that is over, writing nothing', function () {
+    [$placement, $soup, $project] = theSoupOnTheBlock(portionsLeft: 1);
+
+    theKitchenClockSays('2026-01-10 20:00');
+    expect(fn () => (new KitchenProjects)->markDone($placement))
+        ->toThrow(ProjectException::class, 'and the Sun 11 Jan shop buys for it. Mark it done once it is made.');
+
+    theKitchenClockSays('2026-01-15 09:00');
+    expect(fn () => (new KitchenProjects)->markDone($placement))
+        ->toThrow(ProjectException::class, 'and that window is over.');
+
+    expect($soup->fresh()->portions_left)->toBe(1)
+        ->and($project->fresh()->last_done_on->toDateString())->toBe('2025-12-22')
+        ->and($placement->fresh()->done_on)->toBeNull();
+});
+
+it('reads the freezer item to fill under its lock, inside the transaction', function () {
+    [$placement] = theSoupOnTheBlock();
+    $statements = [];
+
+    DB::listen(function (QueryExecuted $query) use (&$statements) {
+        $statements[] = $query->sql;
+    });
+
+    (new KitchenProjects)->markDone($placement);
+
+    $firstLock = collect($statements)->search(fn (string $sql) => str_contains($sql, 'for update'));
+    $beforeTheLocks = array_slice($statements, 0, $firstLock === false ? count($statements) : $firstLock);
+
+    // Nothing about the project or its freezer meal is read before the locks.
+    expect(array_filter($beforeTheLocks, fn (string $sql) => str_contains($sql, '`kitchen_projects`') || str_contains($sql, '`freezer_items`')))
+        ->toBe([])
+        ->and(array_filter($statements, fn (string $sql) => str_contains($sql, '`kitchen_projects`') && str_contains($sql, 'for update')))->not->toBeEmpty();
 });
 
 it('says a placement removed on the other phone is not there', function () {

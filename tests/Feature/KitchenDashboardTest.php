@@ -446,3 +446,9 @@ it('asks the database the same few questions on every refresh, however much data
     // And what it drew is the full board, not an empty one.
     expect(theDashboardReads())->toContain('Prep today')->toContain('Start by')->not->toContain('No plan yet');
 });
+
+it('writes a prep block across noon so the morning cannot be mistaken for the evening (MM-12 review)', function () {
+    HouseholdSettings::set(HouseholdSettings::KEY_PREP_BLOCK, ['weekday' => 'tuesday', 'start' => '10:00', 'end' => '13:00']);
+
+    expect(theDashboardReads())->toContain('Prep block Tomorrow, 10:00 am–1:00 pm');
+});

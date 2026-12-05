@@ -25,4 +25,31 @@ final class ProjectException extends RuntimeException
             $fillsTheFreezer ? ', so its portions are in the freezer count once.' : '.',
         ));
     }
+
+    /**
+     * "Done" before the shop that buys for the block: the ingredients are not in
+     * the house yet, so it is a mis-tap.
+     */
+    public static function notYet(string $project, DateTimeInterface $prepDate, DateTimeInterface $shoppingDate): self
+    {
+        return new self(sprintf(
+            '%s is on the %s prep block, and the %s shop buys for it. Mark it done once it is made.',
+            $project,
+            $prepDate->format('D j M'),
+            $shoppingDate->format('D j M'),
+        ));
+    }
+
+    /**
+     * "Done" on a window that is over: the plan page does not show it any more,
+     * and the project's editor is where a late record is put right.
+     */
+    public static function windowOver(string $project, DateTimeInterface $prepDate): self
+    {
+        return new self(sprintf(
+            '%s was on the %s prep block, and that window is over. Set when it was last made on its page under Kitchen.',
+            $project,
+            $prepDate->format('D j M'),
+        ));
+    }
 }

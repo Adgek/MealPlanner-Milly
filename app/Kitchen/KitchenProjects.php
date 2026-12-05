@@ -12,7 +12,7 @@ use App\Models\PlanProject;
 use App\Planning\CalendarDate;
 use App\Planning\ShoppingWindow;
 use App\Settings\HouseholdSettings;
-use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -58,19 +58,10 @@ class KitchenProjects
      * the ones that are not any more. Returns the other plans that gave a project
      * up, whose grocery lists then need making again.
      *
-     *   - A plan that has gone by, or whose prep block has, is left alone: what was
-     *     on that block is the record of it.
-     *   - A window with no prep block (the shopping days or the prep day changed)
-     *     keeps the projects that are done and loses the rest.
-     *   - **The plan holding the block wins it**: a project on another plan's row
-     *     for the same date (left there when the shopping days moved) comes off
-     *     that plan, as a night does (MM-6).
-     *   - A project already done on this plan stays, whatever its cadence says now.
-     *   - A project not done yet is re-judged: due, its row is kept (and its reason
-     *     and date refreshed); not due any more, it comes off.
-     *   - **A project is on one upcoming prep block at a time.** One that is still
-     *     waiting on another plan's block, today or later, is not put on this one as
-     *     well, so its ingredients are not bought twice.
+     * The decisions are BlockPlacements' (plain values, unit-tested): what is read
+     * here is handed to it, and what it decides is written. Four reads, whatever
+     * the household keeps: this plan's rows, the other plans' unfinished rows from
+     * today on, the projects with their freezer meals.
      *
      * "Due" is ProjectCadence's, read after the window's dinners have spent their
      * portions, so a plan that takes the soup down to the warning level puts the
@@ -80,64 +71,51 @@ class KitchenProjects
      */
     public function placeOn(Plan $plan, ?ShoppingWindow $window = null): array
     {
-        if ($plan->hasPassed()) {
-            return [];
-        }
-
         $today = CalendarDate::today(HouseholdSettings::timeZone());
         $block = $this->placement()->prepDateIn($window ?? $plan->window());
         $ours = $plan->projects()->get()->keyBy('kitchen_project_id');
 
-        if ($block === null) {
-            $ours->reject(fn (PlanProject $row) => $row->isDone() || $row->prep_date->lessThan($today))
-                ->each(fn (PlanProject $row) => $row->delete());
-
-            return [];
-        }
-
-        if ($block->lessThan($today)) {
-            return [];
-        }
-
-        $gaveUp = $this->takeTheBlockFromOtherPlans($plan, $block);
-
-        $waitingElsewhere = PlanProject::query()
+        $elsewhere = PlanProject::query()
             ->where('plan_id', '!=', $plan->getKey())
             ->whereNull('done_on')
             ->where('prep_date', '>=', $today->toDateString())
-            ->pluck('kitchen_project_id')
-            ->flip();
+            ->get();
+        $onTheBlock = $block === null
+            ? collect()
+            : $elsewhere->filter(fn (PlanProject $row) => $row->prep_date->equalTo($block));
 
         $threshold = HouseholdSettings::lowFreezerStashPortions();
+        $projects = KitchenProject::query()->with('producesFreezerItem')->orderBy('name')->get()->keyBy('id');
 
-        foreach (KitchenProject::query()->with('producesFreezerItem')->orderBy('name')->get() as $project) {
-            $row = $ours->get($project->getKey());
+        $changes = BlockPlacements::decide(
+            block: $block,
+            today: $today,
+            planHasPassed: $plan->hasPassed(),
+            projects: $projects->map(fn (KitchenProject $project) => $this->cadenceOf($project, $threshold))->all(),
+            ours: $ours->map(fn (PlanProject $row) => ['done' => $row->isDone(), 'prepDate' => $row->prep_date])->all(),
+            waitingElsewhere: $elsewhere->pluck('kitchen_project_id')->unique()->values()->all(),
+            othersOnTheBlock: $onTheBlock->pluck('kitchen_project_id')->unique()->values()->all(),
+        );
 
-            if ($row?->isDone()) {
-                continue;
-            }
+        $gaveUp = [];
 
-            $reason = $this->cadenceOf($project, $threshold)->reasonBy($block);
+        if ($changes->takeTheBlock) {
+            $onTheBlock->each(fn (PlanProject $row) => $row->delete());
+            $gaveUp = Plan::query()->whereKey($onTheBlock->pluck('plan_id')->unique()->all())->get()->all();
+        }
 
-            if ($reason === null) {
-                $row?->delete();
+        foreach ($changes->remove as $projectId) {
+            $ours->get($projectId)?->delete();
+        }
 
-                continue;
-            }
+        foreach ($changes->refresh as $projectId => $reason) {
+            $ours->get($projectId)?->update(['prep_date' => $block?->toDateString(), 'reason' => $reason]);
+        }
 
-            if ($row !== null) {
-                $row->update(['prep_date' => $block->toDateString(), 'reason' => $reason]);
-
-                continue;
-            }
-
-            if ($waitingElsewhere->has($project->getKey())) {
-                continue;
-            }
-
+        foreach ($changes->add as $projectId => $reason) {
             $plan->projects()->create([
-                'kitchen_project_id' => $project->getKey(),
-                'prep_date' => $block->toDateString(),
+                'kitchen_project_id' => $projectId,
+                'prep_date' => $block?->toDateString(),
                 'reason' => $reason,
             ]);
         }
@@ -160,41 +138,27 @@ class KitchenProjects
         );
     }
 
-    /**
-     * @return array<int, Plan>
-     */
-    private function takeTheBlockFromOtherPlans(Plan $plan, CarbonImmutable $block): array
-    {
-        $theirs = PlanProject::query()
-            ->where('plan_id', '!=', $plan->getKey())
-            ->where('prep_date', $block->toDateString())
-            ->whereNull('done_on')
-            ->get();
-
-        if ($theirs->isEmpty()) {
-            return [];
-        }
-
-        $planIds = $theirs->pluck('plan_id')->unique()->all();
-        $theirs->each(fn (PlanProject $row) => $row->delete());
-
-        return Plan::query()->whereKey($planIds)->get()->all();
-    }
-
     // -----------------------------------------------------------------
     // Done
     // -----------------------------------------------------------------
 
     /**
-     * The "done" button: record the kitchen's date on the placement and the
-     * project, and put what it made in the freezer — all of it or none of it.
+     * The "done" button: record the day the batch belongs to on the placement and
+     * the project, and put what it made in the freezer — all of it or none of it.
+     *
+     * **The day is DoneDay's**: the prep block's day when it is tapped on the block
+     * or after it (so a tap the morning after does not push the next block back a
+     * week), the day it was made when that is before the block, and refused before
+     * the shop that buys for the block or once its window is over.
      *
      * **Two phones tapping at once add the portions once.** Everything is decided
-     * on rows read under a lock inside the transaction, never on the model the
-     * page handed in: the freezer item first (the same order the planner takes it
-     * in when it spends a portion, so the two cannot deadlock each other), then
-     * the placement, then the project. The second tap waits for the first, reads
-     * `done_on` already set, and is refused with a sentence (ProjectException).
+     * on rows read under a lock inside the transaction, never on the model the page
+     * handed in: the project first (to read, under its lock, which freezer meal it
+     * fills), then that freezer meal (the order the planner takes it in before it
+     * writes a placement, so the two cannot deadlock), then the placement. The
+     * second tap waits for the first, reads `done_on` already set, and is refused
+     * with a sentence (ProjectException). A refusal is decided inside the
+     * transaction and thrown after it, so nothing it read is undone with it.
      *
      * The portions go on the count even for a retired freezer meal: they are in
      * the freezer, and the count is what is there (MM-15). The count stops at
@@ -208,36 +172,50 @@ class KitchenProjects
         $id = $placement instanceof PlanProject ? $placement->getKey() : $placement;
         $today = CalendarDate::today(HouseholdSettings::timeZone());
 
-        // A plain look first, only to know which freezer item to lock. Nothing is
-        // decided on it: the rows are read again under their locks below.
-        $itemId = KitchenProject::query()
-            ->whereKey(PlanProject::query()->whereKey($id)->value('kitchen_project_id'))
-            ->value('produces_freezer_item_id');
+        $outcome = DB::transaction(function () use ($id, $today): ProjectDone|ProjectException {
+            // Which project: a placement never changes project, so this needs no lock.
+            $projectId = PlanProject::query()->whereKey($id)->value('kitchen_project_id')
+                ?? throw (new ModelNotFoundException)->setModel(PlanProject::class, [$id]);
 
-        return DB::transaction(function () use ($id, $today, $itemId) {
-            $item = $itemId === null ? null : FreezerItem::query()->lockForUpdate()->find($itemId);
-            $row = PlanProject::query()->lockForUpdate()->findOrFail($id);
-            $project = KitchenProject::query()->lockForUpdate()->findOrFail($row->kitchen_project_id);
+            $project = KitchenProject::query()->lockForUpdate()->findOrFail($projectId);
+            $item = $project->produces_freezer_item_id === null
+                ? null
+                : FreezerItem::query()->lockForUpdate()->find($project->produces_freezer_item_id);
+            $row = PlanProject::query()->with('plan')->lockForUpdate()->findOrFail($id);
 
             if ($row->isDone()) {
-                throw ProjectException::alreadyDone(
+                return ProjectException::alreadyDone(
                     $project->name,
                     $row->done_on,
-                    fillsTheFreezer: $project->produces_freezer_item_id !== null && (int) $project->produces_portions > 0,
+                    fillsTheFreezer: $item !== null && (int) $project->produces_portions > 0,
                 );
             }
 
-            $row->update(['done_on' => $today->toDateString()]);
-            $project->update(['last_done_on' => $today->toDateString()]);
+            try {
+                $day = DoneDay::for(
+                    project: $project->name,
+                    today: $today,
+                    prepDate: $row->prep_date,
+                    shoppingDate: $row->plan->shopping_date,
+                    lastNight: $row->plan->last_night,
+                );
+            } catch (ProjectException $refused) {
+                return $refused;
+            }
+
+            $row->update(['done_on' => $day->toDateString()]);
+            $project->update(['last_done_on' => $day->toDateString()]);
 
             $makes = (int) $project->produces_portions;
+            $done = [
+                'project' => $project->name,
+                'doneOn' => $day,
+                'prepDate' => $row->prep_date,
+                'nextDue' => $day->addDays($project->every_days),
+            ];
 
-            if ($item === null || (int) $project->produces_freezer_item_id !== $item->getKey() || $makes < 1) {
-                return new ProjectDone(
-                    project: $project->name,
-                    doneOn: $today,
-                    nextDue: $today->addDays($project->every_days),
-                );
+            if ($item === null || $makes < 1) {
+                return new ProjectDone(...$done);
             }
 
             $was = $item->portions_left;
@@ -245,9 +223,7 @@ class KitchenProjects
             $item->update(['portions_left' => $now]);
 
             return new ProjectDone(
-                project: $project->name,
-                doneOn: $today,
-                nextDue: $today->addDays($project->every_days),
+                ...$done,
                 freezerItem: $item->name,
                 portionsAdded: $now - $was,
                 portionsNow: $now,
@@ -255,6 +231,12 @@ class KitchenProjects
                 retired: $item->isRetired(),
             );
         });
+
+        if ($outcome instanceof ProjectException) {
+            throw $outcome;
+        }
+
+        return $outcome;
     }
 
     // -----------------------------------------------------------------
@@ -310,7 +292,7 @@ class KitchenProjects
     {
         // Three queries however many projects: the placements, their projects
         // (with how many ingredients each has) and the freezer meals they make.
-
+        // The plan is the one asked about, so it costs no query.
         return PlanProject::query()
             ->where('plan_id', $plan->getKey())
             ->with([
@@ -320,6 +302,7 @@ class KitchenProjects
             ->orderBy('prep_date')
             ->orderBy('id')
             ->get()
+            ->each(fn (PlanProject $row) => $row->setRelation('plan', $plan))
             ->map(fn (PlanProject $row) => ProjectCard::of($row));
     }
 

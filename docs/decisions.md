@@ -2090,10 +2090,17 @@ Demo: [`docs/demos/MM-12.md`](demos/MM-12.md).
     whose freezer meal is running low is due now, whatever the calendar says.
     `reasonBy($date)` says why (`ProjectDueReason`: `never_done`, `due`, `stash_low`),
     the calendar named before the stash.
-  - `PrepBlockPlacement` — **which prep block**: the first one on or after the day the
-    project comes due, never one that has gone by; and `prepDateIn($window)`, the night
-    of a window that falls on the prep weekday. No weekday in the code: it reads
-    `prep_block` (MM-4).
+  - `PrepBlockPlacement` — **where the prep block falls**: `prepDateIn($window)`, the
+    night of a window on the prep weekday, and `nextBlockOnOrAfter($date)`, for a window
+    that holds none. No weekday in the code: it reads `prep_block` (MM-4).
+  - `BlockPlacements` — **which projects go on a plan's block** (*added in the MM-12
+    review*; the first version tested `blockFor()`/`dueIn()`, which nothing called, while
+    the real rule sat in the database class). `decide()` takes the block, today, the
+    projects' cadences, the plan's own rows and the other plans' unfinished ones, and
+    returns a `BlockChanges` (add, refresh, remove, take the block);
+    `KitchenProjects::placeOn()` only reads, calls it, and writes what it says.
+  - `DoneDay` — **which day "done" records, and when it is refused** (also the review; see
+    "Done" below).
   - `StashLevel` — **the threshold**: low is at or below `low_freezer_stash_portions`,
     never at 0, never for a retired freezer meal; and the restock arithmetic, which stops
     at 99 (`StashLevel::MOST_PORTIONS`, the stash form's own limit, which now reads it).
@@ -2136,11 +2143,13 @@ Demo: [`docs/demos/MM-12.md`](demos/MM-12.md).
 - **Placing happens in `planWindow()`'s own transaction, after the dinners.**
   `KitchenProjects::placeOn($plan, $window)` runs last in the transaction, so a plan that
   spends the stash down to the warning level puts the project that restocks it on its own
-  block, and a dry run (`previewWindow()`) rolls the placements back with everything else.
+  block. A dry run rolls the placements back with everything else, and
+  `previewWindowAndBlock()` hands them out first as plain `ProjectCard`s, so `milly:plan
+  --dry-run` prints them ("Their ingredients would be on the list").
   It is part of the plan, not of the list, so MM-24's contract is unaffected: the list is
   still made after the commit, and a list failure cannot take a placement with it. Run
   again on a plan already out (`milly:plan`, which fills in a plan rather than replacing
-  it), it re-judges: a project that has come due since is added, one not due any more
+  it), `BlockPlacements` re-judges: a project that has come due since is added, one not due any more
   comes off, **one already done stays**, and a block that has gone by is left as the
   record of what was on it. **The plan holding the block wins it** when the shopping days
   move (MM-6's rule for nights): an unfinished project on another plan's row for the same
@@ -2174,20 +2183,40 @@ Demo: [`docs/demos/MM-12.md`](demos/MM-12.md).
 
 - **"Done" is on `/plan`, under the nights, on each project on the window's prep block.**
   It asks first, inline (the `/kitchen` removals' `x-confirm-panel`, not a browser
-  dialog): *"Mark Big batch minestrone done today? It adds 6 portions of Frozen minestrone
-  to the freezer count."* — because a mis-tap adds a whole batch and there is no undo; a
-  wrong count is fixed on `/kitchen` and a wrong date on the project editor.
-  `KitchenProjects::markDone()` then, **in one transaction, on rows read under a lock**:
-  locks the freezer item first (the order the planner takes it in when it spends a
-  portion, so the two cannot deadlock), then the placement, then the project; records the
-  kitchen's date (not UTC's: at 11:30 pm in Toronto it is still today) on both; and adds
-  `produces_portions` to `portions_left`, stopping at 99. **The second of two phones**
-  waits, reads `done_on` already set, and is refused in a sentence through
+  dialog), and the question says which day is recorded: *"Mark Big batch minestrone done
+  for the Mon 12 Jan prep block? It counts from that day. It adds 6 portions of Frozen
+  minestrone to the freezer count."* (or *"…done today, ahead of its Mon 12 Jan prep
+  block?"* before it) — because a mis-tap adds a whole batch and there is no undo; a wrong
+  count is fixed on `/kitchen` and a wrong date on the project editor.
+
+  **The day recorded is the block's, not the tap's (changed in the MM-12 review, B1).**
+  The first version recorded the day of the tap, and the next due date counts from it:
+  weekly hummus made on Monday night's block and tapped on Tuesday morning became due
+  next Tuesday, missed next Monday's block and landed a fortnight out, with nothing
+  saying why. `DoneDay` now records **the prep block's date when "done" is tapped on the
+  block's day or after it**, and **the day it was made when that is before the block**
+  (made early, it is due early, which can only bring the next block nearer). Of the two
+  options the review offered this one was chosen over "measure due against the block's
+  week", because it keeps `ProjectCadence` a plain "every X days from a date" and the
+  stored `last_done_on` a real date the household can read and edit. **"Done" is refused
+  before the shop that buys for the block** — the ingredients are not in the house, and
+  the next shop's block can be a week away, so it is a mis-tap; `/plan` shows "Done can be
+  marked once it is made, from the Sun 11 Jan shop on." instead of the button — **and once
+  the block's window is over** ("Set when it was last made on its page under Kitchen"),
+  since the page no longer shows it. Dates are the kitchen's (at 11:30 pm in Toronto it is
+  still today).
+
+  `KitchenProjects::markDone()` does it **in one transaction, on rows read under a lock**:
+  the project first, so which freezer meal it fills is read under its lock and inside the
+  transaction (*review*: the first version read it before), then that freezer meal (the
+  planner takes it before it writes a placement, so the two cannot deadlock), then the
+  placement; and adds `produces_portions` to `portions_left`, stopping at 99. **The second
+  of two phones** waits, reads `done_on` already set, and is refused in a sentence through
   `App\Review\Refusal` (`ProjectException`): *"Nothing changed. Big batch minestrone was
-  already marked done on Mon 12 Jan, so its portions are in the freezer count once."*
-  A placement whose project was deleted on the other phone is a `ModelNotFoundException`,
-  which `Refusal` already words. A project done the day after its block (nobody tapped
-  it on the night) records the day it was tapped.
+  already marked done on Mon 12 Jan, so its portions are in the freezer count once."* (for
+  a fridge project, just the first clause). A refusal is decided inside the transaction
+  and thrown after it. A placement whose project was deleted on the other phone is a
+  `ModelNotFoundException`, which `Refusal` already words.
 
 - **A retired freezer meal is still restocked by "done".** MM-15 left this half-open:
   its "Still out" said MM-12 should skip a retired item, while the warning it shows on
@@ -2239,12 +2268,25 @@ Demo: [`docs/demos/MM-12.md`](demos/MM-12.md).
 
 - **`milly:plan` says what went on the block:** *"Prep block Mon 12 Jan: Big batch
   minestrone (Due Mon 12 Jan), Hummus (Never done before). Their ingredients are on the
-  list."* `milly:groceries`, `--text` and MM-9's post carry the ingredients with no change
+  list."* — and `--dry-run` what would ("…would be on the list"). `milly:groceries`, `--text` and MM-9's post carry the ingredients with no change
   of their own, because they render the list.
 
-- **Removing a project on `/kitchen` now says it comes off an upcoming block** ("It comes
-  off the prep block on Mon 12 Jan, and its ingredients off that shop's list"), because
-  something on a plan now points at a project.
+- **Removing a project takes its placements with it, history included, and says so.**
+  Something on a plan now points at a project, by a cascading foreign key, so a done
+  placement on a past plan — the record of when it was made — goes too. The review asked
+  for either a refusal (as recipes are refused) or a plain warning; **the warning was
+  chosen**, because projects have no "retire", so a refusal would mean a project made once
+  could never be removed. The `/kitchen` removal now says *"It comes off the prep block on
+  Mon 12 Jan, and its ingredients off that shop's list."* for a plan still running, and
+  *"The record that it was made on Mon 5 Jan goes with it. The portions it made stay
+  counted."* (`KitchenPageTest`).
+
+- **`/plan` wording (review):** the prep block reads *"Mon 12 Jan, 8:00–9:00 pm, bought for
+  on the Sun 11 Jan shop, like that night's dinner."*, so a block on a shopping day shows
+  which shop buys it. A time range that crosses noon is written *"10:00 am–1:00 pm"*
+  (`NextBlocks::timeRange()`, which the dashboard uses too). A window with no block says
+  when the next one is **counted from the window on screen**, not from now, so the next
+  shop's tab never names a block that falls in the window being cooked out of.
 
 - **Known and accepted, not fixed here:**
   - **"Done" has no undo.** A mis-tap is guarded by the confirmation; past it, the count
@@ -2259,12 +2301,18 @@ Demo: [`docs/demos/MM-12.md`](demos/MM-12.md).
   - **The low-stash flag is on the pages, not in Slack.** Nothing *pushes* "the soup is
     low" to anyone; MM-13 owns the posts.
   - **Not seen on a phone or the tablet**: the walk was in a desktop browser.
+  - **The dashboard's "before its shop is planned" list** is the cadence rule over the
+    projects as they stand (`ProjectCadence::reasonBy()`), not the whole of
+    `BlockPlacements`: it does not know about a project waiting on another plan's block,
+    which only arises when two upcoming windows each hold a block.
 
 - **What is proved, and where.** `tests/Unit/Kitchen/ProjectCadenceTest.php` (when a
   project is due: cadence, never done, low stash, the reason's order, a clock change),
-  `PrepBlockPlacementTest.php` (placing it: the first block on or after due, never one
-  gone by, a low stash pulled forward, the window that buys a block — a shopping-day
-  block included — and the prep day from Settings), `StashLevelTest.php` (the threshold:
+  `BlockPlacementsTest.php` (placing it: due by the block, a done one kept, an undone one
+  re-judged, one upcoming block at a time, taking the block from another plan, a block or
+  a plan gone by, a window with no block), `PrepBlockPlacementTest.php` (where the block
+  falls, the window that buys it — a shopping-day block included — and the next block
+  after a window), `DoneDayTest.php` (the day recorded, and the two refusals), `StashLevelTest.php` (the threshold:
   at or below, 0 never, retired never, the restock cap), `ProjectCardTest.php` (the
   wording). `tests/Unit/Grocery/GroceryBasketTest.php` (project needs after the dinners,
   merged by MM-7's key, labelled), `AmountLimitsTest.php` (the widened bound),
@@ -2274,9 +2322,11 @@ Demo: [`docs/demos/MM-12.md`](demos/MM-12.md).
   `ProjectGroceriesTest.php` (the list, `milly:groceries` and `--text`, a done project's
   lines staying with no stamp, a tick through a re-roll, a removed project),
   `ProjectDoneTest.php` (the date, the stash, done twice, the interleaved race with the
-  locking reads captured, a retired item, the cap, the picker, the hand-pick and the
-  recency agreeing). `tests/Feature/PlanPageProjectsTest.php` (the page, the confirm, two
+  locking reads captured, nothing read before the locks, a retired item, the cap, the
+  picker, the hand-pick and the recency agreeing, and B1: done the morning after puts it
+  on the very next block; done before the shop and after the window refused). `tests/Feature/PlanPageProjectsTest.php` (the page, the confirm, two
   phones, the refusals, the stash counts and flag, the poll's queries),
   `KitchenDashboardTest.php` (the spot, before and after the plan, the zero threshold,
-  the query bound), `ProjectEditorTest.php` (the 41st project refused),
+  the query bound, a block across noon), `KitchenPageTest.php` (removal says the history
+  goes), `ProjectEditorTest.php` (the 41st project refused),
   `SettingsPageTest.php` (the hint).

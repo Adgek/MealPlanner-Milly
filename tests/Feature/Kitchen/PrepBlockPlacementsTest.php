@@ -237,3 +237,14 @@ it('says nothing about a prep block in milly:plan when the window has none', fun
 
     expect(Artisan::output())->not->toContain('Prep block');
 });
+
+it('shows in a milly:plan dry run which projects would go on the prep block, and keeps none of them', function () {
+    aSoupProject();
+
+    Artisan::call('milly:plan --dry-run');
+
+    expect(Artisan::output())
+        ->toContain('Prep block Mon 12 Jan: Big batch minestrone (Due Mon 12 Jan). Their ingredients would be on the list.')
+        ->toContain('Dry run: nothing was saved.')
+        ->and(PlanProject::count())->toBe(0);
+});

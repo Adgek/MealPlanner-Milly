@@ -461,29 +461,38 @@ class Plan extends Component
         $kitchen = $this->kitchen();
         $threshold = HouseholdSettings::lowFreezerStashPortions();
         $block = HouseholdSettings::prepBlock();
+        $calendar = $this->planner()->calendar();
         $prepDate = $kitchen->placement()->prepDateIn($window);
         $nextBlock = null;
 
         if ($prepDate === null) {
-            [$start] = NextBlocks::fromSettings()->nextPrepBlock(Carbon::now());
+            // Counted from the window on screen, not from now: on the next shop's
+            // tab, a block in the window being cooked out of is not "next" for it.
+            $next = $kitchen->placement()->nextBlockOnOrAfter($window->firstNight);
             $nextBlock = sprintf(
                 'No prep block in these nights. The next one is %s, bought for by the %s shop.',
-                $start->format('D j M'),
-                $this->planner()->calendar()->windowCovering($start)->shoppingDate->format('D j M'),
+                $next->format('D j M'),
+                $calendar->windowCovering($next)->shoppingDate->format('D j M'),
             );
         }
 
         return [
+            // Which shop buys for it is said out loud, because on a shopping day it
+            // is the shop before, like that night's dinner (MM-6).
             'prepBlockLabel' => $prepDate === null ? null : sprintf(
-                '%s, %s–%s',
+                '%s, %s, bought for on the %s shop, like that night’s dinner.',
                 $prepDate->format('D j M'),
-                HouseholdSettings::at($block['start'], $prepDate)->format('g:i'),
-                HouseholdSettings::at($block['end'], $prepDate)->format('g:i a'),
+                NextBlocks::timeRange(
+                    HouseholdSettings::at($block['start'], $prepDate),
+                    HouseholdSettings::at($block['end'], $prepDate),
+                ),
+                $calendar->windowCovering($prepDate)->shoppingDate->format('D j M'),
             ),
             'nextPrepBlock' => $nextBlock,
             'projects' => $plan === null ? collect() : $kitchen->onPlan($plan),
             'stash' => $kitchen->stash($threshold),
             'lowThreshold' => $threshold,
+            'kitchenToday' => $this->planner()->today(),
         ];
     }
 

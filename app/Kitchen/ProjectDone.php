@@ -12,7 +12,9 @@ final class ProjectDone
 {
     public function __construct(
         public readonly string $project,
+        /** The day recorded: the block's, or the day it was made when that was earlier (DoneDay). */
         public readonly CarbonImmutable $doneOn,
+        public readonly CarbonImmutable $prepDate,
         public readonly CarbonImmutable $nextDue,
         /** The freezer meal it tops up, or null for a project that stocks the fridge. */
         public readonly ?string $freezerItem = null,
@@ -24,12 +26,16 @@ final class ProjectDone
     ) {}
 
     /**
-     * "Big batch minestrone is done. 6 portions of Frozen minestrone went in the
-     * freezer, so there are 7 now. Next due Mon 2 Feb."
+     * "Big batch minestrone is done, on the Mon 12 Jan prep block. 6 portions of
+     * Frozen minestrone went in the freezer, so there are 7 now. Next due Mon 2 Feb."
+     *
+     * It names the day recorded, because that is what the next due date counts from.
      */
     public function sentence(): string
     {
-        $parts = [$this->project.' is done.'];
+        $parts = [$this->doneOn->lessThan($this->prepDate)
+            ? sprintf('%s is done, made %s, ahead of its prep block.', $this->project, $this->doneOn->format('D j M'))
+            : sprintf('%s is done, on the %s prep block.', $this->project, $this->prepDate->format('D j M'))];
 
         if ($this->freezerItem !== null) {
             $parts[] = sprintf(

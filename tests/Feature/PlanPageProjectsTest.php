@@ -52,12 +52,13 @@ function theDoneButtonFor(): string
 
 it('shows the projects on the window’s prep block, with why and what they make', function () {
     theSoupLoopPlanned();
+    theKitchenClockSays('2026-01-11 15:00'); // Sunday afternoon: the shop is done
 
     Livewire::test(Plan::class)
         ->assertSeeInOrder([
             'The nights',
             'Prep block',
-            'Mon 12 Jan, 8:00–9:00 pm',
+            'Mon 12 Jan, 8:00–9:00 pm, bought for on the Sun 11 Jan shop, like that night’s dinner.',
             'Big batch minestrone',
             'Due Mon 12 Jan',
             'Makes 6 portions of Frozen minestrone',
@@ -71,7 +72,7 @@ it('shows the projects on the window’s prep block, with why and what they make
         // It asks first, in the page rather than over it, because a mis-tap adds
         // six portions to the count.
         ->call('confirmProjectDone', PlanProject::query()->firstOrFail()->id)
-        ->assertSee('Mark Big batch minestrone done today? It adds 6 portions of Frozen minestrone to the freezer count.')
+        ->assertSee('Mark Big batch minestrone done today, ahead of its Mon 12 Jan prep block? It adds 6 portions of Frozen minestrone to the freezer count.')
         ->assertSee('markProjectDone('.PlanProject::query()->firstOrFail()->id.')', escape: false)
         ->call('cancelProjectDone')
         ->assertDontSee('markProjectDone', escape: false);
@@ -83,7 +84,7 @@ it('marks a project done from the page, and says what went in the freezer', func
 
     Livewire::test(Plan::class)
         ->call('markProjectDone', PlanProject::query()->firstOrFail()->id)
-        ->assertSee('Big batch minestrone is done. 6 portions of Frozen minestrone went in the freezer, so there are 7 now. Next due Mon 2 Feb.')
+        ->assertSee('Big batch minestrone is done, on the Mon 12 Jan prep block. 6 portions of Frozen minestrone went in the freezer, so there are 7 now. Next due Mon 2 Feb.')
         ->assertSee('Done Mon 12 Jan')
         ->assertDontSee(theDoneButtonFor(), escape: false)
         // The stash counts on the page moved with it.
@@ -101,7 +102,7 @@ it('adds the portions once when both phones tap done', function () {
     $mine = Livewire::test(Plan::class)->call('confirmProjectDone', $id)->assertSee('markProjectDone('.$id.')', escape: false);
     $hers = Livewire::test(Plan::class)->call('confirmProjectDone', $id)->assertSee('markProjectDone('.$id.')', escape: false);
 
-    $mine->call('markProjectDone', $id)->assertSee('Big batch minestrone is done.');
+    $mine->call('markProjectDone', $id)->assertSee('Big batch minestrone is done, on the Mon 12 Jan prep block.');
     $hers->call('markProjectDone', $id)
         ->assertSee('Nothing changed. Big batch minestrone was already marked done on Mon 12 Jan, so its portions are in the freezer count once.')
         ->assertSee('Done Mon 12 Jan');
@@ -227,4 +228,56 @@ it('asks the same number of questions on every 10-second poll, however many proj
         // stash was on it (49 statements then, 35 of them settings reads).
         ->and(array_filter($large, fn (string $sql) => str_contains($sql, '`settings`')))->toHaveCount(1)
         ->and(count($large))->toBeLessThanOrEqual(20);
+});
+
+it('offers done only once the shop that buys for the block is done', function () {
+    theSoupLoopPlanned(); // Saturday evening: the shop is tomorrow
+
+    Livewire::test(Plan::class)
+        ->assertDontSee('confirmProjectDone', escape: false)
+        ->assertSee('Done can be marked once it is made, from the Sun 11 Jan shop on.')
+        // A stale page cannot get round it.
+        ->call('markProjectDone', PlanProject::query()->firstOrFail()->id)
+        ->assertSee('Nothing changed. Big batch minestrone is on the Mon 12 Jan prep block, and the Sun 11 Jan shop buys for it.');
+});
+
+it('asks to mark it for the block on the day of the block or after it', function () {
+    theSoupLoopPlanned();
+    theKitchenClockSays('2026-01-13 08:00');
+
+    Livewire::test(Plan::class)
+        ->call('show', '2026-01-11')
+        ->call('confirmProjectDone', PlanProject::query()->firstOrFail()->id)
+        ->assertSee('Mark Big batch minestrone done for the Mon 12 Jan prep block? It counts from that day. It adds 6 portions of Frozen minestrone to the freezer count.');
+});
+
+it('counts the next prep block from the window shown, not from now', function () {
+    // Prep on Tuesday. On Monday 12 the window being cooked out of (Mon 12 – Wed 14)
+    // holds Tue 13's block; the next shop's window (Thu 15 – Sun 18) holds none, and
+    // its next block is Tue 20, bought on Sun 18 — not tomorrow's.
+    theKitchenClockSays('2026-01-12 09:00');
+    HouseholdSettings::set(HouseholdSettings::KEY_PREP_BLOCK, ['weekday' => 'tuesday', 'start' => '20:00', 'end' => '21:00']);
+    $planner = new MealPlanner;
+    $planner->planWindow($planner->windowFor(aDate('2026-01-14')));
+
+    Livewire::test(Plan::class)
+        ->call('show', '2026-01-14')
+        ->assertSee('No prep block in these nights. The next one is Tue 20 Jan, bought for by the Sun 18 Jan shop.');
+});
+
+it('writes a prep block across noon so the morning cannot be mistaken for the evening', function () {
+    HouseholdSettings::set(HouseholdSettings::KEY_PREP_BLOCK, ['weekday' => 'monday', 'start' => '10:00', 'end' => '13:00']);
+    theSoupLoopPlanned();
+
+    Livewire::test(Plan::class)->assertSee('Mon 12 Jan, 10:00 am–1:00 pm');
+});
+
+it('says which shop buys for a prep block on a shopping day', function () {
+    // Prep on Wednesday evening, which is also a shopping day: it is bought on the
+    // Sunday before, like Wednesday's dinner, not on Wednesday's 5:30 shop.
+    HouseholdSettings::set(HouseholdSettings::KEY_PREP_BLOCK, ['weekday' => 'wednesday', 'start' => '20:00', 'end' => '21:00']);
+    theSoupLoopPlanned();
+
+    Livewire::test(Plan::class)
+        ->assertSee('Wed 14 Jan, 8:00–9:00 pm, bought for on the Sun 11 Jan shop, like that night’s dinner.');
 });

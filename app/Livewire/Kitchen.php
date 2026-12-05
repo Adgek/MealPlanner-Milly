@@ -263,9 +263,10 @@ class Kitchen extends Component
      *
      * A plain delete: its ingredients go with it in a model event (they are
      * polymorphic, so MySQL cannot cascade them), and its places on the prep
-     * blocks of plans go with it by the foreign key (MM-12), so the next read of
-     * those plans' lists takes its ingredients off. What it produced in the past
-     * stays in the freezer — the portions are counted on the stash item, not here.
+     * blocks of plans go with it by the foreign key (MM-12) — the record of when
+     * it was made included, which the warning says — so the next read of those
+     * plans' lists takes its ingredients off. What it produced in the past stays in
+     * the freezer: the portions are counted on the stash item, not here.
      */
     public function removeProject(int $project): void
     {
@@ -310,16 +311,28 @@ class Kitchen extends Component
             );
         }
 
-        $upcoming = $project->placements()
-            ->whereNull('done_on')
-            ->where('prep_date', '>=', CalendarDate::today(HouseholdSettings::timeZone())->toDateString())
-            ->orderBy('prep_date')
-            ->first();
+        $today = CalendarDate::today(HouseholdSettings::timeZone())->toDateString();
+        $placements = $project->placements()->with('plan')->orderBy('prep_date')->get();
 
-        if ($upcoming !== null) {
+        // On a plan still running: its ingredients leave that list, done or not.
+        $current = $placements->first(fn ($row) => $row->plan->last_night->toDateString() >= $today);
+
+        if ($current !== null) {
             $warnings[] = sprintf(
                 'It comes off the prep block on %s, and its ingredients off that shop’s list.',
-                $upcoming->prep_date->format('D j M'),
+                $current->prep_date->format('D j M'),
+            );
+        }
+
+        // The record of when it was made goes too, by the foreign key: said plainly
+        // rather than refused, because a project cannot be retired, and refusing
+        // would mean a project once made could never be removed (MM-12 review).
+        $made = $placements->filter(fn ($row) => $row->isDone())->pluck('done_on');
+
+        if ($made->isNotEmpty()) {
+            $warnings[] = sprintf(
+                'The record that it was made on %s goes with it. The portions it made stay counted.',
+                self::datesOf($made->all()),
             );
         }
 
@@ -329,6 +342,19 @@ class Kitchen extends Component
         }
 
         return $warnings;
+    }
+
+    /**
+     * "Mon 5 Jan", "Mon 5 Jan and Mon 12 Jan", "Mon 5 Jan, Mon 12 Jan and Mon 19 Jan".
+     *
+     * @param  array<int, \DateTimeInterface>  $dates
+     */
+    private static function datesOf(array $dates): string
+    {
+        $words = array_map(fn (\DateTimeInterface $date) => $date->format('D j M'), $dates);
+        $last = array_pop($words);
+
+        return $words === [] ? (string) $last : implode(', ', $words).' and '.$last;
     }
 
     /**

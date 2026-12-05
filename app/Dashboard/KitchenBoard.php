@@ -347,7 +347,7 @@ final class KitchenBoard
         }
 
         return NextBlocks::dayWords($this->prepBlockStart, $this->today).', '
-            .$this->prepBlockStart->format('g:i').'–'.$this->prepBlockEnd->format('g:i a');
+            .NextBlocks::timeRange($this->prepBlockStart, $this->prepBlockEnd);
     }
 
     public function stashPortions(): int

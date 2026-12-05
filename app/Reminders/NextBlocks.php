@@ -129,6 +129,18 @@ final class NextBlocks
         };
     }
 
+    /**
+     * A span of the kitchen clock, said so it cannot be misread: "8:00–9:00 pm",
+     * and "10:00 am–1:00 pm" when it crosses noon (MM-12 review) — "10:00–1:00 pm"
+     * reads as an evening.
+     */
+    public static function timeRange(DateTimeInterface $start, DateTimeInterface $end): string
+    {
+        return $start->format('a') === $end->format('a')
+            ? $start->format('g:i').'–'.$end->format('g:i a')
+            : $start->format('g:i a').'–'.$end->format('g:i a');
+    }
+
     private function at(string $time, DateTimeInterface $date): CarbonImmutable
     {
         [$hour, $minute] = array_pad(explode(':', $time, 2), 2, '0');

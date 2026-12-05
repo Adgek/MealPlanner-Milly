@@ -1,15 +1,13 @@
 <?php
 
-use App\Enums\ProjectDueReason;
 use App\Enums\Weekday;
 use App\Kitchen\PrepBlockPlacement;
-use App\Kitchen\ProjectCadence;
 
 /*
- * Placing a due kitchen project on a prep block (MM-12), and which shop buys for it.
+ * Where a prep block falls (MM-12), and which shop buys for it. Which projects go
+ * on it is BlockPlacementsTest.
  *
- * The prep block is one weekday in Settings (MM-4); a project goes on the first
- * prep block on or after the day it comes due. The block belongs to the shopping
+ * The prep block is one weekday in Settings (MM-4). The block belongs to the shopping
  * window whose nights include its date, exactly as a dinner on that date would,
  * so its ingredients go on that window's list.
  *
@@ -34,60 +32,6 @@ it('finds the prep block inside a window', function () {
         ->and(thePrepBlock()->prepDateIn($calendar->windowFor(aDate('2026-01-14'))))->toBeNull();
 });
 
-it('puts a project on the first prep block on or after the day it comes due', function () {
-    $placement = thePrepBlock();
-    $today = aDate('2026-01-08'); // a Thursday
-
-    // Due Saturday 10th: Monday 12th is the first block after it.
-    expect($placement->blockFor(new ProjectCadence(aDate('2026-01-03'), 7), $today)->toDateString())->toBe('2026-01-12')
-        // Due on Monday 12th itself: that block.
-        ->and($placement->blockFor(new ProjectCadence(aDate('2026-01-05'), 7), $today)->toDateString())->toBe('2026-01-12')
-        // Due Tuesday 13th: it has missed Monday's, so the one a week on.
-        ->and($placement->blockFor(new ProjectCadence(aDate('2026-01-06'), 7), $today)->toDateString())->toBe('2026-01-19');
-});
-
-it('puts an overdue or never-done project on the next prep block from today, not one gone by', function () {
-    $placement = thePrepBlock();
-    $today = aDate('2026-01-13'); // the day after a prep block
-
-    expect($placement->blockFor(new ProjectCadence(null, 7), $today)->toDateString())->toBe('2026-01-19')
-        ->and($placement->blockFor(new ProjectCadence(aDate('2025-11-01'), 7), $today)->toDateString())->toBe('2026-01-19')
-        // On the prep day itself, today's block is still the next one.
-        ->and($placement->blockFor(new ProjectCadence(null, 7), aDate('2026-01-12'))->toDateString())->toBe('2026-01-12');
-});
-
-it('pulls a project forward to the next prep block when its stash is low', function () {
-    $placement = thePrepBlock();
-    $notDueTillFebruary = new ProjectCadence(aDate('2026-01-10'), 30);
-    $butLow = new ProjectCadence(aDate('2026-01-10'), 30, stashLow: true);
-
-    expect($placement->blockFor($notDueTillFebruary, aDate('2026-01-13'))->toDateString())->toBe('2026-02-09')
-        ->and($placement->blockFor($butLow, aDate('2026-01-13'))->toDateString())->toBe('2026-01-19');
-});
-
-it('chooses the projects that go on a window’s prep block, and says why', function () {
-    $window = aShoppingCalendar()->windowFor(aDate('2026-01-11')); // prep block Mon 12
-
-    $chosen = thePrepBlock()->dueIn($window, [
-        'soup' => new ProjectCadence(aDate('2025-12-22'), 21),        // due Mon 12
-        'hummus' => new ProjectCadence(null, 14),                     // never done
-        'stock' => new ProjectCadence(aDate('2026-01-07'), 7),        // due Wed 14: next week's block
-        'sauce' => new ProjectCadence(aDate('2026-01-07'), 30, true), // low stash
-    ]);
-
-    expect($chosen)->toBe([
-        'soup' => ProjectDueReason::Due,
-        'hummus' => ProjectDueReason::NeverDone,
-        'sauce' => ProjectDueReason::StashLow,
-    ]);
-});
-
-it('places nothing on a window with no prep block in it', function () {
-    $window = aShoppingCalendar()->windowFor(aDate('2026-01-14')); // Thu–Sun
-
-    expect(thePrepBlock()->dueIn($window, ['hummus' => new ProjectCadence(null, 14)]))->toBe([]);
-});
-
 it('buys for a prep block on a shopping day with the shop before, like that night’s dinner', function () {
     $calendar = aShoppingCalendar();
 
@@ -110,6 +54,12 @@ it('follows the prep day the household set, with no weekday in the rule', functi
     // Tue 13 buys Wed 14 – Fri 16; a Thursday prep block is in it.
     expect(thePrepBlock(Weekday::Thursday)->prepDateIn($calendar->windowFor(aDate('2026-01-13')))?->toDateString())
         ->toBe('2026-01-15')
-        ->and(thePrepBlock(Weekday::Thursday)->blockFor(new ProjectCadence(null, 7), aDate('2026-01-16'))->toDateString())
+        ->and(thePrepBlock(Weekday::Thursday)->nextBlockOnOrAfter(aDate('2026-01-16'))->toDateString())
         ->toBe('2026-01-22');
+});
+
+it('finds the next prep block on or after a day, for a window that holds none', function () {
+    // The Wednesday shop's window starts Thu 15; the next Monday is the 19th.
+    expect(thePrepBlock()->nextBlockOnOrAfter(aDate('2026-01-15'))->toDateString())->toBe('2026-01-19')
+        ->and(thePrepBlock()->nextBlockOnOrAfter(aDate('2026-01-12'))->toDateString())->toBe('2026-01-12');
 });

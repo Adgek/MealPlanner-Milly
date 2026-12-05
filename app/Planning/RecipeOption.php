@@ -5,6 +5,7 @@ namespace App\Planning;
 use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
+use App\Models\BulkIngredient;
 use App\Models\Recipe;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
@@ -16,17 +17,30 @@ final class RecipeOption implements MealOption
 {
     public readonly ?CarbonImmutable $lastCookedOn;
 
+    /**
+     * @param  array<int, BulkPack>  $bulkPacks  the packs it can split with another
+     *                                           dinner (MM-11)
+     */
     public function __construct(
         public readonly int $id,
         public readonly string $name,
         public readonly CookableBy $cookableBy,
         public readonly EffortTier $effortTier,
         ?DateTimeInterface $lastCookedOn = null,
+        public readonly array $bulkPacks = [],
     ) {
         $this->lastCookedOn = $lastCookedOn === null ? null : CalendarDate::of($lastCookedOn);
     }
 
-    public static function fromModel(Recipe $recipe, ?DateTimeInterface $lastCookedOn = null): self
+    /**
+     * The recipe as the picker sees it.
+     *
+     * Its bulk packs come with it only when the `bulkIngredients` relation is
+     * already loaded (MealPool::fromVault() and the planner's window reads load
+     * it), so asking "does this still fit the night" never costs a query for packs
+     * it does not need. Pass the setting's fridge life in when building many.
+     */
+    public static function fromModel(Recipe $recipe, ?DateTimeInterface $lastCookedOn = null, ?int $defaultFridgeLifeDays = null): self
     {
         return new self(
             id: $recipe->id,
@@ -34,6 +48,13 @@ final class RecipeOption implements MealOption
             cookableBy: $recipe->cookable_by,
             effortTier: $recipe->effort_tier,
             lastCookedOn: $lastCookedOn,
+            bulkPacks: $recipe->relationLoaded('bulkIngredients')
+                ? $recipe->bulkIngredients
+                    ->sortBy('id')
+                    ->map(fn (BulkIngredient $pack) => BulkPack::fromModel($pack, $defaultFridgeLifeDays))
+                    ->values()
+                    ->all()
+                : [],
         );
     }
 

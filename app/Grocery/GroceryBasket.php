@@ -4,6 +4,8 @@ namespace App\Grocery;
 
 use App\Enums\NightSelection;
 use App\Planning\Pick;
+use App\Planning\RawSplit;
+use App\Planning\RawSplitPairing;
 
 /**
  * Everything a window asks for, before any of it is merged.
@@ -39,10 +41,18 @@ final class GroceryBasket
      *
      * @param  array<int, Pick>  $picks  the window's nights, in order
      * @param  array<int, array<int, IngredientNeed>>  $needsByRecipe  keyed by recipe id
+     *                                                                 **A bulk pack split between two dinners names each with its night** (MM-11):
+     *                                                                 the need for the pack's ingredient is labelled "Beef Bulgogi Mon" rather than
+     *                                                                 "Beef Bulgogi", so the merged line reads "Ground beef — 2 lb (Beef Bulgogi
+     *                                                                 Mon, White Boy Tacos Tue)": one pack, which half is for which night. It is
+     *                                                                 the line's existing `meals`, extended, not a second note beside it. Only the
+     *                                                                 label changes: the amounts are the recipes' own, added up as before, so a
+     *                                                                 split can never make a line bigger than AmountLimits::worstLine() allows.
      * @param  array<int, IngredientNeed>  $alwaysNeeded
+     * @param  array<int, RawSplit>  $splits  the window's raw splits (MealPlanner::splitsFor())
      * @return array<int, IngredientNeed>
      */
-    public static function needs(array $picks, array $needsByRecipe, array $alwaysNeeded = []): array
+    public static function needs(array $picks, array $needsByRecipe, array $alwaysNeeded = [], array $splits = []): array
     {
         $needs = [];
 
@@ -52,7 +62,9 @@ final class GroceryBasket
             }
 
             foreach ($needsByRecipe[$pick->recipeId] ?? [] as $need) {
-                $needs[] = $need->withMeal($pick->mealName);
+                $needs[] = $need->withMeal(
+                    RawSplitPairing::listLabel($splits, $need->name, $pick->night->date) ?? $pick->mealName,
+                );
             }
         }
 

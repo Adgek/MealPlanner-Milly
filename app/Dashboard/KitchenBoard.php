@@ -7,6 +7,7 @@ use App\Models\KitchenProject;
 use App\Models\Plan;
 use App\Models\PlanNight;
 use App\Planning\CalendarDate;
+use App\Planning\MealPlanner;
 use App\Planning\NightRuns;
 use App\Planning\Pick;
 use App\Planning\PlanningRules;
@@ -107,10 +108,17 @@ final class KitchenBoard
         $nights = PrepReminders::nights($today, $readThrough)->get()
             ->keyBy(fn (PlanNight $night) => $night->date->toDateString());
 
-        $card = function (string $date) use ($nights, $rules): ?NightCard {
+        // The raw-split notes (MM-11) need each night's whole window, so they are
+        // read for the plans these nights belong to, in a fixed number of queries.
+        $splitNotes = (new MealPlanner)->splitNotesFor($nights);
+
+        $card = function (string $date) use ($nights, $rules, $splitNotes): ?NightCard {
             $night = $nights->get($date);
 
-            return $night === null ? null : NightCardBuilder::for($night, Pick::fromPlanNight($night, $rules));
+            return $night === null ? null : NightCardBuilder::for(
+                $night,
+                Pick::fromPlanNight($night, $rules)->withSplitNote($splitNotes[$date] ?? null),
+            );
         };
 
         // The nights after tonight, marking where one shop's nights end and the

@@ -149,3 +149,16 @@ it('keeps the planner’s note when the night also has the household’s reason'
     expect(theReasonFor($pick))->toBe('Kept Quick pasta: nothing else fits.')
         ->and($pick->night->note)->toBe('Adrian at football');
 });
+
+it('says the planner’s raw-split note with its other words, and keeps it when a note is added', function () {
+    // MM-11: the split note is the planner talking, so it is part of explain(),
+    // which is what /plan, the dashboard, the Slack post and milly:plan print.
+    $pick = Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi'))
+        ->withSplitNote('Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 13 Jan.');
+
+    expect(theReasonFor($pick))->toBe('Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 13 Jan.')
+        ->and(theReasonFor($pick->noted('Kept Beef Bulgogi: nothing else fits.')))
+        ->toBe('Kept Beef Bulgogi: nothing else fits. Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 13 Jan.')
+        ->and($pick->night->note)->toBeNull()
+        ->and(theReasonFor($pick->withSplitNote(null)))->toBeNull();
+});

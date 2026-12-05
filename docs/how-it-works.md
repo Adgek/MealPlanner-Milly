@@ -391,6 +391,7 @@ flowchart LR
         MPool["MealPool<br/>used meals, reserved portions"]
         SR["SeededRandom<br/>the weighted draw"]
         Pick["Pick + NothingFitsReason<br/>the result, and why"]
+        RS["RawSplitPairing + BulkPack<br/>which dinners split a pack,<br/>and does the raw half keep (MM-11)"]
     end
     MP --> SC
     MP --> WCS
@@ -399,6 +400,8 @@ flowchart LR
     NP --> MPool
     NP --> SR
     NP --> Pick
+    NP --> RS
+    MP --> RS
     MP --> GB
 ```
 
@@ -484,7 +487,12 @@ flowchart TD
     c1 & c2 & c3 & c4 & c5 & nofz --> any
     any -- no --> nf["Nothing fits<br/>the counts are stored as pick_reason<br/>and worded later with the cook's name"]
     any -- yes --> w["Weight each candidate<br/>1 + days since last cooked, up to the lookback<br/>never cooked = the maximum<br/>a freezer meal's last cooked = the last night a portion was spent on (MM-18)"]
-    w --> draw["Weighted draw with SeededRandom"]
+    w --> bend{"Would a recipe split a bulk pack<br/>with a dinner on the window? (MM-11)"}
+    bend -- "inside the fridge life" --> boost["x PAIR_PREFERENCE (10)"]
+    bend -- "past it, and another recipe fits" --> drop["Left out of the draw"]
+    bend -- "no" --> same["Unchanged"]
+    boost & drop & same --> scale["Freezer weights scaled so the<br/>stash's share of the draw is unchanged"]
+    scale --> draw["Weighted draw with SeededRandom"]
     draw --> take["Mark it used for the rest of the window.<br/>A freezer meal reserves a portion in memory"]
     take --> done(["Pick: the recipe or the freezer meal"])
 ```
@@ -499,6 +507,13 @@ flowchart TD
   meal with no portion in the box, and a meal taken out of the vault, are refused by
   `chooseMeal()` with a sentence that names the meal and the night, and nothing is written
   (MM-19, `App\Planning\HandPick`).
+- **A raw split is a preference, worked out on read (MM-11).** The draw favours a dinner
+  that splits a bulk pack with one already on the window, inside the pack's fridge life
+  counted from the shop, and leaves out a second half past it whenever another recipe
+  fits. The splits on a saved window are worked out every time it is read
+  (`MealPlanner::splitsFor()`), never stored, so a re-roll or a hand-pick on one night
+  moves the note on the other. A hand-pick past the fridge life is never refused; the
+  first night says to freeze the second half.
 - **Freezer meals skip the cook and effort checks.** They are 80% prepped, so they
   only need the night to be short enough.
 - **Retired recipes never reach the picker.** `MealPool::fromVault()` only loads
@@ -553,7 +568,7 @@ flowchart TD
     nights[("plan_nights of the plan")] --> sel{"What is the night?"}
     sel -- "freezer meal, night off,<br/>nothing fits, not planned" --> none["Buys nothing"]
     sel -- "a recipe" --> ing[("ingredients<br/>where the owner is that Recipe")]
-    ing --> need["One IngredientNeed per row<br/>tagged with the dinner's name.<br/>A recipe on two nights counts twice"]
+    ing --> need["One IngredientNeed per row<br/>tagged with the dinner's name.<br/>A recipe on two nights counts twice.<br/>A bulk pack two dinners split is tagged<br/>with the night too: Beef Bulgogi Mon (MM-11)"]
     kid[("kid_backup_foods<br/>every row")] --> kneed["One need per food<br/>section Kid backup<br/>added last"]
     proj["Due kitchen projects' ingredients<br/>MM-12"]
 
@@ -570,6 +585,11 @@ flowchart TD
     classDef notbuilt fill:#f4f4f5,stroke:#71717a,color:#52525b,stroke-dasharray: 4 3
     class proj notbuilt
 ```
+
+A split pack's line reads `Ground beef — 2 lb (Beef Bulgogi Mon, White Boy Tacos Tue)`,
+or `… White Boy Tacos Wed from frozen)` when the second half falls past the fridge life
+(MM-11). Only the label changes; the amounts are the recipes' own, so
+`AmountLimits::worstLine()` still bounds every line.
 
 Why `1 lb` and `500 g` of beef stay two lines: they have different merge keys, and
 converting between them would be the app inventing household data. Both lines share
@@ -788,4 +808,4 @@ flowchart LR
 | **MM-13** reminders | `NightCardBuilder` for tonight's dinner, cook and off-ramp; **`PrepReminders::fromSettings()->dueOn($today, $tomorrow)`** for the prep and thaw nudges (`DueAhead::isAheadOfTheDay()` picks out the upstream ones); `NextBlocks` for the shopping and prep blocks; `HouseholdSettings::readingOnce()`; the reminder-time settings. `RecipePrepStep::isAheadOfTheDay()` is superseded by the rule (see MM-14 in `decisions.md`) |
 | **MM-14** dashboard | Built: `/dashboard`, see section 8 |
 | **MM-12** projects | `KitchenProject::dueOn()` (only the Kitchen page's label reads it), `produces_portions`, `FreezerItem::isRunningLow()`, and the recipe-only filter in `GroceryListBuilder::needsByRecipe()` to widen to projects |
-| **MM-11** bulk pairing | `bulk_ingredients`, its fridge life (`BulkIngredient::fridgeLifeDays()`), and the recipes' tags. It has to bend `NightPicker`'s weighted draw rather than replace it |
+| **MM-11** bulk pairing | Built. `RawSplitPairing` (the rule) and `BulkPack` (the fridge-life maths) over plain values; `NightPicker` bends its weights through `WindowMeals`; `MealPlanner::splitsFor()` / `picksFor()` work the splits out on read and hand them to `Pick::explain()` and `GroceryBasket::needs()`. See `decisions.md`, "What MM-11 added" |

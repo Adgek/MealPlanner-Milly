@@ -299,7 +299,7 @@ flowchart LR
         warn(["Be warned the list moved<br/>after the shop<br/>built · MM-7"])
         tick(["Cross items off at the fridge,<br/>both phones seeing one tick<br/>built · MM-8"])
         split(["Read the raw-split note on a line<br/>built · MM-11"])
-        proj(["Buy for a kitchen project that is due<br/>planned · MM-12"])
+        proj(["Buy for a kitchen project that is due<br/>built · MM-12"])
         aisles(["Walk the store in<br/>the household's own order<br/>built · MM-22"])
     end
 
@@ -318,8 +318,7 @@ flowchart LR
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class me,cooks actor
-    class list,merge,kid,basics,warn,tick,aisles,split built
-    class proj planned
+    class list,merge,kid,basics,warn,tick,aisles,split,proj built
 ```
 
 | Use case | State | Where it lives |
@@ -335,7 +334,7 @@ flowchart LR
 | One line survives a re-roll with its tick | built · MM-7, MM-23 | `GroceryListBuilder::rebuild()` reconciles line by line; `unique (plan_id, merge_key)` stops two rebuilds storing one line twice |
 | The list is kept in step when a dinner changes | built · MM-7, MM-24 | `MealPlanner` makes the list again after the dinner is saved, so no caller has to remember, and a list that cannot be made cannot take the dinner change with it. A list that cannot be made is said so on the page. Demo: [`docs/demos/MM-24.md`](demos/MM-24.md) |
 | Read which dinner each half of a split pack is for | built · MM-11 | Ran `milly:groceries`: `Ground beef — 2 lb (Beef Bulgogi Mon, White Boy Tacos Tue)`, and `(Beef Bulgogi Mon, White Boy Tacos Wed from frozen)` after a hand-pick past the fridge life. It is the line's own `meals`, extended (`GroceryBasket::needs()`), so `/plan`, `--text` and the Slack post all show it. "Use half, put the rest back raw" is on the first dinner, not the line. [demo](demos/MM-11.md) |
-| Buy the ingredients for a project that is due | planned · MM-12 | Verified absent: both seeded projects read "due now", and none of their ingredients — carrots, celery, cannellini beans, stock, small pasta — appear in `milly:groceries`. The `ingredients` table is already polymorphic for it |
+| Buy the ingredients for a project that is due | built · MM-12 | Ran `milly:groceries` after `make fresh` and `milly:plan`: `Carrots — 500 g (Mon prep: Big batch minestrone)`, `Lemon — 1 count (Mon prep: Fresh hummus)` and the rest, on the list of the shop whose nights include the prep block (Sunday's, with the defaults). They merge with the dinners' by MM-7's key, stay on the list once the project is done, and reach `/plan`, `--text` and the Slack post with no change of their own. `KitchenProjects::needsFor()` over `plan_projects`. [demo](demos/MM-12.md) |
 | Walk the store in the household's own aisle order | built · MM-22 | Set on `/settings` → "Your walk round the store"; `GrocerySectionOrder` honours it on every read, so the list already out is re-sorted with its ticks kept. Empty, the default, means A to Z; a section left off still appears, after the walk. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md) |
 
 ---
@@ -421,7 +420,7 @@ flowchart LR
         daily(["Post tonight's dinner, the cook<br/>and the kid off-ramp<br/>planned · MM-13"])
         upstream(["Nudge the upstream prep:<br/>soak the beans tonight<br/>planned · MM-13"])
         blocks(["Remind us of the shopping and<br/>prep blocks, and what is due<br/>planned · MM-13"])
-        low(["Warn when the freezer stash runs low<br/>planned · MM-12"])
+        low(["Tell us in Slack the freezer stash is low<br/>idea · flagged on the pages by MM-12"])
         missed(["Alert us when a post never went out<br/>planned · MM-10"])
     end
 
@@ -441,8 +440,10 @@ flowchart LR
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class sched,slack,cooks actor
+    classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class post built
-    class daily,upstream,blocks,low,missed planned
+    class daily,upstream,blocks,missed planned
+    class low idea
 ```
 
 | Use case | State | Where it lives |
@@ -451,7 +452,7 @@ flowchart LR
 | Tonight's dinner, the cook and the kid off-ramp, every day | planned · MM-13 | Nothing. `daily_dinner_reminder_time` (3:00 pm) is set and stored |
 | The upstream prep nudge — soak the beans for tomorrow's chili | planned · MM-13 | The rule is built and on the tablet (MM-14): `PrepReminders::fromSettings()->dueOn($today, $tomorrow)`, with `DueAhead::isAheadOfTheDay()` for the steps that start the day before. Only the Slack post is missing |
 | The thaw reminder, and the shopping and prep block reminders | planned · MM-13 | As above. `/dashboard` shows the next shop and prep block (`App\Reminders\NextBlocks`, MM-14); nothing posts them yet |
-| The low-stash warning | planned · MM-12 | `FreezerItem::isRunningLow()` and the `low_freezer_stash_portions` setting both exist. The tablet marks a low item "low" (MM-14); nothing *warns* anyone — that nudge is MM-12's |
+| The low-stash warning, in Slack | idea | MM-12 built the flag where the household looks: "Low" and what restocks it on `/plan`, "low" on `/dashboard`, and the project pulled onto the next prep block planned (group 7). Nothing *posts* it; no ticket covers a Slack post for it. MM-13's reminders are where it would go, through `StashLevel` / `FreezerItem::isRunningLow()` |
 | An alert when a shopping-day post never went out | planned · MM-10 | Nothing. Needs an outside check, since a home machine that is off cannot raise its own alarm |
 | Where they would be declared | — | `routes/console.php`, which holds the one job built (MM-9) and names MM-13 and MM-10 as its owners |
 
@@ -459,8 +460,9 @@ flowchart LR
 
 ## 7. The kitchen projects and the freezer stash
 
-The household can keep all of this by hand. The loop — a project comes due, it gets
-bought for, it gets done, the stash goes up — is not closed.
+The loop is closed (MM-12): a project comes due, goes on the next prep block, gets
+bought for on that shop's list, gets tapped done on `/plan`, and the stash goes up. A
+freezer meal running low is flagged and pulls its project onto the next block planned.
 
 ```mermaid
 flowchart LR
@@ -473,8 +475,9 @@ flowchart LR
         stash(["Keep the freezer stash counts<br/>built · MM-15"])
         retire(["Take a stash item out, or bring it back<br/>built · MM-15"])
         spend(["Have the planner spend a portion<br/>built · MM-6"])
-        done(["Tap 'done' and have the<br/>portions added for us<br/>planned · MM-12"])
-        land(["Have a due project land on<br/>the next prep block<br/>planned · MM-12"])
+        done(["Tap 'done' and have the<br/>portions added for us<br/>built · MM-12"])
+        land(["Have a due project land on<br/>the next prep block<br/>built · MM-12"])
+        lowflag(["See a low freezer meal flagged,<br/>and its project put on sooner<br/>built · MM-12"])
         drain(["Have a stash item drawn like any other meal<br/>built · MM-18"])
     end
 
@@ -485,14 +488,14 @@ flowchart LR
     cooks --> spend
     cooks --> done
     cooks --> land
+    cooks --> lowflag
     cooks --> drain
 
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
     classDef built fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class cooks actor
-    class projects,due,stash,retire,spend built
-    class done,land,drain planned
+    class projects,due,stash,retire,spend,done,land,lowflag,drain built
 ```
 
 | Use case | State | Where it lives |
@@ -502,8 +505,9 @@ flowchart LR
 | Keep the freezer stash counts, thaw time and kid off-ramp | built · MM-15 | `/kitchen` → "Freezer stash". Opened: `Frozen minestrone`, 4 portions, 24 thaw hours. The save writes only counts the household actually typed, so it cannot undo the planner |
 | Take a stash item out of play, or bring it back | built · MM-15 | `/kitchen`. `freezer_items.retired_at`; the portions stay counted |
 | Have a planned chaos or solo night hold a portion, and hand it back on a re-roll | built · MM-6, MM-18 | `plan_nights.holds_freezer_portion`; `PlanNight::releaseFreezerPortion()`. MM-18 gave a stash item its own recency (the last night a portion was spent on) and opened the stash on her solo nights whatever the cap, so raising the cap no longer shuts it |
-| Record a project as done and have the portions added | planned · MM-12 | Today `last_done_on` is a date the household types on the editor — grepped, nothing else writes it. `produces_portions` is stored and *shown* on `/kitchen` ("Makes 6 portions of Frozen minestrone", via `Kitchen::producesLabel()`), but nothing ever adds those portions to the stash |
-| Have a due project land on the next prep block and reach the grocery list | planned · MM-12 | Not built — see group 4 |
+| Record a project as done and have the portions added | built · MM-12 | `/plan` → "Prep block" → Done → "Yes, it's done". Walked: "Big batch minestrone is done. 6 portions of Frozen minestrone went in the freezer, so there are 10 now. Next due Fri 25 Dec." `KitchenProjects::markDone()` records the kitchen's date on the project and the placement and adds `produces_portions`, in one transaction on locked rows, so a second phone is told "Nothing changed. … was already marked done on Fri 4 Dec" (walked in two tabs). The picker, the hand-pick list and MM-18's recency agree with no change of their own. [demo](demos/MM-12.md) |
+| Have a due project land on the next prep block and reach the grocery list | built · MM-12 | `planWindow()` puts every project due by the window's prep block on it (`plan_projects`), after the dinners, in the plan's own transaction: `milly:plan` prints "Prep block Mon 7 Dec: Big batch minestrone (Never done before), Fresh hummus (Never done before)". The shop that buys a prep block is the one whose nights include its date, like that night's dinner. Group 4 has the list. `/dashboard` → "On the prep block" shows the same, done ones included |
+| See a low freezer meal flagged, and have its project put on sooner | built · MM-12 | `/plan` → "Freezer stash": each count, "Low" at or under `low_freezer_stash_portions` (Settings, default 2, 0 means never), and "Running low: Big batch minestrone goes on the next prep block that is planned." The next plan with a prep block puts it on, "On early: Frozen minestrone is running low", whatever its cadence says. Ran it: minestrone at 1 portion, `milly:plan --shopping-date=2026-12-13` put it on Mon 14 Dec |
 | Have a stash item drawn like any other meal, not at the ceiling | built · MM-18 | The reservation is built (above). A stash item's "recently cooked" is the last night a portion was spent on; its weight is the recipes' own formula. How many portions a fortnight should use is not in AppPlan.md, so the rate is what the vault's rotation makes it |
 
 ---
@@ -519,8 +523,8 @@ flowchart LR
 | `/recipes` + 3 editor routes | The vault, the bulk packs, the ingredients, the prep steps |
 | `/kitchen` + 2 editor routes | The projects and the stash counts |
 | `/kid-foods` | The off-ramp inventory |
-| `/plan` | The window's nights, the one-night changes, and the tickable list (MM-8) |
-| `/dashboard` | The kitchen tablet: tonight, the week, prep and thaws, the next shop and prep block, projects due and the stash; refreshes itself (MM-14) |
+| `/plan` | The window's nights, the one-night changes, the prep block's projects with "done", the freezer stash counts with the low ones flagged (MM-12), and the tickable list (MM-8) |
+| `/dashboard` | The kitchen tablet: tonight, the week, prep and thaws, the next shop and prep block, the projects on that block (MM-12) and the stash; refreshes itself (MM-14) |
 | Slack | The plan and the list, the evening before each shop (MM-9). Nothing else yet (MM-13) |
 | The scheduler | Running `milly:post-plan` every minute (MM-9). Nothing else yet (MM-13, MM-10) |
 

@@ -251,6 +251,95 @@
             @endforelse
         </x-settings-section>
 
+        {{--
+            The kitchen projects on this window's prep block (MM-12). Under the
+            nights and over the list, because their ingredients are on the list:
+            this says what those lines are for. "Done" asks first, in the page.
+        --}}
+        <x-settings-section
+            title="Prep block"
+            :description="$prepBlockLabel === null
+                ? $nextPrepBlock
+                : $prepBlockLabel.'. Kitchen projects that come due go on it, and what they need goes on this shop’s list.'"
+        >
+            @if ($prepBlockLabel !== null && $projects->isEmpty())
+                <x-empty-state>Nothing is due on this prep block.</x-empty-state>
+            @endif
+
+            @foreach ($projects as $project)
+                <article
+                    wire:key="project-{{ $project->id }}-{{ (int) $project->isDone() }}"
+                    class="rounded-lg border border-stone-200 p-3 {{ $project->isDone() ? 'bg-stone-50' : '' }}"
+                >
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <h3 class="text-base font-semibold text-stone-900">{{ $project->name }}</h3>
+                        <p class="text-sm {{ $project->isDone() ? 'font-medium text-emerald-800' : 'text-stone-600' }}">
+                            {{ $project->status() }}
+                        </p>
+                    </div>
+
+                    <p class="mt-1 text-sm text-stone-600">{{ $project->makesLabel() }}.</p>
+
+                    @if ($project->ingredientCount > 0)
+                        <p class="mt-1 text-sm text-stone-600">Its ingredients are on the list below.</p>
+                    @endif
+
+                    @unless ($project->isDone())
+                        @if ($confirmingProject === $project->id)
+                            <x-confirm-panel :title="$project->confirmation()">
+                                <x-button tone="primary" wire:click="markProjectDone({{ $project->id }})">
+                                    Yes, it’s done<span class="sr-only">: {{ $project->name }}</span>
+                                </x-button>
+                                <x-button wire:click="cancelProjectDone">Not yet</x-button>
+                            </x-confirm-panel>
+                        @else
+                            <div class="mt-3 flex">
+                                <x-button wire:click="confirmProjectDone({{ $project->id }})">
+                                    Done<span class="sr-only">: {{ $project->name }}</span>
+                                </x-button>
+                            </div>
+                        @endif
+                    @endunless
+                </article>
+            @endforeach
+        </x-settings-section>
+
+        {{--
+            The freezer stash counts (MM-12): every freezer meal in the vault, what is
+            left, and a flag on the ones at or under the household's warning level.
+            Beside the prep block, because a low count is what puts a project on it.
+        --}}
+        <x-settings-section
+            title="Freezer stash"
+            :description="$lowThreshold > 0
+                ? 'Portions in the freezer, after the nights planned have taken theirs. Low means '.$lowThreshold.' '.Str::plural('portion', $lowThreshold).' or fewer, as set in Settings.'
+                : 'Portions in the freezer, after the nights planned have taken theirs. No warning level is set in Settings, so nothing is flagged low.'"
+        >
+            @if ($stash === [])
+                <x-empty-state>No freezer meals kept. Add them on the Kitchen page.</x-empty-state>
+            @else
+                <ul class="divide-y divide-stone-100">
+                    @foreach ($stash as $item)
+                        <li wire:key="stash-{{ $loop->index }}" class="py-2">
+                            <div class="flex items-baseline justify-between gap-3">
+                                <span class="text-base text-stone-900">{{ $item->name }}</span>
+                                <span class="flex items-baseline gap-2 text-sm text-stone-700">
+                                    {{ $item->countLabel() }}
+                                    @if ($item->low)
+                                        <span class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">Low</span>
+                                    @endif
+                                </span>
+                            </div>
+
+                            @if ($item->lowNote())
+                                <p class="mt-1 text-xs text-amber-900">{{ $item->lowNote() }}</p>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </x-settings-section>
+
         {{-- The list sits under the meals, because that is the order the household uses it in. --}}
         <div id="grocery-list" class="scroll-mt-4">
             <x-settings-section
@@ -357,8 +446,8 @@
         because it is the clock that decides which nights have gone by.
     --}}
     <p class="text-xs text-stone-500">
-        Kitchen clock ({{ $this->householdTimeZone() }}) —
-        <span class="font-mono" data-testid="household-time">{{ $this->householdTime() }}</span>.
+        Kitchen clock ({{ $kitchenTimeZone }}) —
+        <span class="font-mono" data-testid="household-time">{{ $this->householdTime($kitchenTimeZone) }}</span>.
         A night is history once this clock is past it, so tonight is still yours to change.
     </p>
 </div>

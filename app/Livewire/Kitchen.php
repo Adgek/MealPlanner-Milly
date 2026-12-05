@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Kitchen\StashLevel;
 use App\Livewire\Concerns\EditsRows;
 use App\Models\FreezerItem;
 use App\Models\KitchenProject;
@@ -53,7 +54,7 @@ class Kitchen extends Component
      */
     private const MAX_THAW_HOURS = AheadOfDinner::LONGEST_LEAD_HOURS;
 
-    private const MAX_PORTIONS = 99;
+    private const MAX_PORTIONS = StashLevel::MOST_PORTIONS;
 
     public function mount(): void
     {
@@ -260,10 +261,11 @@ class Kitchen extends Component
     /**
      * Remove a project.
      *
-     * A plain delete: nothing on a plan points at a project, and its ingredients
-     * go with it in a model event (they are polymorphic, so MySQL cannot cascade
-     * them). What it produced in the past stays in the freezer — the portions are
-     * counted on the stash item, not here.
+     * A plain delete: its ingredients go with it in a model event (they are
+     * polymorphic, so MySQL cannot cascade them), and its places on the prep
+     * blocks of plans go with it by the foreign key (MM-12), so the next read of
+     * those plans' lists takes its ingredients off. What it produced in the past
+     * stays in the freezer — the portions are counted on the stash item, not here.
      */
     public function removeProject(int $project): void
     {
@@ -305,6 +307,19 @@ class Kitchen extends Component
                 'Its %d %s go with it, so they stop appearing on the grocery list.',
                 $project->ingredients_count,
                 $project->ingredients_count === 1 ? 'ingredient' : 'ingredients',
+            );
+        }
+
+        $upcoming = $project->placements()
+            ->whereNull('done_on')
+            ->where('prep_date', '>=', CalendarDate::today(HouseholdSettings::timeZone())->toDateString())
+            ->orderBy('prep_date')
+            ->first();
+
+        if ($upcoming !== null) {
+            $warnings[] = sprintf(
+                'It comes off the prep block on %s, and its ingredients off that shop’s list.',
+                $upcoming->prep_date->format('D j M'),
             );
         }
 

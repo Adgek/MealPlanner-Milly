@@ -104,6 +104,8 @@ erDiagram
     FREEZER_ITEMS |o--o{ KITCHEN_PROJECTS : "restocked by, null on delete"
     PLANS ||--o{ PLAN_NIGHTS : "cascade"
     PLANS ||--o{ PLAN_GROCERY_ITEMS : "cascade"
+    PLANS ||--o{ PLAN_PROJECTS : "cascade"
+    KITCHEN_PROJECTS ||--o{ PLAN_PROJECTS : "cascade"
     RECIPES |o--o{ PLAN_NIGHTS : "null on delete"
     FREEZER_ITEMS |o--o{ PLAN_NIGHTS : "null on delete"
     RECIPES ||--o{ MEAL_HISTORY : "cascade"
@@ -179,6 +181,13 @@ erDiagram
         bool checked
         timestamp checked_at
     }
+    PLAN_PROJECTS {
+        bigint plan_id FK
+        bigint kitchen_project_id FK "unique per plan"
+        date prep_date "the prep block it is on"
+        string reason "never_done, due, stash_low"
+        date done_on "the kitchen date done was tapped"
+    }
     MEAL_HISTORY {
         date cooked_on
         bigint recipe_id FK
@@ -205,7 +214,11 @@ What the shape of these tables decides:
   pointing at it, so editing the normal week never rewrites a plan already made.
 - **`ingredients` is one table for two owners.** It has no database foreign key, so
   `Recipe` and `KitchenProject` delete their ingredients in a `deleting` model event.
-  It exists so that a kitchen project's needs can join the same grocery merge (MM-12).
+  It exists so that a kitchen project's needs can join the same grocery merge, which
+  they do for the projects on a plan's prep block (MM-12).
+- **A plan records the kitchen projects on its prep block** (`plan_projects`, MM-12),
+  as it copies its nights' cooks: stored when the plan is made, so marking one done does
+  not take its ingredients off a list already shopped with.
 - **The deletes are why recipes are retired, not deleted.** Deleting a recipe would
   cascade away its `meal_history` (the variety rule's only input) and null out
   `plan_nights.recipe_id` (a planned night with no dinner). So "remove" sets
@@ -430,6 +443,7 @@ sequenceDiagram
         MP->>WP: pick(briefs, pool, SeededRandom, kept nights)
         WP-->>MP: one Pick per night
         MP->>DB: plan_nights. Write the dinner, note and reason. Freezer pick locks the item and spends a portion
+        MP->>DB: plan_projects. KitchenProjects.placeOn. The projects due by the window's prep block, read after the dinners spent their portions (MM-12)
     end
     Note over MP,DB: after the commit (MM-24). A failure here is reported, and the dinner stays
     MP->>GB: rebuild(plan), and every plan that gave nights up
@@ -540,6 +554,7 @@ stateDiagram-v2
     Held --> Eaten: the night's date passes
     Eaten --> [*]: never handed back
     Stash --> [*]: typed down on /kitchen
+    [*] --> Stash: a kitchen project marked done on /plan. portions_left + produces_portions (MM-12)
 ```
 
 - **A plan's `deleting` event releases its nights' portions.** It has to be the plan:
@@ -547,8 +562,13 @@ stateDiagram-v2
 - **The `/kitchen` form only writes counts the household typed.** The planner spends
   and returns portions while the page is open, and posting every row back would undo
   that.
-- **Nothing adds portions when a project is done** (MM-12), and nothing warns when the
-  stash runs low (MM-12).
+- **"Done" on a kitchen project adds its portions** (`KitchenProjects::markDone()`,
+  MM-12), under the same row lock the planner spends under, taken first, and stopping at
+  99. It touches no night, so the stash's recency (MM-18) does not move: a batch made is
+  not a portion eaten.
+- **At or under `low_freezer_stash_portions` an item is low** (`StashLevel`, 0 means
+  never, a retired item never), flagged on `/plan` and `/dashboard`, and its project
+  goes on the next prep block planned.
 
 ---
 
@@ -567,11 +587,11 @@ flowchart TD
     sel -- "a recipe" --> ing[("ingredients<br/>where the owner is that Recipe")]
     ing --> need["One IngredientNeed per row<br/>tagged with the dinner's name.<br/>A recipe on two nights counts twice.<br/>A bulk pack two dinners split is tagged<br/>with the night too: Beef Bulgogi Mon (MM-11)"]
     kid[("kid_backup_foods<br/>every row")] --> kneed["One need per food<br/>section Kid backup<br/>added last"]
-    proj["Due kitchen projects' ingredients<br/>MM-12"]
+    pp[("plan_projects of the plan<br/>done or not")] --> proj["Their projects' ingredients<br/>tagged Mon prep: Big batch minestrone<br/>after the dinners, before the kid backups (MM-12)"]
 
     need --> merge["GroceryMerge<br/>fold needs with the same merge key:<br/>name and unit, lower-cased,<br/>spaces collapsed. No unit conversion"]
     kneed --> merge
-    proj -.-> merge
+    proj --> merge
 
     merge --> rules["Amounts add up. A need with no amount adds nothing.<br/>The first spelling wins.<br/>A pantry basic only if every need says so"]
     rules --> together["keepNamesTogether<br/>every line with the same name<br/>takes the first real section"]
@@ -579,14 +599,13 @@ flowchart TD
     group --> order["Order the sections<br/>store_section_order setting,<br/>otherwise alphabetical"]
     order --> out(["The list the window asks for"])
 
-    classDef notbuilt fill:#f4f4f5,stroke:#71717a,color:#52525b,stroke-dasharray: 4 3
-    class proj notbuilt
 ```
 
 A split pack's line reads `Ground beef — 2 lb (Beef Bulgogi Mon, White Boy Tacos Tue)`,
 or `… White Boy Tacos Wed from frozen)` when the second half falls past the fridge life
 (MM-11). Only the label changes; the amounts are the recipes' own, so
-`AmountLimits::worstLine()` still bounds every line.
+`AmountLimits::worstLine()` still bounds every line. A project's needs do add amounts,
+so the bound counts up to 40 projects of 80 rows each (MM-12).
 
 Why `1 lb` and `500 g` of beef stay two lines: they have different merge keys, and
 converting between them would be the app inventing household data. Both lines share
@@ -727,8 +746,8 @@ flowchart TD
     tasks --> due["AheadOfDinner::dueOn(tasks, day)<br/>dinner_time − lead hours, on the kitchen clock"]
     board --> blocks["NextBlocks<br/>next shop, next prep block, from Settings"]
     blocks --> nextplan[("plans + its nights<br/>for the next shop: 2 queries")]
-    board --> proj[("kitchen_projects: 1 query<br/>KitchenProject::dueOn()")]
-    board --> stash[("freezer_items in the vault: 1 query<br/>FreezerItem::isRunningLow()")]
+    board --> proj[("kitchen_projects joined to plan_projects<br/>on the next prep block: 1 query<br/>ProjectCadence for the ones not placed yet")]
+    board --> stash[("freezer_items in the vault: 1 query<br/>FreezerItem::isRunningLow(), StashLevel")]
     cards --> view["kitchen-dashboard.blade.php<br/>layouts/kiosk.blade.php"]
     due --> view
     blocks --> view
@@ -737,7 +756,9 @@ flowchart TD
 ```
 
 - **Nine queries a refresh, whatever the data.** Settings (1), the nights and what hangs
-  off them (4), the next shop's plan and its nights (2), projects (1), the stash (1).
+  off them (4), the next shop's plan and its nights (2), projects with their place on the
+  next prep block (1, MM-12), the stash (1). Whether the block's shop is planned is read
+  off the nights already loaded.
   None of them grows with the vault, the history or the number of plans;
   `KitchenDashboardTest` counts them against a year of data.
 - **The rules are plain classes**, unit-tested with no database: `AheadOfDinner` (which
@@ -774,7 +795,7 @@ flowchart LR
     remind["Dinner, prep and thaw reminders<br/>MM-13"]
     dash["Kitchen dashboard<br/>MM-14 · built"]
     rule["AheadOfDinner, PrepReminders,<br/>NextBlocks<br/>MM-14 · built"]
-    done["Project done button,<br/>project ingredients on the list,<br/>low-stash warning<br/>MM-12"]
+    done["KitchenProjects: placeOn, markDone,<br/>needsFor, onPlan, stash<br/>MM-12 · built"]
     sched(["scheduler"])
     slack(["Slack"])
 
@@ -792,11 +813,11 @@ flowchart LR
     dash --> rule
     rule --> prep
     rule --> thaw
-    done -.-> proj
-    done -.-> low
+    done --> proj
+    done --> low
 
     classDef notbuilt fill:#f4f4f5,stroke:#71717a,color:#52525b,stroke-dasharray: 4 3
-    class remind,done,slack notbuilt
+    class remind,slack notbuilt
 ```
 
 | Ticket | What it calls or reads that already exists |
@@ -804,5 +825,5 @@ flowchart LR
 | **MM-8** plan page | Built: all six `MealPlanner` night methods, `GroceryListBuilder::currentFor()`, `PlanGroceryItem::check()`, `Plan::groceryListChangedAfterShopping()` |
 | **MM-13** reminders | `NightCardBuilder` for tonight's dinner, cook and off-ramp; **`PrepReminders::fromSettings()->dueOn($today, $tomorrow)`** for the prep and thaw nudges (`DueAhead::isAheadOfTheDay()` picks out the upstream ones); `NextBlocks` for the shopping and prep blocks; `HouseholdSettings::readingOnce()`; the reminder-time settings. `RecipePrepStep::isAheadOfTheDay()` is superseded by the rule (see MM-14 in `decisions.md`) |
 | **MM-14** dashboard | Built: `/dashboard`, see section 8 |
-| **MM-12** projects | `KitchenProject::dueOn()` (only the Kitchen page's label reads it), `produces_portions`, `FreezerItem::isRunningLow()`, and the recipe-only filter in `GroceryListBuilder::needsByRecipe()` to widen to projects |
+| **MM-12** projects | Built. `ProjectCadence` (when a project is due), `PrepBlockPlacement` (which block, which window), `StashLevel` (the threshold) over plain values; `KitchenProjects` is the database door — `placeOn()` inside `planWindow()`'s transaction, `markDone()` on `/plan`, `needsFor()` into `GroceryBasket::needs()`. `plan_projects` stores the placements. MM-13's "what is due" reminder can read `plan_projects` for the next prep block, as the dashboard does. See `decisions.md`, "What MM-12 added" |
 | **MM-11** bulk pairing | Built. `RawSplitPairing` (the rule) and `BulkPack` (the fridge-life maths) over plain values; `NightPicker` bends its weights through `WindowMeals`; `MealPlanner::splitsFor()` / `picksFor()` work the splits out on read and hand them to `Pick::explain()` and `GroceryBasket::needs()`. See `decisions.md`, "What MM-11 added" |

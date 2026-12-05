@@ -1028,3 +1028,8 @@ it('moves the time on a solo night with a dinner, and not on one nothing fitted'
         ->and($picks[1]->selection)->toBe(NightSelection::NothingFits)
         ->and($picks[1]->timeAvailable)->toBe(EffortTier::Chaos15);
 });
+
+it('says what the low-stash level does now that it moves a project (MM-12)', function () {
+    Livewire::test(Settings::class)
+        ->assertSee('Flag a freezer meal as low when it drops to this many portions, and put the kitchen project that makes it on the next prep block that is planned. Zero means never.');
+});

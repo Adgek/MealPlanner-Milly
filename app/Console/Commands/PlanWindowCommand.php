@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Console\Commands\Concerns\ReadsShoppingDate;
 use App\Enums\NightSelection;
+use App\Kitchen\ProjectCard;
 use App\Planning\MealPlanner;
 use App\Planning\NightRuns;
 use App\Planning\Pick;
@@ -59,6 +60,10 @@ class PlanWindowCommand extends Command
         // The dinners are saved even when the list is not (MM-24): say so, rather
         // than printing "Planned" as though the shop were ready.
         $listBehind = $plan !== null && $planner->groceries()->isStale($plan);
+
+        if ($plan !== null) {
+            $this->prepBlock($planner->kitchen()->onPlan($plan)->all());
+        }
 
         $this->footer($picks, $dryRun, $listBehind);
 
@@ -131,6 +136,30 @@ class PlanWindowCommand extends Command
             },
             $pick->explain(HouseholdSettings::cookLabel(...)),
         ]));
+    }
+
+    /**
+     * The kitchen projects the plan put on its prep block (MM-12), in the plan
+     * page's words. A dry run rolls them back with everything else, so it prints
+     * none.
+     *
+     * @param  array<int, ProjectCard>  $projects
+     */
+    private function prepBlock(array $projects): void
+    {
+        if ($projects === []) {
+            return;
+        }
+
+        $this->newLine();
+        $this->line(sprintf(
+            '  Prep block %s: %s. Their ingredients are on the list.',
+            $projects[0]->prepDate->format('D j M'),
+            implode(', ', array_map(
+                fn (ProjectCard $project) => $project->name.' ('.$project->status().')',
+                $projects,
+            )),
+        ));
     }
 
     /**

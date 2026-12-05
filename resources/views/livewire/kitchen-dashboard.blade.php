@@ -172,15 +172,15 @@
 
             <div class="grid min-h-0 flex-1 grid-cols-2 gap-4">
                 {{--
-                    Read-only for now. MM-12 adds the "done" button that tops the stash
-                    up, and puts a due project on the next prep block and its
-                    ingredients on the grocery list; this is the spot for it.
+                    The kitchen projects on the next prep block (MM-12): what the plan put
+                    there, done or not, or — before its shop is planned — what planning it
+                    will put there. Still nothing to tap: "done" is on /plan.
                 --}}
                 <section aria-labelledby="projects" class="overflow-hidden rounded-2xl bg-stone-900 px-5 py-4">
-                    <h2 id="projects" class="text-lg font-semibold uppercase tracking-widest text-stone-400">Projects due</h2>
+                    <h2 id="projects" class="text-lg font-semibold uppercase tracking-widest text-stone-400">On the prep block</h2>
 
-                    @if ($board->projectsDue === [])
-                        <p class="mt-1 text-xl text-stone-500">No kitchen projects due.</p>
+                    @if ($board->prepProjects === [])
+                        <p class="mt-1 text-xl text-stone-500">Nothing due on the prep block.</p>
 
                         @if ($board->nextProject)
                             <p class="mt-1 text-base text-stone-400">
@@ -189,16 +189,22 @@
                         @endif
                     @else
                         <ul class="mt-1 space-y-1">
-                            @foreach (array_slice($board->projectsDue, 0, $projectLimit) as $project)
+                            @foreach (array_slice($board->prepProjects, 0, $projectLimit) as $project)
                                 <li>
-                                    <p class="text-xl font-semibold text-stone-50">{{ $project['name'] }}</p>
-                                    <p class="text-base text-stone-400">{{ $project['when'] }}</p>
+                                    <p class="text-xl font-semibold {{ $project['done'] ? 'text-stone-400' : 'text-stone-50' }}">{{ $project['name'] }}</p>
+                                    <p class="text-base {{ $project['done'] ? 'text-emerald-300' : 'text-stone-400' }}">{{ $project['status'] }}</p>
                                 </li>
                             @endforeach
                         </ul>
 
-                        @if (count($board->projectsDue) > $projectLimit)
-                            <p class="mt-1 text-base text-stone-400">and {{ count($board->projectsDue) - $projectLimit }} more</p>
+                        @if (count($board->prepProjects) > $projectLimit)
+                            <p class="mt-1 text-base text-stone-400">and {{ count($board->prepProjects) - $projectLimit }} more</p>
+                        @endif
+
+                        @if ($board->prepBlockUnplannedShop)
+                            <p class="mt-1 text-base text-stone-400">
+                                On the list once the {{ $board->prepBlockUnplannedShop->format('D j M') }} shop is planned.
+                            </p>
                         @endif
                     @endif
                 </section>

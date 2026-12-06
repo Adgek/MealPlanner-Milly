@@ -276,7 +276,9 @@ it('rolls one night again without touching the others', function () {
 });
 
 it('refuses to roll a locked night again', function () {
-    Recipe::factory()->count(4)->create();
+    // Pinned to the week's 30 minutes: four random tiers all came out 60-minute
+    // about one run in 81, left the first night without a dinner, and failed here.
+    Recipe::factory()->count(4)->create(['effort_tier' => EffortTier::Workhorse30]);
     $planner = new MealPlanner;
     $plan = $planner->planWindow();
     $locked = $planner->lockNight($plan->nights[0]);

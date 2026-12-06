@@ -263,8 +263,8 @@
                     label="Raw-split fridge life (days)"
                     type="number"
                     inputmode="numeric"
-                    min="1"
-                    max="14"
+                    :min="\App\Planning\BulkPack::SHORTEST_FRIDGE_LIFE_DAYS"
+                    :max="\App\Planning\BulkPack::LONGEST_FRIDGE_LIFE_DAYS"
                     step="1"
                     :value="$rawSplitFridgeLifeDays"
                     hint="How long the raw second half of a bulk pack keeps, counted from the shop. Past that, the plan says freeze it. An ingredient that records its own fridge life wins."
@@ -280,6 +280,18 @@
                     step="1"
                     :value="$lowFreezerStashPortions"
                     hint="Flag a freezer meal as low when it drops to this many portions, and put the kitchen project that makes it on the next prep block that is planned. Zero means never."
+                />
+
+                <x-form.input
+                    field="defaultThawLeadTimeHours"
+                    label="Thaw time for a new freezer meal (hours)"
+                    type="number"
+                    inputmode="numeric"
+                    min="0"
+                    :max="\App\Reminders\AheadOfDinner::LONGEST_LEAD_HOURS"
+                    step="1"
+                    :value="$defaultThawLeadTimeHours"
+                    hint="What a new freezer meal on the Kitchen page starts with. Each meal keeps its own thaw time, so changing this changes none of them. 0 means it goes straight in the pot."
                 />
             </div>
         </x-settings-section>

@@ -129,7 +129,7 @@ flowchart LR
         shop(["Set the shopping days and times<br/>built · MM-4"])
         prep(["Set the weekly prep block<br/>built · MM-4"])
         times(["Set dinner, plan-post and reminder<br/>times, and the time zone<br/>built · MM-4"])
-        rules(["Set the raw-split fridge life<br/>and the low-stash warning<br/>built · MM-4"])
+        rules(["Set the raw-split fridge life,<br/>the low-stash warning and<br/>a new freezer meal's thaw time<br/>built · MM-4, MM-25"])
         dials(["Set how often favourites come back,<br/>her time on her own and the freezer rule<br/>built · MM-22"])
         aislesetting(["Write down the walk<br/>round the store<br/>built · MM-22"])
         twoblocks(["Have two prep blocks in a week<br/>idea"])
@@ -161,7 +161,7 @@ flowchart LR
 | The shopping days and times | built · MM-4 | `/settings` → "Shopping days". 1–7 trips; comes back in weekday order (MM-16) — the page showed `Wednesday 5:30 pm · Sunday 10:00 am` |
 | The weekly prep block | built · MM-4 | `/settings` → "The prep block", a weekday and a start/end |
 | Dinner time, plan-post time, daily reminder time, prep reminder time, time zone | built · MM-4, MM-13 | `/settings` → "When things happen". The plan-post time is read by the shopping-day post (MM-9); the dinner time by the dashboard (MM-14) and the reminders; the daily reminder and prep reminder times (`prep_reminder_time`, 8:00 am, added in MM-13) by `milly:remind` on every run |
-| Raw-split fridge life, low freezer stash warning | built · MM-4 | `/settings` → "Planning rules" |
+| Raw-split fridge life, low freezer stash warning, a new freezer meal's thaw time | built · MM-4, MM-25 | `/settings` → "Planning rules". The fridge life's 1–14 days is one range, `BulkPack::SHORTEST/LONGEST_FRIDGE_LIFE_DAYS`, which the bulk-ingredient editor and the pairing read too (MM-25). "Thaw time for a new freezer meal (hours)", 24 to start, 0–168, only pre-fills a new row on `/kitchen`: each freezer meal keeps its own (MM-25). [demo](demos/MM-25.md) |
 | Variety lookback, partner's solo cap, freezer-on-solo-or-chaos-nights | built · MM-22 | `/settings` → "How dinners are picked", with a "Right now:" line in words. A lookback of 0 means "don't care how recently we had it"; 0–90 days. Read by `PlanningRules::fromSettings()`. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md) |
 | The order of the aisles | built · MM-22 | `/settings` → "Your walk round the store": rows with Up, Down and Remove, and the sections the recipes already use offered as buttons. Read by `GrocerySectionOrder`. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md) |
 | Two prep blocks in one week | idea | `docs/decisions.md` (MM-4) says the setting has to become a list "in its own ticket". No ticket exists |
@@ -212,10 +212,10 @@ flowchart LR
 | --- | --- | --- |
 | See every recipe, and what each one is missing | built · MM-15 | `/recipes`. Opened: the five seeded recipes, each with who may cook it, its effort tier, its counts and its bulk packs |
 | Add or edit a recipe | built · MM-15 | `/recipes/new`, `/recipes/{recipe}/edit`. Opened: name, who can cook it, effort tier, kid off-ramp, the bulk-pack checkboxes, the ingredient rows (amount, unit, store section, pantry basic) and the prep steps with hours ahead. One transaction per save |
-| Keep the bulk packs | built · MM-15 | `/recipes/bulk-ingredients`. Opened: `Ground beef` at 2 days, `Tortillas` blank — blank means the Settings default |
+| Keep the bulk packs | built · MM-15 | `/recipes/bulk-ingredients`. Opened: `Ground beef` at 2 days, `Tortillas` blank — blank means the Settings default. 1–14 days, the same range as the Settings default, from one place (MM-25) |
 | Retire a recipe so the picker stops drawing it, or bring it back | built · MM-15 | `/recipes`. `recipes.retired_at`, not a delete: `meal_history` and any plan night pointing at it stay true |
 | Delete a recipe for good | built · MM-15 | `/recipes`, offered only when no history and no plan night point at it, re-checked inside the transaction |
-| Keep the kid off-ramp inventory | built · MM-15 | `/kid-foods`. Opened: the five seeded backups, each with the amount and the unit it is bought in |
+| Keep the kid off-ramp inventory | built · MM-15 | `/kid-foods`. Opened: the five seeded backups, each with the amount and the unit it is bought in. A name on the list twice, accents and case aside, is refused on the form (MM-25) |
 | Load the household's own recipes, kid foods, projects and stash from a file | in flight · MM-5 | **Nothing exists yet.** `app/Console/Commands/` holds only the two `milly:*` commands; `artisan list milly` confirms. The ticket is in Doing, waiting on the household's own recipes |
 | Import a recipe from a link | idea | Parking lot in `docs/decisions.md` |
 
@@ -388,7 +388,7 @@ flowchart LR
 | Read tonight's kid off-ramp | built · MM-8, MM-9, MM-14, MM-13 | On tonight's card on `/dashboard` ("Kids: …"), on every night of `/plan`, in the shopping-day post, and in the daily dinner reminder in Slack (MM-13) |
 | See what to prep or thaw today and tomorrow | built · MM-14 | `/dashboard` → "Prep today" / "Prep tomorrow": "Soak the beans — Start by 6:00 pm · for Chili tomorrow", "Move Frozen minestrone from the freezer to the fridge". The rule is `App\Reminders\AheadOfDinner` (dinner time less the lead time, on the kitchen clock; across a clock change the earlier of real hours and the clock counted back, MM-13), read through `PrepReminders`, which the Slack prep reminder posts too (MM-13). [demo](demos/MM-14.md) |
 | Have a solo night come out as a quick meal or a freezer portion | built · MM-6, MM-18 | `NightPicker` with `partner_solo_effort_cap`; the stash is open on her solo nights whatever the cap (MM-18); the portion is held on `plan_nights.holds_freezer_portion` and handed back on a re-roll |
-| Be told the night before to thaw it | built · MM-13 | The Slack prep reminder at `prep_reminder_time` (8:00 am) on the day the thaw starts: "Move Frozen minestrone from the freezer to the fridge — Start by 6:00 pm today · for dinner tomorrow", from `freezer_items.thaw_lead_time_hours` through `PrepReminders`, as `/dashboard` shows it (MM-14). On the autumn clock change it still says 6:00 pm, by the previous dinner. MM-25 moves its 24-hour default into Settings. [demo](demos/MM-13.md) |
+| Be told the night before to thaw it | built · MM-13 | The Slack prep reminder at `prep_reminder_time` (8:00 am) on the day the thaw starts: "Move Frozen minestrone from the freezer to the fridge — Start by 6:00 pm today · for dinner tomorrow", from `freezer_items.thaw_lead_time_hours` through `PrepReminders`, as `/dashboard` shows it (MM-14). On the autumn clock change it still says 6:00 pm, by the previous dinner. A new freezer meal's thaw time starts at the Settings value, 24 hours to begin with (MM-25). [demo](demos/MM-13.md) |
 | Have the dinner recorded, once the night has gone by | built · MM-6, MM-21 | `MealPlanner::recordPastNightsAsCooked()`, run first inside `planWindow()`'s transaction (MM-21), so every plan catches history up and a plan that fails leaves none. Three queries however long the household has used the app: the kitchen's time zone, one question for the past recipe nights with no history row, and one `INSERT IGNORE`. Idempotent. Freezer nights and nights off are deliberately not recorded. A night counts from midnight on the kitchen clock. **It rides on making a plan, not on the scheduler**: the plan page, `milly:plan`, or MM-9's post making a missing plan. History lags by up to one window between plans, and MM-13 owns nothing here. Demo: [`docs/demos/MM-21.md`](demos/MM-21.md) |
 | Confirm it — "we cooked it", "we ate out" | idea | See [the gaps](#the-gaps). A planned night that has gone by **counts as** cooked; nothing confirms it. MM-9 rules chat buttons out of its own scope |
 | "Did the kids eat it?", to improve the off-ramps | idea | Parking lot |
@@ -499,7 +499,7 @@ flowchart LR
 | --- | --- | --- |
 | Keep the recurring projects: cadence, what they yield, what to buy | built · MM-15 | `/kitchen`, `/kitchen/projects/new`, `/kitchen/projects/{project}/edit`. Opened: `Big batch minestrone`, every 21 days, makes 6 portions of `Frozen minestrone`, 5 ingredients |
 | See what is due | built · MM-15, MM-14 | `/kitchen`. Opened: both seeded projects read *"due now"* — a project never done is due. Also on `/dashboard` → "Projects due", read-only ("never done", "due since Fri 9 Jan"), with the freezer stash counts beside it and "low" from `FreezerItem::isRunningLow()` (MM-14) |
-| Keep the freezer stash counts, thaw time and kid off-ramp | built · MM-15 | `/kitchen` → "Freezer stash". Opened: `Frozen minestrone`, 4 portions, 24 thaw hours. The save writes only counts the household actually typed, so it cannot undo the planner |
+| Keep the freezer stash counts, thaw time and kid off-ramp | built · MM-15, MM-25 | `/kitchen` → "Freezer stash". Opened: `Frozen minestrone`, 4 portions, 24 thaw hours. The save writes only counts the household actually typed, so it cannot undo the planner. A new row's thaw hours come from Settings (MM-25: walked at 12, while minestrone kept its 24), and two new rows the database would call one name ("Crème fraîche", "Creme fraiche") are refused on the form, as on bulk ingredients and kid foods, instead of a server error. [demo](demos/MM-25.md) |
 | Take a stash item out of play, or bring it back | built · MM-15 | `/kitchen`. `freezer_items.retired_at`; the portions stay counted |
 | Have a planned chaos or solo night hold a portion, and hand it back on a re-roll | built · MM-6, MM-18 | `plan_nights.holds_freezer_portion`; `PlanNight::releaseFreezerPortion()`. MM-18 gave a stash item its own recency (the last night a portion was spent on) and opened the stash on her solo nights whatever the cap, so raising the cap no longer shuts it |
 | Record a project as done and have the portions added | built · MM-12 | `/plan` → "Prep block" → Done → "Yes, it's done". Walked: "Fresh hummus is done, on the Fri 4 Dec prep block. Next due Fri 11 Dec." — tapped the day after the block, and recorded for the block, so the next plan put it on Fri 11's (MM-12 review). `KitchenProjects::markDone()` records the block's day (or the day it was made, if earlier) on the project and the placement and adds `produces_portions`, in one transaction on locked rows, so a second phone is told "Nothing changed. … was already marked done on …" (walked in two tabs). Before the shop that buys for the block there is no Done button; once the window is over it is refused. The picker, the hand-pick list and MM-18's recency agree with no change of their own. [demo](demos/MM-12.md) |
@@ -584,6 +584,10 @@ days" — but it is a decision with a named follow-up and no follow-up.
   possible and is not asked for: `AppPlan.md` says the list carries the window's
   ingredients plus the kid backups, and the household crosses off by hand. Worth
   deciding now that MM-8 has shipped a list people will want to add to.
+- **A recipe with no ingredients can still be picked** (MM-25 left it open for the
+  household). It plans a dinner that puts nothing on the grocery list. Refuse the save,
+  warn on the list, or leave it: the three options and what each costs are on MM-25.
+  Until the household answers, the behaviour is unchanged.
 - **No pantry tracking** is deliberate, and `AppPlan.md` is explicit about it.
 - **"Until you shop, you can re-roll"** is enforced as midnight on the night, not as
   the shopping time, so a night can still change after the shop. That is MM-6's

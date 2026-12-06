@@ -12,7 +12,6 @@ use App\Review\Refusal;
 use App\Settings\HouseholdSettings;
 use App\Vault\MealUsage;
 use App\Vault\Retirement;
-use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -411,7 +410,9 @@ class Kitchen extends Component
             // Nothing is counted for a row that does not exist yet, so whatever
             // is typed counts as typed.
             'counted' => '',
-            'thaw_lead_time_hours' => '24',
+            // The household's usual thaw time, from Settings (MM-25). Only a
+            // starting value: the row keeps whatever is typed into it.
+            'thaw_lead_time_hours' => (string) HouseholdSettings::defaultThawLeadTimeHours(),
             'kid_off_ramp' => '',
         ];
     }
@@ -532,25 +533,5 @@ class Kitchen extends Component
             $this->rows[$index]['thaw_lead_time_hours'] = trim((string) ($row['thaw_lead_time_hours'] ?? ''));
             $this->rows[$index]['kid_off_ramp'] = trim((string) ($row['kid_off_ramp'] ?? ''));
         }
-    }
-
-    /**
-     * Two rows of the same name would both pass the `unique` rule — neither is in
-     * the database yet — and then collide on the index halfway through saving.
-     */
-    private function notListedTwice(): Closure
-    {
-        return function (string $attribute, mixed $value, Closure $fail): void {
-            $name = mb_strtolower(trim((string) $value));
-            $index = (int) explode('.', $attribute)[1];
-
-            foreach ($this->rows as $other => $row) {
-                if ($other !== $index && mb_strtolower(trim((string) ($row['name'] ?? ''))) === $name) {
-                    $fail('That name is on the list twice.');
-
-                    return;
-                }
-            }
-        };
     }
 }

@@ -12,6 +12,8 @@ use App\Grocery\StoreWalk;
 use App\Models\CookScheduleNight;
 use App\Models\Ingredient;
 use App\Models\KidBackupFood;
+use App\Planning\BulkPack;
+use App\Reminders\AheadOfDinner;
 use App\Settings\HouseholdSettings;
 use App\Settings\TimeOfDay;
 use Closure;
@@ -93,6 +95,12 @@ class Settings extends Component
     public string $rawSplitFridgeLifeDays = '';
 
     public string $lowFreezerStashPortions = '';
+
+    /**
+     * The thaw time a new freezer meal starts with, in hours (MM-25). A string
+     * for the same reason as the two numbers above.
+     */
+    public string $defaultThawLeadTimeHours = '';
 
     /**
      * How long before a dinner is back in favour (MM-6's variety lookback).
@@ -182,6 +190,7 @@ class Settings extends Component
         $this->prepReminderTime = HouseholdSettings::prepReminderTime();
         $this->rawSplitFridgeLifeDays = (string) HouseholdSettings::rawSplitFridgeLifeDays();
         $this->lowFreezerStashPortions = (string) HouseholdSettings::lowFreezerStashPortions();
+        $this->defaultThawLeadTimeHours = (string) HouseholdSettings::defaultThawLeadTimeHours();
         $this->varietyLookbackDays = (string) HouseholdSettings::varietyLookbackDays();
         $this->partnerSoloEffortCap = HouseholdSettings::partnerSoloEffortCap()->value;
         $this->freezerMealsOnSoloOrChaosNightsOnly = HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly();
@@ -236,9 +245,19 @@ class Settings extends Component
             'prepReminderTime' => $this->timeRules(),
 
             // A raw split that has to keep for a fortnight is not a raw split.
-            'rawSplitFridgeLifeDays' => ['required', 'integer', 'min:1', 'max:14'],
+            // The range is BulkPack's, which the bulk-ingredient editor and the
+            // pairing read too (MM-25).
+            'rawSplitFridgeLifeDays' => [
+                'required',
+                'integer',
+                'min:'.BulkPack::SHORTEST_FRIDGE_LIFE_DAYS,
+                'max:'.BulkPack::LONGEST_FRIDGE_LIFE_DAYS,
+            ],
             // Zero is allowed: it means "never warn me about the freezer".
             'lowFreezerStashPortions' => ['required', 'integer', 'min:0', 'max:99'],
+            // The same range a freezer meal's own thaw time has on the Kitchen
+            // page, from the same place: 0 (straight in the pot) to a week.
+            'defaultThawLeadTimeHours' => ['required', 'integer', 'min:0', 'max:'.AheadOfDinner::LONGEST_LEAD_HOURS],
 
             // Zero is allowed too, and means "don't care how recently we had it":
             // every dinner that fits gets the same one ticket in the draw, and
@@ -307,12 +326,17 @@ class Settings extends Component
             'rawSplitFridgeLifeDays.required' => 'Say how long a raw split keeps, in days.',
             'rawSplitFridgeLifeDays.integer' => 'Give the fridge life as a whole number of days.',
             'rawSplitFridgeLifeDays.min' => 'A raw split has to keep for at least a day.',
-            'rawSplitFridgeLifeDays.max' => 'Two weeks in the fridge is not a raw split. Use 14 days or fewer.',
+            'rawSplitFridgeLifeDays.max' => 'Two weeks in the fridge is not a raw split. Use '.BulkPack::LONGEST_FRIDGE_LIFE_DAYS.' days or fewer.',
 
             'lowFreezerStashPortions.required' => 'Say how few portions counts as low.',
             'lowFreezerStashPortions.integer' => 'Give the warning level as a whole number of portions.',
             'lowFreezerStashPortions.min' => 'The warning level cannot be negative.',
             'lowFreezerStashPortions.max' => 'That is more portions than the freezer holds. Use 99 or fewer.',
+
+            'defaultThawLeadTimeHours.required' => 'Say how long a new freezer meal needs out of the freezer. Use 0 if it goes straight in the pot.',
+            'defaultThawLeadTimeHours.integer' => 'Give the thaw time as a whole number of hours.',
+            'defaultThawLeadTimeHours.min' => 'A thaw time cannot be negative.',
+            'defaultThawLeadTimeHours.max' => 'A week out of the freezer is not thawing. Use '.AheadOfDinner::LONGEST_LEAD_HOURS.' hours or fewer.',
 
             'varietyLookbackDays.required' => 'Say how many days before a favourite comes back round.',
             'varietyLookbackDays.integer' => 'Give it as a whole number of days.',
@@ -372,6 +396,7 @@ class Settings extends Component
             HouseholdSettings::set(HouseholdSettings::KEY_PREP_REMINDER_TIME, $this->prepReminderTime);
             HouseholdSettings::set(HouseholdSettings::KEY_RAW_SPLIT_FRIDGE_LIFE_DAYS, (int) $this->rawSplitFridgeLifeDays);
             HouseholdSettings::set(HouseholdSettings::KEY_LOW_FREEZER_STASH_PORTIONS, (int) $this->lowFreezerStashPortions);
+            HouseholdSettings::set(HouseholdSettings::KEY_DEFAULT_THAW_LEAD_TIME_HOURS, (int) $this->defaultThawLeadTimeHours);
             HouseholdSettings::set(HouseholdSettings::KEY_VARIETY_LOOKBACK_DAYS, (int) $this->varietyLookbackDays);
             HouseholdSettings::set(HouseholdSettings::KEY_PARTNER_SOLO_EFFORT_CAP, $this->partnerSoloEffortCap);
             HouseholdSettings::set(
@@ -763,6 +788,7 @@ class Settings extends Component
 
         $this->rawSplitFridgeLifeDays = trim($this->rawSplitFridgeLifeDays);
         $this->lowFreezerStashPortions = trim($this->lowFreezerStashPortions);
+        $this->defaultThawLeadTimeHours = trim($this->defaultThawLeadTimeHours);
         $this->varietyLookbackDays = trim($this->varietyLookbackDays);
 
         $this->storeSectionOrder = StoreWalk::tidy(StoreWalk::rows($this->storeSectionOrder));

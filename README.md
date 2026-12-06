@@ -25,7 +25,7 @@ Working today:
 - **The household's own rules**, on **Settings** (`/settings`): the two cooks' names,
   who cooks each night and how long they have, the shopping days and times, the prep
   block, dinner time, the plan-post, dinner-reminder and prep-reminder times, the time zone, the raw-split fridge
-  life and the low-stash warning — and how the picker leans (MM-22): how soon a
+  life, the low-stash warning and the thaw time a new freezer meal starts with (MM-25) — and how the picker leans (MM-22): how soon a
   favourite comes back round, how much time she has on her own, whether the freezer
   is kept for her solo nights and 15-minute nights, and the household's walk round
   the store, which the grocery list follows.

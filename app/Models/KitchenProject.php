@@ -48,8 +48,11 @@ class KitchenProject extends Model
     protected static function booted(): void
     {
         // Ingredients are polymorphic, so there is no foreign key for MySQL to
-        // cascade. See the same note on Recipe.
-        static::deleting(fn (self $project) => $project->ingredients()->delete());
+        // cascade. See the same note on Recipe, which is also why this returns
+        // nothing: a returned count would halt the event for later listeners.
+        static::deleting(function (self $project): void {
+            $project->ingredients()->delete();
+        });
     }
 
     /**

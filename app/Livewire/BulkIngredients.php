@@ -4,8 +4,8 @@ namespace App\Livewire;
 
 use App\Livewire\Concerns\EditsRows;
 use App\Models\BulkIngredient;
+use App\Planning\BulkPack;
 use App\Settings\HouseholdSettings;
-use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -29,13 +29,6 @@ use Livewire\Component;
 class BulkIngredients extends Component
 {
     use EditsRows;
-
-    /**
-     * The longest a raw split can be asked to keep, which is the bound the
-     * Settings page puts on the same value: past a fortnight it is not a raw
-     * split, it is a freezer item.
-     */
-    private const MAX_FRIDGE_LIFE_DAYS = 14;
 
     public function mount(): void
     {
@@ -71,8 +64,10 @@ class BulkIngredients extends Component
             $rules["rows.{$index}.fridge_life_days"] = [
                 'nullable',
                 'integer',
-                'min:1',
-                'max:'.self::MAX_FRIDGE_LIFE_DAYS,
+                // The same range as the Settings default, from the one place it
+                // is kept (MM-25).
+                'min:'.BulkPack::SHORTEST_FRIDGE_LIFE_DAYS,
+                'max:'.BulkPack::LONGEST_FRIDGE_LIFE_DAYS,
             ];
         }
 
@@ -90,7 +85,7 @@ class BulkIngredients extends Component
             'rows.*.name.max' => 'Keep the name to 120 characters or fewer.',
             'rows.*.fridge_life_days.integer' => 'Give the fridge life as a whole number of days, or leave it empty.',
             'rows.*.fridge_life_days.min' => 'A raw split has to keep for at least a day.',
-            'rows.*.fridge_life_days.max' => 'Two weeks in the fridge is not a raw split. Use 14 days or fewer.',
+            'rows.*.fridge_life_days.max' => 'Two weeks in the fridge is not a raw split. Use '.BulkPack::LONGEST_FRIDGE_LIFE_DAYS.' days or fewer.',
         ];
     }
 
@@ -218,25 +213,5 @@ class BulkIngredients extends Component
             $this->rows[$index]['name'] = trim((string) ($row['name'] ?? ''));
             $this->rows[$index]['fridge_life_days'] = trim((string) ($row['fridge_life_days'] ?? ''));
         }
-    }
-
-    /**
-     * Two rows of the same name would both pass the `unique` rule — neither is in
-     * the database yet — and then collide on the index halfway through saving.
-     */
-    private function notListedTwice(): Closure
-    {
-        return function (string $attribute, mixed $value, Closure $fail): void {
-            $name = mb_strtolower(trim((string) $value));
-            $index = (int) explode('.', $attribute)[1];
-
-            foreach ($this->rows as $other => $row) {
-                if ($other !== $index && mb_strtolower(trim((string) ($row['name'] ?? ''))) === $name) {
-                    $fail('That name is on the list twice.');
-
-                    return;
-                }
-            }
-        };
     }
 }

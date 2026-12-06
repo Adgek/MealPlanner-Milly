@@ -43,8 +43,8 @@
                                 label="Fridge life (days)"
                                 type="number"
                                 inputmode="numeric"
-                                min="1"
-                                max="14"
+                                :min="\App\Planning\BulkPack::SHORTEST_FRIDGE_LIFE_DAYS"
+                                :max="\App\Planning\BulkPack::LONGEST_FRIDGE_LIFE_DAYS"
                                 step="1"
                                 :value="$row['fridge_life_days'] ?? ''"
                             />

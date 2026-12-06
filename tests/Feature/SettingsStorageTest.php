@@ -78,6 +78,8 @@ it('offers a typed default for every starting setting', function () {
         'partner_solo_effort_cap',
         'freezer_meals_on_solo_or_chaos_nights_only',
         'store_section_order',
+        // MM-25: what a new freezer meal's thaw time starts at.
+        'default_thaw_lead_time_hours',
     ]);
 });
 
@@ -97,7 +99,9 @@ it('reads the starting settings without any rows in the table', function () {
         ->and(HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly())->toBeTrue()
         // Empty until the household writes their walk round the store down: the
         // grocery list is alphabetical by section in the meantime (MM-7).
-        ->and(HouseholdSettings::storeSectionOrder())->toBe([]);
+        ->and(HouseholdSettings::storeSectionOrder())->toBe([])
+        // A day out of the freezer: the thaw reminder the night before (MM-13).
+        ->and(HouseholdSettings::defaultThawLeadTimeHours())->toBe(24);
 });
 
 it('reads the two shopping windows as weekdays and times', function () {

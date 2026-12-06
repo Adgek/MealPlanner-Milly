@@ -61,8 +61,15 @@ class Recipe extends Model
          *
          * This is a model event, so it covers $recipe->delete() but not a mass
          * delete like Recipe::query()->delete(), which bypasses events.
+         *
+         * It returns nothing on purpose (MM-25). `deleting` is a halting event:
+         * Eloquent stops at the first listener that returns anything but null,
+         * so an arrow function handing back the delete count — 0 included —
+         * silently kept every listener registered after this one from running.
          */
-        static::deleting(fn (self $recipe) => $recipe->ingredients()->delete());
+        static::deleting(function (self $recipe): void {
+            $recipe->ingredients()->delete();
+        });
     }
 
     /**

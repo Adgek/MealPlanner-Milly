@@ -54,6 +54,8 @@ class HouseholdSettings
 
     public const KEY_STORE_SECTION_ORDER = 'store_section_order';
 
+    public const KEY_DEFAULT_THAW_LEAD_TIME_HOURS = 'default_thaw_lead_time_hours';
+
     /**
      * The starting settings from docs/decisions.md, with their defaults.
      *
@@ -135,6 +137,13 @@ class HouseholdSettings
             // Empty to begin with, because nobody can guess a store's layout —
             // then the list is alphabetical, with the odds and ends last.
             self::KEY_STORE_SECTION_ORDER => [],
+
+            // The thaw time a new freezer meal starts with on the Kitchen page,
+            // in hours (MM-25; it was a 24 written into the page). A day: out of
+            // the freezer the evening before, which is the thaw reminder MM-13
+            // sends. Each freezer meal keeps its own `thaw_lead_time_hours`, so
+            // this only pre-fills a row that does not exist yet.
+            self::KEY_DEFAULT_THAW_LEAD_TIME_HOURS => 24,
         ];
     }
 
@@ -350,6 +359,15 @@ class HouseholdSettings
     public static function lowFreezerStashPortions(): int
     {
         return (int) self::get(self::KEY_LOW_FREEZER_STASH_PORTIONS);
+    }
+
+    /**
+     * The thaw time, in hours, a new freezer meal starts with (MM-25). Only a
+     * pre-fill: a freezer meal's own thaw time is what the reminders read.
+     */
+    public static function defaultThawLeadTimeHours(): int
+    {
+        return (int) self::get(self::KEY_DEFAULT_THAW_LEAD_TIME_HOURS);
     }
 
     /**

@@ -101,3 +101,19 @@ it('keeps the whole night before across the spring and autumn clock changes', fu
         ->and(thawLines($rule->dueOn($autumn, aDate('2026-10-31')), '2026-10-31'))
         ->toBe(['Ground beef: move the frozen half from the freezer to the fridge — Sat 31 Oct 6:00 pm · for White Boy Tacos tomorrow']);
 });
+
+it('thaws a half frozen on the shopping day at the first dinner, which is when the note says it is in the freezer', function () {
+    // MM-27 review, B1: Tuesday is the two-day pack's last raw day and the tacos are
+    // on Wednesday. The thaw starts at Tuesday's dinner; the half went into the
+    // freezer at the shop, not at that dinner.
+    $splits = beefSplitOn('2026-01-11', '2026-01-13', '2026-01-14');
+    $rule = new AheadOfDinner('18:00', 'America/Toronto');
+    [$thaw] = $rule->dueOn(PrepReminders::halvesToThaw($splits), aDate('2026-01-13'));
+
+    expect($splits[0]->noteFor(aDate('2026-01-13')))->toContain('freeze half on the shopping day, Sun 11 Jan')
+        ->and($splits[0]->noteFor(aDate('2026-01-14')))->toContain('frozen on the shopping day, Sun 11 Jan')
+        ->and($splits[0]->listLabelFor(aDate('2026-01-14')))->toBe('White Boy Tacos Wed from frozen')
+        ->and($thaw->startBy->equalTo($rule->dinnerOn(aDate('2026-01-13'))))->toBeTrue()
+        ->and(thawLines([$thaw], '2026-01-13'))
+        ->toBe(['Ground beef: move the frozen half from the freezer to the fridge — Tue 13 Jan 6:00 pm · for White Boy Tacos tomorrow']);
+});

@@ -34,9 +34,11 @@ final class RawSplitPairing
      * Every split on a window, ordered by the first half's night, then pack name.
      *
      * @param  array<int, PlannedMeal>  $meals  the recipes on the window, any order
+     * @param  DateTimeInterface|null  $today  the kitchen's date, so a note never names a
+     *                                         shopping day gone by as the day to freeze (MM-27)
      * @return array<int, RawSplit>
      */
-    public static function pairs(array $meals, DateTimeInterface $shoppingDate): array
+    public static function pairs(array $meals, DateTimeInterface $shoppingDate, ?DateTimeInterface $today = null): array
     {
         $byPack = [];
         $packs = [];
@@ -61,6 +63,7 @@ final class RawSplitPairing
                     keepsRaw: $pack->keepsRawOn($shoppingDate, $using[$i + 1]->date),
                     keepsUntil: $pack->keepsRawUntil($shoppingDate),
                     shoppingDate: $shoppingDate,
+                    today: $today,
                 );
             }
         }

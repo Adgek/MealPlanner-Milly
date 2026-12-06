@@ -12,8 +12,10 @@ use App\Grocery\StoreWalk;
 use App\Models\CookScheduleNight;
 use App\Models\Ingredient;
 use App\Models\KidBackupFood;
+use App\Models\PlanNight;
 use App\Models\Recipe;
 use App\Planning\BulkPack;
+use App\Planning\CalendarDate;
 use App\Planning\PlanningRules;
 use App\Reminders\AheadOfDinner;
 use App\Settings\HouseholdSettings;
@@ -572,8 +574,9 @@ class Settings extends Component
      *
      * A pantry basic is listed under "Check you have" at the end, whatever its
      * section says, so a section only pantry basics use is never walked to and
-     * is not offered. Nor is one only a retired recipe uses: out of the vault it
-     * is never planned again (MM-15), so its aisle never reaches a list (MM-27).
+     * is not offered. Nor is one only a retired recipe uses, unless a night still to
+     * come holds that recipe (a lock keeps a retired dinner, MM-15): otherwise it is
+     * never planned again, so its aisle never reaches a list (MM-27 and its review).
      *
      * Distinct byte for byte, not under the column's collation: MySQL's
      * `utf8mb4_unicode_ci` calls "Épicerie" and "Epicerie" one value, and the list
@@ -591,7 +594,11 @@ class Settings extends Component
             ->where('store_section', '!=', '')
             ->where(fn ($query) => $query
                 ->where('ingredientable_type', '!=', (new Recipe)->getMorphClass())
-                ->orWhereIn('ingredientable_id', Recipe::query()->inTheVault()->select('id')))
+                ->orWhereIn('ingredientable_id', Recipe::query()->inTheVault()->select('id'))
+                ->orWhereIn('ingredientable_id', PlanNight::query()
+                    ->where('date', '>=', CalendarDate::today(HouseholdSettings::timeZone())->toDateString())
+                    ->whereNotNull('recipe_id')
+                    ->select('recipe_id')))
             ->selectRaw('distinct store_section collate utf8mb4_bin as store_section')
             ->pluck('store_section')
             ->all();

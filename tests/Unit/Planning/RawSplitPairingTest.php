@@ -310,3 +310,78 @@ it('leaves the first night on the fridge-life day keeping raw', function () {
         ->and($split->noteFor(aDate('2026-01-15')))
         ->toBe('Ground beef: use half, then freeze the second half for White Boy Tacos on Sat 17 Jan. Raw, it only keeps until Thu 15 Jan.');
 });
+
+/*
+ * MM-27 review, B1: when the first dinner is on the raw pack's last good day and the
+ * second is the very next night, the frozen half would have to go into the freezer
+ * after the first dinner and come out again at the same moment. So it is frozen on
+ * the shopping day instead, and thawed the evening before its night, as ever.
+ *
+ * Sunday's shop, a two-day pack: Tuesday is its last good day.
+ */
+
+/**
+ * @return RawSplit Beef Bulgogi on Tuesday, White Boy Tacos on Wednesday
+ */
+function aPairOnTheLastRawDayAndTheNextNight(?string $today = null): RawSplit
+{
+    [$split] = RawSplitPairing::pairs([
+        onNight('2026-01-13', aBeefRecipe(1, 'Beef Bulgogi')),
+        onNight('2026-01-14', aBeefRecipe(2, 'White Boy Tacos')),
+    ], aDate('2026-01-11'), $today === null ? null : aDate($today));
+
+    return $split;
+}
+
+it('freezes the half on the shopping day when the second dinner is the night after the last raw day', function () {
+    $split = aPairOnTheLastRawDayAndTheNextNight();
+
+    expect($split->keepsRaw)->toBeFalse()
+        ->and($split->firstKeepsRaw)->toBeTrue()
+        ->and($split->frozenAtTheShop)->toBeTrue()
+        ->and($split->noteFor(aDate('2026-01-13')))->toBe(
+            'Ground beef: freeze half on the shopping day, Sun 11 Jan, for White Boy Tacos on Wed 14 Jan, and use the rest. Raw, it only keeps until Tue 13 Jan.'
+        )
+        ->and($split->noteFor(aDate('2026-01-14')))->toBe(
+            'Ground beef: half of the pack frozen on the shopping day, Sun 11 Jan (the other half is for Beef Bulgogi on Tue 13 Jan). Thaw it the night before.'
+        )
+        ->and($split->listLabelFor(aDate('2026-01-13')))->toBe('Beef Bulgogi Tue')
+        ->and($split->listLabelFor(aDate('2026-01-14')))->toBe('White Boy Tacos Wed from frozen')
+        ->and(array_map(fn ($half) => $half->recipe->name, $split->halvesToThaw()))->toBe(['White Boy Tacos']);
+});
+
+it('still freezes after the first dinner when there is a night between the two', function () {
+    [$split] = RawSplitPairing::pairs([
+        onNight('2026-01-12', aBeefRecipe(1, 'Beef Bulgogi')),
+        onNight('2026-01-14', aBeefRecipe(2, 'Chili')),
+    ], aDate('2026-01-11'));
+
+    expect($split->frozenAtTheShop)->toBeFalse()
+        ->and($split->noteFor(aDate('2026-01-12')))->toStartWith('Ground beef: use half, then freeze the second half');
+});
+
+it('says "today" rather than a shopping day already gone by', function () {
+    // A hand-pick or a lock made on Monday, after Sunday's shop: Sunday cannot be the
+    // day to freeze it any more.
+    $split = aPairOnTheLastRawDayAndTheNextNight(today: '2026-01-12');
+
+    expect($split->noteFor(aDate('2026-01-13')))->toBe(
+        'Ground beef: freeze half today, for White Boy Tacos on Wed 14 Jan, and use the rest. Raw, it only keeps until Tue 13 Jan.'
+    )
+        ->and($split->noteFor(aDate('2026-01-14')))->toBe(
+            'Ground beef: half of the pack, frozen straight away (the other half is for Beef Bulgogi on Tue 13 Jan). Thaw it the night before.'
+        )
+        // On the shopping day itself, the shopping day is still the day.
+        ->and(aPairOnTheLastRawDayAndTheNextNight(today: '2026-01-11')->noteFor(aDate('2026-01-13')))
+        ->toContain('on the shopping day, Sun 11 Jan');
+
+    [$both] = RawSplitPairing::pairs([
+        onNight('2026-01-16', aBeefRecipe(1, 'Beef Bulgogi', fridgeLifeDays: 1)),
+        onNight('2026-01-17', aBeefRecipe(2, 'White Boy Tacos', fridgeLifeDays: 1)),
+    ], aDate('2026-01-14'), aDate('2026-01-15'));
+
+    expect($both->noteFor(aDate('2026-01-16')))->toBe(
+        'Ground beef: raw, it only keeps until Thu 15 Jan, so freeze it in two halves today, '
+        .'one for this dinner and one for White Boy Tacos on Sat 17 Jan. Thaw this half the night before.'
+    );
+});

@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\NightSelection;
@@ -19,6 +20,7 @@ use App\Planning\MealPlanner;
 use App\Planning\PlanningRules;
 use App\Settings\HouseholdSettings;
 use Database\Seeders\HouseholdDefaultsSeeder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -866,6 +868,27 @@ it('does not offer a section only a retired recipe uses', function () {
     Livewire::test(Settings::class)
         ->assertSee('Add Produce')
         ->assertDontSee('Add Deli');
+});
+
+it('still offers a retired recipe’s section while a lock keeps it on a plan still to come', function () {
+    // MM-27 review: a locked night keeps a retired dinner (MM-15), and its ingredients
+    // are on that window's list, so its aisle is still walked.
+    Carbon::setTestNow(Carbon::parse('2026-01-11 08:00', 'America/Toronto'));
+    theWeekIs();
+    $kept = Recipe::factory()->create(['cookable_by' => CookableBy::Both, 'effort_tier' => EffortTier::Workhorse30]);
+    Ingredient::factory()->for($kept, 'ingredientable')->create(['store_section' => 'Deli']);
+    $plan = (new MealPlanner)->planWindow();
+    (new MealPlanner)->chooseMeal($plan->nights()->orderBy('date')->first(), $kept, lock: true);
+    $kept->retire();
+
+    Livewire::test(Settings::class)->assertSee('Add Deli');
+
+    // Once that night has gone by, the aisle goes with it.
+    Carbon::setTestNow(Carbon::parse('2026-01-20 08:00', 'America/Toronto'));
+
+    Livewire::test(Settings::class)->assertDontSee('Add Deli');
+
+    Carbon::setTestNow();
 });
 
 it('offers an accented section apart from its plain spelling, as the list keeps them apart', function () {

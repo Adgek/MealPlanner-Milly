@@ -366,8 +366,10 @@ final class MealPlanner
             ->with('nights.recipe.bulkIngredients')
             ->get();
 
+        $today = $this->today();
+
         foreach ($plans as $plan) {
-            array_push($splits, ...$this->splitsOfLoaded($plan));
+            array_push($splits, ...$this->splitsOfLoaded($plan, $today));
         }
 
         return $splits;
@@ -1278,9 +1280,10 @@ final class MealPlanner
      *
      * @return array<int, RawSplit>
      */
-    private function splitsOfLoaded(Plan $plan): array
+    private function splitsOfLoaded(Plan $plan, ?CarbonImmutable $today = null): array
     {
-        return RawSplitPairing::pairs($this->plannedMealsOf($plan->nights), $plan->shopping_date);
+        // Today, so a note never names a shopping day gone by as the day to freeze (MM-27).
+        return RawSplitPairing::pairs($this->plannedMealsOf($plan->nights), $plan->shopping_date, $today ?? $this->today());
     }
 
     /**

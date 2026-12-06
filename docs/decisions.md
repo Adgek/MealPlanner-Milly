@@ -2909,13 +2909,42 @@ settled here with the reason it stays. Demo: [`docs/demos/MM-27.md`](demos/MM-27
   night *"Ground beef: half of the pack frozen on the shopping day, Wed 14 Jan (the other
   half is for Beef Bulgogi on Fri 16 Jan). Thaw it the night before."* Both list labels
   say "from frozen", and `halvesToThaw()` gives both nights a thaw.
+- **A half that has to be frozen for the very next night is frozen at the shop too**
+  (MM-27 review, B1). The first dinner on the raw pack's last good day and the second the
+  next night: the thaw starts at the first dinner, the very moment "use half, then freeze
+  the second half" put it into the freezer, and by 7 pm the board called it overdue. (The
+  first version of this ticket's demo walked into exactly that and called it the fix.)
+  Now, whenever the thaw would start at or before the first dinner
+  (`RawSplit::$frozenAtTheShop`: the nights at most `FROZEN_HALF_THAW_HOURS` worth of days
+  apart, which on a dinner time shared by every night is the same thing), the half that
+  will not keep is frozen on the shopping day: *"Ground beef: freeze half on the shopping
+  day, Sun 11 Jan, for White Boy Tacos on Wed 14 Jan, and use the rest. Raw, it only keeps
+  until Tue 13 Jan."*, the second night *"…half of the pack frozen on the shopping day, Sun
+  11 Jan (the other half is for Beef Bulgogi on Tue 13 Jan). Thaw it the night before."*,
+  the list *"White Boy Tacos Wed from frozen"*, and the thaw stays at Tuesday's dinner.
+  With a night between them, nothing changes: freeze after the first dinner, thaw the
+  evening before the second. `RawSplitPairingTest`, `SplitThawTest` (the note, the label
+  and the task agree), `RawSplitTest` (the reviewer's soup/bulgogi/tacos week, on `/plan`,
+  the list and the board).
+- **A shopping day gone by is not named as the day to freeze.** A hand-pick or lock made
+  after the shop reads *"freeze half today"* / *"freeze it in two halves today"*, and the
+  second night *"half of the pack, frozen straight away"*. The splits carry the kitchen's
+  date when they are read (`MealPlanner::today()`, once per read). On the shopping day
+  itself it is still "the shopping day, Sun 11 Jan".
 - **Halves in different units are two lines that name each other.** Units never convert
   (MM-7), so a pound and 500 g stay two lines; each now says whose the other half is:
   `Ground beef — 1 lb (Beef Bulgogi Mon, one pack with White Boy Tacos Tue)` and
   `Ground beef — 500 g (White Boy Tacos Tue, one pack with Beef Bulgogi Mon)`
-  (`GroceryBasket::splitLabel()`). One unit, one line, nothing added. As with MM-11's
-  labels, a stored list whose halves already differ in unit is relabelled once on its next
-  read, which stamps `grocery_list_changed_at`; accepted for the same reason.
+  (`GroceryBasket::splitLabel()`). One unit, one line, nothing added.
+- **What ships relabels some stored lists once, and that shows the after-the-shop warning
+  once.** Two of the labels above are new: the ", one pack with …" on halves in different
+  units, and " from frozen" on the *first* half when a pack is frozen on the shopping day.
+  A stored list that already has either relabels on its next read, which stamps
+  `grocery_list_changed_at`; on a window already shopped and not yet over, `/plan`, `--text`
+  and the Slack post then say *"The plan changed after the shop. Anything unticked may still
+  need buying."* once, for a list whose amounts did not move. Accepted, as MM-11 accepted
+  its own relabel: it happens once per list, and a "the meals moved" change has always
+  stamped. Ticks are kept, because no amount grew.
 - **`/plan` reads the window once per click, for the list.** The sentences after an
   override, a return to the week and a re-roll only need the meal, the cook and the time,
   never the split note, so they use `MealPlanner::nightPick()` (no window read) instead of
@@ -2993,7 +3022,9 @@ settled here with the reason it stays. Demo: [`docs/demos/MM-27.md`](demos/MM-27
 - **The sections offered are the ones a list can show.** Kitchen projects' sections are
   offered (MM-12 put their ingredients on the list), and the page now says *"Your recipes
   and kitchen projects use these"*; a section only a retired recipe uses is not, since
-  that recipe is never planned again. They are distinct byte for byte
+  that recipe is never planned again — unless a night still to come holds it (a lock keeps
+  a retired dinner, and its ingredients are on that list), in which case it is offered
+  until that night has gone by (MM-27 review). They are distinct byte for byte
   (`collate utf8mb4_bin`), so "Épicerie" and "Epicerie", two headings to the list, are two
   buttons, and `GrocerySectionOrder::unnamed()` folds the rest the list's way.
 - **`/recipes/bulk-ingredients` says what a save does:** *"Split notes and list labels on

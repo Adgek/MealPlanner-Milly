@@ -503,3 +503,38 @@ it('reads the strength of the preference from Settings', function () {
 
     expect($tacosOnTuesday)->toBeLessThan(17);
 });
+
+it('freezes the half at the shop when the tacos are the night after the last raw day, and thaws it then', function () {
+    // MM-27 review, B1, as the reviewer found it: soup Monday, bulgogi Tuesday (the
+    // two-day pack's last raw day), tacos Wednesday by hand. The note, the list and
+    // the tablet agree: frozen on Sunday, out of the freezer by Tuesday's dinner.
+    aPlannedWindowOf(aSplitDinner('Lentil soup', beef: false), aSplitDinner('Beef Bulgogi'), aSplitDinner('White Boy Tacos'));
+    $plan = Plan::query()->sole();
+
+    expect(theExplanations($plan))->toBe([
+        '',
+        'Ground beef: freeze half on the shopping day, Sun 11 Jan, for White Boy Tacos on Wed 14 Jan, and use the rest. Raw, it only keeps until Tue 13 Jan.',
+        'Ground beef: half of the pack frozen on the shopping day, Sun 11 Jan (the other half is for Beef Bulgogi on Tue 13 Jan). Thaw it the night before.',
+    ])
+        ->and((new GroceryListBuilder)->textFor($plan))
+        ->toContain('[ ] Ground beef — 2 lb (Beef Bulgogi Tue, White Boy Tacos Wed from frozen)');
+
+    theKitchenClockSays('2026-01-13 09:00');
+
+    Livewire::test(KitchenDashboard::class)
+        ->assertSeeInOrder([
+            'Prep today',
+            'Ground beef: move the frozen half from the freezer to the fridge',
+            'Start by 6:00 pm · for White Boy Tacos tomorrow',
+        ]);
+});
+
+it('says to freeze it today when the hand-pick is made after the shop', function () {
+    $plan = aPlannedWindowOf(aSplitDinner('Lentil soup', beef: false), aSplitDinner('Beef Bulgogi'), aSplitDinner('Stir fry', beef: false));
+
+    theKitchenClockSays('2026-01-12 09:00');
+    (new MealPlanner)->chooseMeal(theNight($plan, 2), aSplitDinner('White Boy Tacos'));
+
+    expect(theExplanations($plan)[1])
+        ->toBe('Ground beef: freeze half today, for White Boy Tacos on Wed 14 Jan, and use the rest. Raw, it only keeps until Tue 13 Jan.');
+});

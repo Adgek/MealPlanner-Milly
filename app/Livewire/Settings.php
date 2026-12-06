@@ -33,6 +33,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -161,9 +162,9 @@ class Settings extends Component
     public ?string $walkNote = null;
 
     /**
-     * The Slack channel the plan and the reminders go to (MM-31), as tidied by
-     * SlackChannel. It opens on the channel in use, which is the .env one until a
-     * channel is saved here; cleared and saved, it goes back to the .env one.
+     * The Slack channel saved here (MM-31), as tidied by SlackChannel. Empty means
+     * the one in .env, which the field shows as its placeholder; it stays empty on
+     * save, so it keeps following .env (MM-31 review, B2).
      */
     public string $slackChannel = '';
 
@@ -173,8 +174,11 @@ class Settings extends Component
      * that might is checked by Slack once the page has drawn (wire:init), so the
      * page never waits on Slack.
      *
+     * Locked: only Slack's answer, on the server, may say Slack is connected.
+     *
      * @var array<string, mixed>|null
      */
+    #[Locked]
     public ?array $slackStatus = null;
 
     /**
@@ -182,6 +186,7 @@ class Settings extends Component
      *
      * @var array{ok: bool, message: string}|null
      */
+    #[Locked]
     public ?array $slackTestPost = null;
 
     /**
@@ -238,7 +243,7 @@ class Settings extends Component
         $this->partnerSoloEffortCap = HouseholdSettings::partnerSoloEffortCap()->value;
         $this->freezerMealsOnSoloOrChaosNightsOnly = HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly();
         $this->storeSectionOrder = HouseholdSettings::storeSectionOrder();
-        $this->slackChannel = HouseholdSettings::slackChannel();
+        $this->slackChannel = HouseholdSettings::savedSlackChannel();
         $this->slackStatus = SlackBot::setUpProblem()?->toArray();
     }
 
@@ -438,6 +443,8 @@ class Settings extends Component
         $this->tidyInput();
         $this->validate();
 
+        $channelBefore = HouseholdSettings::slackChannel();
+
         DB::transaction(function (): void {
             HouseholdSettings::set(HouseholdSettings::KEY_COOK_NAMES, [
                 CookAssignment::Me->value => $this->cookNames[CookAssignment::Me->value],
@@ -480,8 +487,7 @@ class Settings extends Component
             $this->saveTheWeek();
         });
 
-        // Cleared, it is the .env channel again: show that one.
-        $this->slackChannel = HouseholdSettings::slackChannel();
+        $this->staleSlackStatusFor($channelBefore);
 
         $this->saved = true;
     }
@@ -891,6 +897,25 @@ class Settings extends Component
     }
 
     /**
+     * What the status said about the bot and the channel was about the old one, once
+     * another is saved. Say so rather than calling Slack from Save, which must work
+     * with Slack down.
+     */
+    private function staleSlackStatusFor(string $channelBefore): void
+    {
+        $channel = HouseholdSettings::slackChannel();
+        $status = $this->slackConnection();
+
+        if ($channel === $channelBefore || $status === null || ! $status->connected()) {
+            return;
+        }
+
+        $this->slackStatus = $status->withChannel(null, $channel === ''
+            ? 'No channel is set now: name it below.'
+            : 'The channel is now '.$channel.'. Press Check connection to see whether the bot is in it.')->toArray();
+    }
+
+    /**
      * The status, as the page draws it, or null before Slack has answered.
      */
     public function slackConnection(): ?SlackConnection
@@ -908,10 +933,18 @@ class Settings extends Component
 
         return 'Where the plan and the reminders go: the name as Slack shows it, like #meal-plan, or the channel’s ID. '
             .'The bot has to be in it: in Slack, open the channel and type /invite @ and the bot’s name. '
-            .'Clear it to go back to SLACK_BOT_USER_DEFAULT_CHANNEL in .env, '
+            .'Left empty, they go to SLACK_BOT_USER_DEFAULT_CHANNEL in .env, '
             .($fromEnv !== ''
                 ? 'which is '.$fromEnv.'.'
                 : 'which is empty. (Quote it there, as in "#meal-plan": an unquoted # starts a comment in .env.)');
+    }
+
+    /**
+     * The field's placeholder: the .env channel it falls back to, or an example.
+     */
+    public function slackChannelPlaceholder(): string
+    {
+        return HouseholdSettings::slackChannelFromEnv() ?: '#meal-plan';
     }
 
     /**

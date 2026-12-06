@@ -20,7 +20,9 @@ it('tidies a channel name into the spelling Slack shows', function (string $type
 
 it('keeps a channel id as Slack wrote it', function () {
     expect(SlackChannel::tidy(' C024BE91L '))->toBe('C024BE91L')
-        ->and(SlackChannel::tidy('G0ABCDEFGH'))->toBe('G0ABCDEFGH');
+        ->and(SlackChannel::tidy('G0ABCDEFGH'))->toBe('G0ABCDEFGH')
+        // Typed with a # in front, it is still the id, not a name in lowercase.
+        ->and(SlackChannel::tidy('#C024BE91L'))->toBe('C024BE91L');
 });
 
 it('leaves an empty channel empty, which means the one in .env', function (?string $typed) {

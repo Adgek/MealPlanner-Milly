@@ -27,7 +27,7 @@ function theSwitchAnswers(array $slack = ['ok' => true, 'ts' => '1768089600.0001
 {
     $pings = new ArrayObject;
 
-    Http::swap(new Factory);
+    Http::swap((new Factory)->preventStrayRequests());
 
     Http::fake([
         SlackBot::ENDPOINT => Http::response($slack),
@@ -43,7 +43,7 @@ function theSwitchAnswers(array $slack = ['ok' => true, 'ts' => '1768089600.0001
 
 function theSwitchIsUnreachable(): void
 {
-    Http::swap(new Factory);
+    Http::swap((new Factory)->preventStrayRequests());
 
     Http::fake([
         SlackBot::ENDPOINT => Http::response(['ok' => true, 'ts' => '1768089600.000100']),
@@ -99,7 +99,7 @@ it('does not ping when the post did not go out, so the switch raises the alarm',
 });
 
 it('does not ping for a post Slack never confirmed', function () {
-    Http::swap(new Factory);
+    Http::swap((new Factory)->preventStrayRequests());
     Http::fake([
         SlackBot::ENDPOINT => fn () => Http::failedConnection('cURL error 28: Operation timed out after 15001 milliseconds with 0 bytes received'),
         PING_URL => Http::response('OK'),
@@ -194,7 +194,7 @@ it('refuses a placeholder ping URL in a sentence, and the post still goes out', 
 });
 
 it('never writes the secret ping URL into the log when the check cannot be reached', function () {
-    Http::swap(new Factory);
+    Http::swap((new Factory)->preventStrayRequests());
     Http::fake([
         SlackBot::ENDPOINT => Http::response(['ok' => true, 'ts' => '1768089600.000100']),
         PING_URL => fn () => Http::failedConnection('cURL error 28: Connection timed out after 10001 milliseconds (see https://curl.haxx.se/libcurl/c/libcurl-errors.html) for '.PING_URL),

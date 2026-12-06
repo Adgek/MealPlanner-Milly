@@ -161,9 +161,10 @@ class HouseholdSettings
             self::KEY_RAW_SPLIT_PREFERENCE => PlanningRules::STARTING_RAW_SPLIT_PREFERENCE,
 
             // The Slack channel the plan and the reminders go to (MM-31). Empty
-            // means the one in .env, SLACK_BOT_USER_DEFAULT_CHANNEL, so a household
-            // already posting keeps posting where it did until it saves another
-            // here. The bot token is not a setting: it stays in .env.
+            // means the one in .env, SLACK_BOT_USER_DEFAULT_CHANNEL, for as long as
+            // it stays empty: a household already posting keeps posting where it did
+            // until it names another here. The bot token is not a setting: it stays
+            // in .env.
             self::KEY_SLACK_CHANNEL => '',
         ];
     }
@@ -451,13 +452,19 @@ class HouseholdSettings
      */
     public static function slackChannel(): string
     {
-        $saved = SlackChannel::tidy(is_string($stored = self::get(self::KEY_SLACK_CHANNEL)) ? $stored : '');
+        return self::savedSlackChannel() ?: self::slackChannelFromEnv();
+    }
 
-        if ($saved !== '') {
-            return $saved;
-        }
+    /**
+     * The channel saved on the Settings page, or "" when none is, which means the
+     * one in .env. The page shows this, so an empty field stays empty and keeps
+     * following .env however often the page is saved (MM-31 review, B2).
+     */
+    public static function savedSlackChannel(): string
+    {
+        $stored = self::get(self::KEY_SLACK_CHANNEL);
 
-        return self::slackChannelFromEnv();
+        return SlackChannel::tidy(is_string($stored) ? $stored : '');
     }
 
     /**

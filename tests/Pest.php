@@ -397,7 +397,7 @@ function slackIsSetUp(): void
 function postPlanSlackAnswers(array $body, int $status = 200): void
 {
     // Fakes stack, and the first one that matches wins, so start from a clean factory.
-    Http::swap(new Factory);
+    Http::swap((new Factory)->preventStrayRequests());
 
     Http::fake([
         SlackBot::ENDPOINT => Http::response($body, $status),
@@ -421,7 +421,7 @@ function slackAnswersInTurn(mixed ...$answers): ArrayObject
     $sent = new ArrayObject;
     $answers = array_values($answers);
 
-    Http::swap(new Factory);
+    Http::swap((new Factory)->preventStrayRequests());
 
     Http::fake([
         SlackBot::ENDPOINT => function (Request $request) use (&$answers, $sent) {

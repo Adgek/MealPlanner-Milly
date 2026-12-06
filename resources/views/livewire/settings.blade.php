@@ -267,7 +267,7 @@
                 autocomplete="off"
                 autocapitalize="none"
                 spellcheck="false"
-                placeholder="#meal-plan"
+:placeholder="$this->slackChannelPlaceholder()"
                 :hint="$this->slackChannelHint()"
             />
 

@@ -75,7 +75,7 @@ beforeEach(function () {
         'alerts.missed_backup_ping_url' => null,
     ]);
 
-    Http::swap(new Factory);
+    Http::swap((new Factory)->preventStrayRequests());
     Http::fake([BACKUP_PING_URL => Http::response('OK')]);
     Cache::forget(BackupCommand::CHECKED_IN_ON);
 
@@ -199,7 +199,7 @@ it('tells the missed-backup check once a day, once the backup is off the machine
 it('tries the check-in again on the next run when the check could not be reached', function () {
     config(['alerts.missed_backup_ping_url' => BACKUP_PING_URL]);
 
-    Http::swap(new Factory);
+    Http::swap((new Factory)->preventStrayRequests());
     Http::fake([BACKUP_PING_URL => fn () => Http::failedConnection('cURL error 6: Could not resolve host')]);
 
     [$status, $output] = backupRun(['--if-due' => true]);
@@ -208,7 +208,7 @@ it('tries the check-in again on the next run when the check could not be reached
         ->and($output)->toContain('could not be reached')
         ->and($output)->toContain('The backup itself is fine');
 
-    Http::swap(new Factory);
+    Http::swap((new Factory)->preventStrayRequests());
     Http::fake([BACKUP_PING_URL => Http::response('OK')]);
 
     theKitchenClockSays('2026-01-11 03:45:00');

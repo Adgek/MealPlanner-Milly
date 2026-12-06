@@ -100,7 +100,7 @@ final class SlackConnection
             );
         }
 
-        if (! is_array($body) || ! array_key_exists('ok', $body)) {
+        if (! self::readable($body)) {
             return new self(
                 self::TROUBLE,
                 'Slack’s answer could not be read, so the connection could not be checked.',
@@ -109,8 +109,8 @@ final class SlackConnection
         }
 
         if ($body['ok'] === true) {
-            $bot = trim((string) ($body['user'] ?? '')) ?: 'the bot';
-            $workspace = trim((string) ($body['team'] ?? '')) ?: 'its';
+            $bot = trim($body['user'] ?? '') ?: 'the bot';
+            $workspace = trim($body['team'] ?? '') ?: 'its';
 
             return new self(
                 self::CONNECTED,
@@ -120,7 +120,7 @@ final class SlackConnection
             );
         }
 
-        $code = (string) ($body['error'] ?? 'unknown_error');
+        $code = $body['error'] ?? 'unknown_error';
 
         if (! array_key_exists($code, self::REJECTIONS)) {
             return new self(
@@ -139,6 +139,28 @@ final class SlackConnection
             sprintf('Token rejected: Slack did not accept the bot token in .env (%s).', $code),
             $fix.self::AFTER_EDITING_ENV,
         );
+    }
+
+    /**
+     * Is this Slack's own answer, in the shapes Slack sends? A proxy or a broken
+     * answer can be valid JSON with a list where a name should be; that is trouble
+     * to report, not a string to make of it (MM-31 review).
+     *
+     * @phpstan-assert-if-true array{ok: bool, error?: string, user?: string, team?: string} $body
+     */
+    private static function readable(mixed $body): bool
+    {
+        if (! is_array($body) || ! is_bool($body['ok'] ?? null)) {
+            return false;
+        }
+
+        foreach (['error', 'user', 'team'] as $key) {
+            if (array_key_exists($key, $body) && ! is_string($body[$key])) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

@@ -218,7 +218,7 @@ it('keeps the claim when Slack never answers, so nothing is sent twice on a gues
     postPlanVault();
 
     $attempts = 0;
-    Http::swap(new Factory);
+    Http::swap((new Factory)->preventStrayRequests());
     Http::fake([
         SlackBot::ENDPOINT => function () use (&$attempts) {
             $attempts++;

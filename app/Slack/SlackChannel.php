@@ -31,17 +31,16 @@ final class SlackChannel
     /**
      * One spelling for a channel: "#meal-plan", however it was typed. Names are
      * lowercase in Slack, so "#Meal-Plan" is the same channel. An id is kept as it
-     * is. Nothing at all (or a lone #) is "", which means the channel in .env.
+     * is, without a # typed in front of it. Nothing at all (or a lone #) is "",
+     * which means the channel in .env.
      */
     public static function tidy(?string $typed): string
     {
-        $typed = trim((string) $typed);
+        $name = ltrim(trim((string) $typed), '#');
 
-        if (preg_match(self::ID, $typed) === 1) {
-            return $typed;
+        if (preg_match(self::ID, $name) === 1) {
+            return $name;
         }
-
-        $name = ltrim($typed, '#');
 
         return $name === '' ? '' : '#'.mb_strtolower($name);
     }

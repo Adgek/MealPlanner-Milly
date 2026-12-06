@@ -6,6 +6,7 @@ use App\Settings\HouseholdSettings;
 use App\Slack\Exceptions\PlanNotPosted;
 use App\Slack\Exceptions\PlanPostUnconfirmed;
 use App\Slack\Exceptions\SlackNotConfigured;
+use Carbon\CarbonImmutable;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\ConnectTimeoutException;
 use Illuminate\Http\Client\ConnectionException;
@@ -48,7 +49,19 @@ final class SlackBot
      * How many pages of the bot's channels to read before giving up. A household bot
      * is in a handful; 5 pages of 200 is far past that.
      */
-    private const MOST_CHANNEL_PAGES = 5;
+    public const MOST_CHANNEL_PAGES = 5;
+
+    /**
+     * The whole connection check, every call in it, in seconds (MM-31 review). The
+     * page runs it as it opens, and Livewire queues a Save behind it, so a slow
+     * Slack must not hold the household up for a minute.
+     */
+    public const CHECK_SECONDS = 8;
+
+    /**
+     * Not worth starting another call with less than this left of the budget.
+     */
+    private const LEAST_SECONDS_FOR_A_CALL = 1;
 
     /**
      * The longest text the post sends. Slack takes about 40,000 characters in one
@@ -303,7 +316,7 @@ final class SlackBot
         }
 
         if ($body['ok'] !== true) {
-            $code = (string) ($body['error'] ?? 'unknown_error');
+            $code = is_string($body['error'] ?? null) ? $body['error'] : 'unknown_error';
 
             throw new PlanNotPosted(
                 self::REFUSALS[$code] ?? sprintf('Slack did not post %s (%s).', $what, $code),
@@ -311,13 +324,14 @@ final class SlackBot
             );
         }
 
-        return (string) ($body['ts'] ?? '');
+        return is_scalar($body['ts'] ?? null) ? (string) $body['ts'] : '';
     }
 
     /**
      * Is Slack working? (MM-31) The token is judged by its shape first, so a missing
      * one or the placeholder costs no call. Then `auth.test` says who the bot is, and
-     * `users.conversations` whether it is in the channel, when Slack will say.
+     * `users.conversations` whether it is in the channel, when Slack will say. The
+     * whole check gets CHECK_SECONDS, however many calls it makes.
      *
      * Nothing here throws: whatever happens is a sentence for the Settings page.
      */
@@ -329,8 +343,10 @@ final class SlackBot
             return $notSetUp;
         }
 
+        $deadline = self::now() + self::CHECK_SECONDS;
+
         try {
-            $response = $this->ask(self::AUTH_TEST);
+            $response = $this->ask(self::AUTH_TEST, $deadline);
         } catch (ConnectionException) {
             return SlackConnection::unreachable();
         }
@@ -341,7 +357,7 @@ final class SlackBot
             return $status;
         }
 
-        return $this->withTheChannel($status);
+        return $this->withTheChannel($status, $deadline);
     }
 
     /**
@@ -362,9 +378,11 @@ final class SlackBot
     }
 
     /**
-     * What Slack says about the bot and the channel, on a connected status.
+     * What Slack says about the bot and the channel, on a connected status: true or
+     * false only when Slack said so, null whenever it did not (a missing scope, a
+     * refusal, an answer that is not Slack's, more pages than the cap, no time left).
      */
-    private function withTheChannel(SlackConnection $status): SlackConnection
+    private function withTheChannel(SlackConnection $status, float $deadline): SlackConnection
     {
         $channel = self::channel();
         $bot = $status->bot ?? 'the bot';
@@ -373,63 +391,99 @@ final class SlackBot
             return $status->withChannel(null, 'No channel is set yet: name it below.');
         }
 
+        $notInTime = 'Slack did not say in time whether the bot is in '.$channel.'. Send a test post to find out.';
         $conversations = [];
         $cursor = null;
 
-        try {
-            for ($page = 0; $page < self::MOST_CHANNEL_PAGES; $page++) {
-                $response = $this->ask(self::BOT_CHANNELS, array_filter([
+        for ($page = 0; $page < self::MOST_CHANNEL_PAGES; $page++) {
+            if ($deadline - self::now() < self::LEAST_SECONDS_FOR_A_CALL) {
+                return $status->withChannel(null, $notInTime);
+            }
+
+            try {
+                $response = $this->ask(self::BOT_CHANNELS, $deadline, array_filter([
                     'types' => 'public_channel,private_channel',
                     'exclude_archived' => 'true',
                     'limit' => 200,
                     'cursor' => $cursor,
                 ]));
-
-                $body = $response->json();
-
-                if (! $response->successful() || ! is_array($body) || ($body['ok'] ?? null) !== true) {
-                    $code = is_array($body) ? (string) ($body['error'] ?? 'HTTP '.$response->status()) : 'HTTP '.$response->status();
-
-                    return $status->withChannel(null, $code === 'missing_scope'
-                        ? 'Slack will not say whether the bot is in '.$channel.' without the channels:read scope, which posting does not need. Send a test post: Slack refuses it if the bot is not in the channel.'
-                        : 'Slack did not say whether the bot is in '.$channel.' ('.$code.'). Send a test post to find out.');
-                }
-
-                $conversations = [...$conversations, ...array_values((array) ($body['channels'] ?? []))];
-
-                if (SlackChannel::isAmong($channel, $conversations)) {
-                    return $status->withChannel(true, 'The bot is in '.$channel.', so the plan and the reminders can land there.');
-                }
-
-                $cursor = (string) ($body['response_metadata']['next_cursor'] ?? '');
-
-                if ($cursor === '') {
-                    break;
-                }
+            } catch (ConnectionException) {
+                return $status->withChannel(null, 'Slack did not say whether the bot is in '.$channel.'. Send a test post to find out.');
             }
-        } catch (ConnectionException) {
-            return $status->withChannel(null, 'Slack did not say whether the bot is in '.$channel.'. Send a test post to find out.');
+
+            $body = $response->json();
+            $readable = is_array($body)
+                && is_bool($body['ok'] ?? null)
+                && (! array_key_exists('error', $body) || is_string($body['error']))
+                && (! array_key_exists('needed', $body) || is_string($body['needed']))
+                && (! array_key_exists('channels', $body) || is_array($body['channels']))
+                && (! array_key_exists('response_metadata', $body) || is_array($body['response_metadata']))
+                && is_string($body['response_metadata']['next_cursor'] ?? '');
+
+            if (! $readable || $body['ok'] !== true) {
+                $code = match (true) {
+                    ! $readable => 'an answer that could not be read',
+                    isset($body['error']) => $body['error'],
+                    default => 'HTTP '.$response->status(),
+                };
+
+                if ($code === 'missing_scope') {
+                    $needed = trim($body['needed'] ?? '') ?: 'channels:read';
+
+                    return $status->withChannel(null, 'Slack will not say whether the bot is in '.$channel.' without the '.$needed
+                        .' scope, which posting does not need. Send a test post: Slack refuses it if the bot is not in the channel.');
+                }
+
+                return $status->withChannel(null, 'Slack did not say whether the bot is in '.$channel.' ('.$code.'). Send a test post to find out.');
+            }
+
+            $conversations = [...$conversations, ...array_values($body['channels'] ?? [])];
+
+            if (SlackChannel::isAmong($channel, $conversations)) {
+                return $status->withChannel(true, 'The bot is in '.$channel.', so the plan and the reminders can land there.');
+            }
+
+            $cursor = $body['response_metadata']['next_cursor'] ?? '';
+
+            if ($cursor === '') {
+                return $status->withChannel(false, sprintf(
+                    'Slack does not list %s among the bot’s channels. In Slack, open the channel and type /invite @%s, or check the channel’s name below.',
+                    $channel,
+                    $bot,
+                ));
+            }
         }
 
-        return $status->withChannel(false, sprintf(
-            'Slack does not list %s among the bot’s channels. In Slack, open the channel and type /invite @%s, or check the channel’s name below.',
+        // Pages left unread: the channel may be on one of them.
+        return $status->withChannel(null, sprintf(
+            'Slack lists more of the bot’s channels than this page reads, and %s was not among the first %d. Send a test post to find out.',
             $channel,
-            $bot,
+            self::MOST_CHANNEL_PAGES * 200,
         ));
     }
 
     /**
-     * One read-only call to Slack's Web API with the bot token: short timeouts, so a
-     * Settings page waiting on a slow Slack is not held for long.
+     * One read-only call to Slack's Web API with the bot token, in whatever is left
+     * of the check's time.
      *
      * @param  array<string, mixed>  $query
      */
-    private function ask(string $endpoint, array $query = []): Response
+    private function ask(string $endpoint, float $deadline, array $query = []): Response
     {
+        $left = max(self::LEAST_SECONDS_FOR_A_CALL, $deadline - self::now());
+
         return Http::withToken(self::token())
             ->acceptJson()
-            ->connectTimeout(5)
-            ->timeout(10)
+            ->connectTimeout(min(5, $left))
+            ->timeout($left)
             ->get($endpoint, $query);
+    }
+
+    /**
+     * The clock the check's budget runs on, in seconds. Carbon's, so a test can move it.
+     */
+    private static function now(): float
+    {
+        return (float) CarbonImmutable::now()->format('U.u');
     }
 }

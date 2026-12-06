@@ -78,6 +78,18 @@ it('says an answer it cannot read is not Slack’s', function () {
         ->toBe('Slack’s answer could not be read, so the connection could not be checked.');
 });
 
+it('says Slack had trouble when its answer has the right keys and the wrong shapes', function (array $body) {
+    $status = SlackConnection::fromAuthTest(200, $body);
+
+    expect($status->state)->toBe(SlackConnection::TROUBLE)
+        ->and($status->headline)->toBe('Slack’s answer could not be read, so the connection could not be checked.');
+})->with([
+    'an error that is a list' => [['ok' => false, 'error' => ['invalid_auth']]],
+    'a bot name that is a list' => [['ok' => true, 'team' => 'Krebs Kitchen', 'user' => ['milly']]],
+    'a workspace that is a number' => [['ok' => true, 'team' => 42, 'user' => 'milly']],
+    'an ok that is not a yes or a no' => [['ok' => 'yes', 'user' => 'milly']],
+]);
+
 it('passes on an error it does not know, by its code', function () {
     expect(SlackConnection::fromAuthTest(200, ['ok' => false, 'error' => 'ratelimited'])->headline)
         ->toBe('Slack would not check the token (ratelimited).');

@@ -216,11 +216,11 @@ Laravel reads `.env` on each run, so nothing needs restarting. Until the token i
 every command that would post says so in one sentence and sends nothing, and the Settings
 page says which `.env` line to add.
 
-The channel in `.env`, `SLACK_BOT_USER_DEFAULT_CHANNEL`, is only the starting point
-(MM-31): the Settings page opens on it, and the first save writes the channel to Settings,
-which wins from then on. Clear the field and save to go back to the `.env` one. If you use
-it, **quote it**, as in `"#meal-plan"`: an unquoted `#` starts a comment in `.env`, and the
-channel would be read as empty.
+The channel in `.env`, `SLACK_BOT_USER_DEFAULT_CHANNEL`, is only the fallback (MM-31):
+while the Channel field on the Settings page is empty, the posts go there, and the field
+shows it greyed out. A channel typed into the field and saved wins from then on; empty the
+field and save to follow `.env` again. If you use it, **quote it**, as in `"#meal-plan"`:
+an unquoted `#` starts a comment in `.env`, and the channel would be read as empty.
 
 **Trying it.** `--dry-run` prints the post exactly as it would be sent, and needs no token.
 `--now` sends the next window's plan at once, and `--shopping-date=YYYY-MM-DD` sends the

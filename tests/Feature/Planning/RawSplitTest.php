@@ -529,12 +529,47 @@ it('freezes the half at the shop when the tacos are the night after the last raw
         ]);
 });
 
-it('says to freeze it today when the hand-pick is made after the shop', function () {
+it('says the same about a split whatever day it is read', function () {
+    // MM-27 re-review, B2: the note named "today" from the day it was read, so a split
+    // planned before the shop told the household on Monday and Tuesday to "freeze half
+    // today", beside the tablet's "take it out at 6:00 pm".
+    $plan = aPlannedWindowOf(aSplitDinner('Lentil soup', beef: false), aSplitDinner('Beef Bulgogi'), aSplitDinner('White Boy Tacos'));
+    $sunday = theExplanations($plan);
+
+    foreach (['2026-01-12 09:00', '2026-01-13 09:00', '2026-01-13 19:00', '2026-01-14 09:00'] as $moment) {
+        theKitchenClockSays($moment);
+
+        expect(theExplanations($plan))->toBe($sunday, "Read at {$moment}");
+    }
+
+    theKitchenClockSays('2026-01-13 09:00');
+
+    Livewire::test(KitchenDashboard::class)
+        ->assertSee('Ground beef: freeze half on the shopping day, Sun 11 Jan, for White Boy Tacos on Wed 14 Jan, and use the rest.')
+        ->assertSee('Ground beef: move the frozen half from the freezer to the fridge')
+        ->assertDontSee('today, for White Boy Tacos');
+});
+
+it('warns, and gives no thaw, when the next night is hand-picked after the shop it had to be frozen at', function () {
     $plan = aPlannedWindowOf(aSplitDinner('Lentil soup', beef: false), aSplitDinner('Beef Bulgogi'), aSplitDinner('Stir fry', beef: false));
 
     theKitchenClockSays('2026-01-12 09:00');
     (new MealPlanner)->chooseMeal(theNight($plan, 2), aSplitDinner('White Boy Tacos'));
 
-    expect(theExplanations($plan)[1])
-        ->toBe('Ground beef: freeze half today, for White Boy Tacos on Wed 14 Jan, and use the rest. Raw, it only keeps until Tue 13 Jan.');
+    $notes = theExplanations($plan);
+
+    expect($notes[1])->toBe(
+        'Ground beef: use half. The other half will not have kept for White Boy Tacos on Wed 14 Jan: raw, it only keeps until Tue 13 Jan, and the pair was planned after the shopping day, Sun 11 Jan, when it had to be frozen.'
+    )
+        ->and($notes[2])->toContain('will not have kept raw')
+        ->and((new GroceryListBuilder)->textFor($plan->refresh()))->toContain('Ground beef — 2 lb (Beef Bulgogi Tue, White Boy Tacos Wed)');
+
+    // Read a day later, it says the same, and the tablet has nothing to thaw.
+    theKitchenClockSays('2026-01-13 09:00');
+
+    expect(theExplanations($plan))->toBe($notes);
+
+    Livewire::test(KitchenDashboard::class)
+        ->assertDontSee('move the frozen half')
+        ->assertSee('The other half will not have kept for White Boy Tacos on Wed 14 Jan');
 });

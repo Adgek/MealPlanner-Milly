@@ -2926,11 +2926,32 @@ settled here with the reason it stays. Demo: [`docs/demos/MM-27.md`](demos/MM-27
   evening before the second. `RawSplitPairingTest`, `SplitThawTest` (the note, the label
   and the task agree), `RawSplitTest` (the reviewer's soup/bulgogi/tacos week, on `/plan`,
   the list and the board).
-- **A shopping day gone by is not named as the day to freeze.** A hand-pick or lock made
-  after the shop reads *"freeze half today"* / *"freeze it in two halves today"*, and the
-  second night *"half of the pack, frozen straight away"*. The splits carry the kitchen's
-  date when they are read (`MealPlanner::today()`, once per read). On the shopping day
-  itself it is still "the shopping day, Sun 11 Jan".
+- **What a split says never depends on the day it is read** (MM-27 re-review, B2,
+  replacing the first fix's "freeze half today"). That wording was worked out from the
+  date the note was read, so every split frozen at the shop said "freeze half today" on
+  every day after the shop, beside the tablet's "take it out at 6:00 pm" — B1 again — and
+  `milly:reminders` worded each future day's post against the real today. Now:
+  - **the note always names the day** — the shopping day, or the first dinner — whatever
+    day it is read on, in `/plan`, on the board, in Slack and in the preview;
+  - **a split that came about too late gives no freeze instruction.** `plan_nights` now
+    records `meal_chosen_on`, the kitchen's date a night's dinner was last chosen, stamped
+    by the model whenever `selection`, `recipe_id` or `freezer_item_id` changes, so no
+    path (plan, re-roll, hand-pick, re-pick, override) can forget it; null for older rows,
+    read as "in time". A split is as old as the later of its two dinners. When that is
+    after the day its half had to go into the freezer — the shopping day for a pack frozen
+    at the shop, the first dinner's day otherwise — nobody could have frozen it
+    (`RawSplit::$tooLateToFreeze`): the notes say plainly *"Ground beef: use half. The
+    other half will not have kept for White Boy Tacos on Wed 14 Jan: raw, it only keeps
+    until Tue 13 Jan, and the pair was planned after the shopping day, Sun 11 Jan, when it
+    had to be frozen."* and *"…will not have kept raw (only until Tue 13 Jan), and it was
+    not frozen. Check it, or buy fresh."* (or *"Neither half will have kept"* when both
+    are past). No thaw task, and the list label has no "from frozen". This covers the
+    re-review's should-fix too: a next-night hand-pick made on the first dinner's own day.
+  - Recording the date is the only way to know a half "was never frozen": reading it off
+    today cannot tell a split planned on Saturday from one hand-picked on Tuesday, which is
+    the whole bug. `RawSplitPairingTest`, `SplitThawTest`, and `RawSplitTest` (the same
+    notes read Mon 9:00 am, Tue 9:00 am and 7:00 pm and Wed; a hand-pick on Monday warns,
+    gives no thaw, and still says the same on Tuesday).
 - **Halves in different units are two lines that name each other.** Units never convert
   (MM-7), so a pound and 500 g stay two lines; each now says whose the other half is:
   `Ground beef — 1 lb (Beef Bulgogi Mon, one pack with White Boy Tacos Tue)` and
@@ -3022,7 +3043,8 @@ settled here with the reason it stays. Demo: [`docs/demos/MM-27.md`](demos/MM-27
 - **The sections offered are the ones a list can show.** Kitchen projects' sections are
   offered (MM-12 put their ingredients on the list), and the page now says *"Your recipes
   and kitchen projects use these"*; a section only a retired recipe uses is not, since
-  that recipe is never planned again — unless a night still to come holds it (a lock keeps
+  that recipe is never planned again — unless a night still to come holds it as its
+  dinner (`selection` a recipe, as the list reads it) (a lock keeps
   a retired dinner, and its ingredients are on that list), in which case it is offered
   until that night has gone by (MM-27 review). They are distinct byte for byte
   (`collate utf8mb4_bin`), so "Épicerie" and "Epicerie", two headings to the list, are two

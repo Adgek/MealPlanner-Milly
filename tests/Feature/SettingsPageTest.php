@@ -887,8 +887,6 @@ it('still offers a retired recipe’s section while a lock keeps it on a plan st
     Carbon::setTestNow(Carbon::parse('2026-01-20 08:00', 'America/Toronto'));
 
     Livewire::test(Settings::class)->assertDontSee('Add Deli');
-
-    Carbon::setTestNow();
 });
 
 it('offers an accented section apart from its plain spelling, as the list keeps them apart', function () {

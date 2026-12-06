@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
+use App\Enums\NightSelection;
 use App\Enums\Weekday;
 use App\Grocery\GrocerySectionOrder;
 use App\Grocery\IngredientNeed;
@@ -597,6 +598,7 @@ class Settings extends Component
                 ->orWhereIn('ingredientable_id', Recipe::query()->inTheVault()->select('id'))
                 ->orWhereIn('ingredientable_id', PlanNight::query()
                     ->where('date', '>=', CalendarDate::today(HouseholdSettings::timeZone())->toDateString())
+                    ->where('selection', NightSelection::Recipe)
                     ->whereNotNull('recipe_id')
                     ->select('recipe_id')))
             ->selectRaw('distinct store_section collate utf8mb4_bin as store_section')

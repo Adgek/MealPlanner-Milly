@@ -1,5 +1,6 @@
 <?php
 
+use App\Planning\PlannedMeal;
 use App\Planning\RawSplit;
 use App\Planning\RawSplitPairing;
 use App\Planning\RecipeOption;
@@ -321,14 +322,17 @@ it('leaves the first night on the fridge-life day keeping raw', function () {
  */
 
 /**
- * @return RawSplit Beef Bulgogi on Tuesday, White Boy Tacos on Wednesday
+ * Beef Bulgogi on Tuesday, White Boy Tacos on Wednesday, the split planned on
+ * $plannedOn (the later of the two nights' dinners being chosen; null: before the shop).
  */
-function aPairOnTheLastRawDayAndTheNextNight(?string $today = null): RawSplit
+function aPairOnTheLastRawDayAndTheNextNight(?string $plannedOn = null): RawSplit
 {
+    $on = $plannedOn === null ? null : aDate($plannedOn);
+
     [$split] = RawSplitPairing::pairs([
-        onNight('2026-01-13', aBeefRecipe(1, 'Beef Bulgogi')),
-        onNight('2026-01-14', aBeefRecipe(2, 'White Boy Tacos')),
-    ], aDate('2026-01-11'), $today === null ? null : aDate($today));
+        new PlannedMeal(aDate('2026-01-13'), aBeefRecipe(1, 'Beef Bulgogi'), $on),
+        new PlannedMeal(aDate('2026-01-14'), aBeefRecipe(2, 'White Boy Tacos'), $on),
+    ], aDate('2026-01-11'));
 
     return $split;
 }
@@ -360,28 +364,83 @@ it('still freezes after the first dinner when there is a night between the two',
         ->and($split->noteFor(aDate('2026-01-12')))->toStartWith('Ground beef: use half, then freeze the second half');
 });
 
-it('says "today" rather than a shopping day already gone by', function () {
-    // A hand-pick or a lock made on Monday, after Sunday's shop: Sunday cannot be the
-    // day to freeze it any more.
-    $split = aPairOnTheLastRawDayAndTheNextNight(today: '2026-01-12');
+/*
+ * MM-27 re-review, B2: the note never depends on the day it is read. It names the
+ * shopping day whenever the split was planned in time to freeze on it. A split that
+ * came about too late — planned after the shopping day when it had to be frozen at
+ * the shop, or after the first dinner when that is when it is frozen — gives no freeze
+ * instruction (nobody could have followed it) and no thaw: it says plainly that the
+ * raw half will not have kept.
+ */
 
-    expect($split->noteFor(aDate('2026-01-13')))->toBe(
-        'Ground beef: freeze half today, for White Boy Tacos on Wed 14 Jan, and use the rest. Raw, it only keeps until Tue 13 Jan.'
-    )
-        ->and($split->noteFor(aDate('2026-01-14')))->toBe(
-            'Ground beef: half of the pack, frozen straight away (the other half is for Beef Bulgogi on Tue 13 Jan). Thaw it the night before.'
+it('names the shopping day whatever day the plan is read, when it was planned in time', function () {
+    // Planned on the shopping day itself: freezing at the shop is still possible.
+    expect(aPairOnTheLastRawDayAndTheNextNight(plannedOn: '2026-01-11')->noteFor(aDate('2026-01-13')))
+        ->toContain('freeze half on the shopping day, Sun 11 Jan')
+        ->and(aPairOnTheLastRawDayAndTheNextNight(plannedOn: '2026-01-11')->tooLateToFreeze)->toBeFalse();
+});
+
+it('warns rather than instructs when the split was planned after the shop it had to be frozen at', function () {
+    // The tacos put on Wednesday by hand on Monday: the half should have gone into the
+    // freezer on Sunday, and it is not there.
+    $split = aPairOnTheLastRawDayAndTheNextNight(plannedOn: '2026-01-12');
+
+    expect($split->tooLateToFreeze)->toBeTrue()
+        ->and($split->noteFor(aDate('2026-01-13')))->toBe(
+            'Ground beef: use half. The other half will not have kept for White Boy Tacos on Wed 14 Jan: raw, it only keeps until Tue 13 Jan, and the pair was planned after the shopping day, Sun 11 Jan, when it had to be frozen.'
         )
-        // On the shopping day itself, the shopping day is still the day.
-        ->and(aPairOnTheLastRawDayAndTheNextNight(today: '2026-01-11')->noteFor(aDate('2026-01-13')))
-        ->toContain('on the shopping day, Sun 11 Jan');
+        ->and($split->noteFor(aDate('2026-01-14')))->toBe(
+            'Ground beef: the half left from Beef Bulgogi on Tue 13 Jan will not have kept raw (only until Tue 13 Jan), and it was not frozen. Check it, or buy fresh.'
+        )
+        ->and($split->listLabelFor(aDate('2026-01-14')))->toBe('White Boy Tacos Wed')
+        ->and($split->halvesToThaw())->toBe([]);
+});
 
-    [$both] = RawSplitPairing::pairs([
-        onNight('2026-01-16', aBeefRecipe(1, 'Beef Bulgogi', fridgeLifeDays: 1)),
-        onNight('2026-01-17', aBeefRecipe(2, 'White Boy Tacos', fridgeLifeDays: 1)),
-    ], aDate('2026-01-14'), aDate('2026-01-15'));
+it('warns when the next night is hand-picked on the first dinner’s own day', function () {
+    // Tuesday's bulgogi is on the pack's last raw day; the tacos for Wednesday are
+    // chosen on Tuesday. Freezing after dinner and thawing at that dinner is B1 again.
+    $split = aPairOnTheLastRawDayAndTheNextNight(plannedOn: '2026-01-13');
 
-    expect($both->noteFor(aDate('2026-01-16')))->toBe(
-        'Ground beef: raw, it only keeps until Thu 15 Jan, so freeze it in two halves today, '
-        .'one for this dinner and one for White Boy Tacos on Sat 17 Jan. Thaw this half the night before.'
-    );
+    expect($split->tooLateToFreeze)->toBeTrue()
+        ->and($split->halvesToThaw())->toBe([])
+        ->and($split->noteFor(aDate('2026-01-14')))->toContain('will not have kept raw');
+});
+
+it('still freezes after the first dinner when the pair is planned on the first dinner’s day with a night between', function () {
+    [$split] = RawSplitPairing::pairs([
+        new PlannedMeal(aDate('2026-01-12'), aBeefRecipe(1, 'Beef Bulgogi'), aDate('2026-01-12')),
+        new PlannedMeal(aDate('2026-01-14'), aBeefRecipe(2, 'Chili'), aDate('2026-01-12')),
+    ], aDate('2026-01-11'));
+
+    expect($split->tooLateToFreeze)->toBeFalse()
+        ->and($split->noteFor(aDate('2026-01-12')))->toStartWith('Ground beef: use half, then freeze the second half');
+
+    // Chosen the day after the first dinner, the half was never frozen.
+    [$late] = RawSplitPairing::pairs([
+        new PlannedMeal(aDate('2026-01-12'), aBeefRecipe(1, 'Beef Bulgogi'), aDate('2026-01-11')),
+        new PlannedMeal(aDate('2026-01-14'), aBeefRecipe(2, 'Chili'), aDate('2026-01-13')),
+    ], aDate('2026-01-11'));
+
+    expect($late->tooLateToFreeze)->toBeTrue()
+        ->and($late->halvesToThaw())->toBe([]);
+});
+
+it('keeps the two-halves note for a one-day pack planned before the shop, and warns when it was not', function () {
+    // The re-review's case: shop Sun 11, a one-day pack, dinners Tue 13 and Thu 15.
+    $pairOn = fn (?string $on) => RawSplitPairing::pairs([
+        new PlannedMeal(aDate('2026-01-13'), aBeefRecipe(1, 'Beef Bulgogi', fridgeLifeDays: 1), $on === null ? null : aDate($on)),
+        new PlannedMeal(aDate('2026-01-15'), aBeefRecipe(2, 'White Boy Tacos', fridgeLifeDays: 1), $on === null ? null : aDate($on)),
+    ], aDate('2026-01-11'))[0];
+
+    expect($pairOn('2026-01-10')->noteFor(aDate('2026-01-13')))->toBe(
+        'Ground beef: raw, it only keeps until Mon 12 Jan, so freeze it in two halves on the shopping day, '
+        .'Sun 11 Jan, one for this dinner and one for White Boy Tacos on Thu 15 Jan. Thaw this half the night before.'
+    )
+        ->and($pairOn('2026-01-13')->noteFor(aDate('2026-01-13')))->toBe(
+            'Ground beef: raw, it only keeps until Mon 12 Jan, and these dinners were planned after the shopping day, Sun 11 Jan, '
+            .'when it had to be frozen. Neither half will have kept: check it, or buy fresh.'
+        )
+        ->and($pairOn('2026-01-13')->noteFor(aDate('2026-01-15')))->toContain('Neither half will have kept')
+        ->and($pairOn('2026-01-13')->listLabelFor(aDate('2026-01-13')))->toBe('Beef Bulgogi Tue')
+        ->and($pairOn('2026-01-13')->halvesToThaw())->toBe([]);
 });

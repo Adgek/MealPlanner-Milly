@@ -225,7 +225,7 @@ it('saves the bulk packs it splits', function () {
 
 it('drops a tag the household unticked', function () {
     $beef = BulkIngredient::factory()->create(['name' => 'Ground beef']);
-    $recipe = Recipe::factory()->create(['name' => 'Beef Bulgogi']);
+    $recipe = Recipe::factory()->withIngredients(1)->create(['name' => 'Beef Bulgogi']);
     $recipe->bulkIngredients()->attach($beef);
 
     Livewire::test(RecipeEditor::class, ['recipe' => $recipe])
@@ -258,7 +258,7 @@ it('rewrites the ingredients and prep steps of a recipe it edits', function () {
 });
 
 it('edits a recipe without adding a second one', function () {
-    $recipe = Recipe::factory()->create(['name' => 'Chili']);
+    $recipe = Recipe::factory()->withIngredients(1)->create(['name' => 'Chili']);
 
     Livewire::test(RecipeEditor::class, ['recipe' => $recipe])
         ->set('name', 'Chili con carne')
@@ -481,6 +481,40 @@ it('refuses a kid off-ramp longer than a note', function () {
         ->call('save')
         ->assertHasErrors('kidOffRamp')
         ->assertSee('Keep the kid off-ramp to 1000 characters or fewer.');
+});
+
+it('refuses a recipe with nothing to buy or check for', function () {
+    // The household's decision (MM-5): a dinner that puts nothing on the
+    // grocery list is a mistake, not a meal. The blank row a new recipe opens
+    // with does not count as one.
+    aRecipeForm(['ingredients' => [
+        ['name' => '', 'quantity' => '', 'unit' => '', 'store_section' => '', 'pantry_basic' => false],
+    ]])
+        ->call('save')
+        ->assertHasErrors(['ingredients' => 'required'])
+        ->assertSee('Add at least one ingredient.')
+        ->assertNoRedirect();
+
+    expect(Recipe::query()->count())->toBe(0);
+});
+
+it('refuses to save an older recipe with no ingredients until one is added', function () {
+    $recipe = Recipe::factory()->create(['name' => 'Chili']);
+
+    Livewire::test(RecipeEditor::class, ['recipe' => $recipe])
+        ->set('name', 'Chili con carne')
+        ->call('save')
+        ->assertHasErrors(['ingredients' => 'required']);
+
+    expect($recipe->fresh()->name)->toBe('Chili');
+});
+
+it('takes a recipe made only from what is already in the cupboard', function () {
+    aRecipeForm(['ingredients' => [
+        ['name' => 'Rice', 'quantity' => '', 'unit' => '', 'store_section' => '', 'pantry_basic' => true],
+    ]])->call('save')->assertHasNoErrors();
+
+    expect(Recipe::query()->firstWhere('name', 'Beef Bulgogi')->ingredients->first()->pantry_basic)->toBeTrue();
 });
 
 it('says plainly that nothing was saved', function () {

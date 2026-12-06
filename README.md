@@ -95,8 +95,9 @@ Working today:
   week's without sending anything. Not yet tried in a real channel: see
   [Slack](#the-daily-reminders-slack).
 
-Not here yet: nothing big. MM-5, loading the household's own recipes from a file, waits
-on the household.
+Not here yet: loading the household's own recipes. That comes as a recipe file uploaded
+on `/recipes` (MM-29), written by a recipe agent in Claude (MM-32). Until then, add
+recipes by hand at `/recipes/new`.
 
 [`docs/use-cases.md`](docs/use-cases.md) is the full map — diagram by diagram, with
 the route or command behind every "built", and the gaps nobody owns at the bottom.
@@ -582,7 +583,7 @@ There is no `users` table: there is no login.
 `make fresh` rebuilds all of it from scratch. `docker compose exec app php artisan
 db:seed` additionally loads `ExampleDataSeeder` — the Bulgogi/tacos/chili sample
 set from `AppPlan.md`, useful in development. The household's own recipes are
-loaded by MM-5, not by a seeder.
+uploaded as recipe files (MM-29), not loaded by a seeder.
 
 Tests run against a **separate database** on the same server, `<DB_DATABASE>_test`
 (so `milly_test` by default), created the first time the `db` volume initialises.

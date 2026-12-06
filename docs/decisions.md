@@ -2849,8 +2849,28 @@ household's to answer. Demo: [`docs/demos/MM-25.md`](demos/MM-25.md).
   it until it is fixed. `BulkPackTest`, `BulkIngredientTest`, `FridgeLifeBoundsTest`.
   MM-5's import should validate against the same constants.
 
-- **Open, for the household: a recipe with no ingredients can still be picked.** It plans
-  a dinner that puts nothing on the grocery list. MM-25 did not decide it, by the
-  ticket's instruction, and the behaviour is unchanged. The options are on the MM-25
-  ticket comment: refuse the save, warn on the list, or leave it.
+- **Decided by the household in MM-5: a recipe with no ingredients is refused** (see
+  "What MM-5 decided", below).
+
+## What MM-5 decided (asked of the household)
+
+- **A recipe needs at least one ingredient.** The recipe editor refuses the save with
+  "Add at least one ingredient", and MM-5's import (and MM-29's recipe file, which it
+  reads recipes through) must refuse it too, naming the recipe. The household's reason:
+  a meal made only from the cupboard still has ingredients, they are just "check for
+  them" rather than "go buy", which is the existing *Something we probably already have*
+  tick (`pantry_basic`) and the list's **Check you have** section. Kitchen projects are
+  not covered: soaking beans buys nothing, so an empty project list stays allowed.
+  Recipes already stored without ingredients are not touched or hidden from the picker;
+  the editor asks for one the next time they are saved. If a real use for an empty
+  recipe turns up, the household will say so. `RecipeEditorTest`.
+- **Loading the household's data leaves the sample recipes in place.** The import adds
+  and updates by name and never deletes; the household retires the samples from
+  `/recipes` themselves when they are ready.
+- **MM-5 closed without an artisan import.** The household will load its recipes as
+  recipe files written by the recipe agent (MM-32) and uploaded on `/recipes` (MM-29),
+  so MM-29's file and validator are the one way in for recipes, and they keep the two
+  rules above: at least one ingredient, and never delete. Kid foods, kitchen projects
+  and the freezer stash are few enough to type in on their own pages (MM-15); no file
+  format exists for them. A bulk import for those is a new ticket if it is ever wanted.
 

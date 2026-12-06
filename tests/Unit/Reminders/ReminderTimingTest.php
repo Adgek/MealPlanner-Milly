@@ -165,11 +165,42 @@ it('follows changed settings, with no weekday or time of its own', function () {
     ]);
 });
 
-it('lists in the prep reminder everything that starts before the next one', function () {
+it('lists in the first prep reminder everything that starts before the next one', function () {
     [$from, $until] = theTimings()->prepCovers(aDate('2026-01-13'));
 
     expect($from->format('D j M H:i'))->toBe('Tue 13 Jan 08:00')
         ->and($until->format('D j M H:i'))->toBe('Wed 14 Jan 08:00');
+});
+
+it('starts a prep reminder where the last one sent stopped, whatever the setting says now (MM-13 review, B1)', function () {
+    // Monday's went out at 8:00 am and covered to Tuesday 8:00 am; the time is now 8:00 pm.
+    [$from, $until] = theTimings(prepReminderTime: '20:00')->prepCovers(aDate('2026-01-13'), inToronto('2026-01-13 08:00'));
+
+    expect($from->format('D j M H:i'))->toBe('Tue 13 Jan 08:00')
+        ->and($until->format('D j M H:i'))->toBe('Wed 14 Jan 20:00');
+
+    // Monday's went out at 8:00 pm and covered to Tuesday 8:00 pm; the time is now 8:00 am.
+    [$from, $until] = theTimings()->prepCovers(aDate('2026-01-13'), inToronto('2026-01-13 20:00'));
+
+    expect($from->format('D j M H:i'))->toBe('Tue 13 Jan 20:00')
+        ->and($until->format('D j M H:i'))->toBe('Wed 14 Jan 08:00');
+});
+
+it('reaches back over a missed day, but never further than the longest lead', function () {
+    // Monday's was the last sent; Tuesday's was missed.
+    [$from] = theTimings()->prepCovers(aDate('2026-01-14'), inToronto('2026-01-13 08:00'));
+    expect($from->format('D j M H:i'))->toBe('Tue 13 Jan 08:00');
+
+    // The last one sent was a month ago: eight days back is as far as any start can be
+    // from a dinner still to come.
+    [$from] = theTimings()->prepCovers(aDate('2026-01-14'), inToronto('2025-12-14 08:00'));
+    expect($from->format('D j M H:i'))->toBe('Tue 6 Jan 00:00');
+});
+
+it('covers nothing when the last one sent already reaches past the next prep time', function () {
+    [$from, $until] = theTimings()->prepCovers(aDate('2026-01-13'), inToronto('2026-01-14 20:00'));
+
+    expect($from->equalTo($until))->toBeTrue();
 });
 
 it('is an hour late, never early, for a reminder time the clocks skip', function () {

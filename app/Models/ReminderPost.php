@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property CarbonImmutable|null $claimed_at
  * @property CarbonImmutable|null $posted_at
  * @property string|null $slack_ts
+ * @property CarbonImmutable|null $covers_until
  *
  * @method static ReminderPostFactory factory($count = null, $state = [])
  */
@@ -36,6 +37,7 @@ class ReminderPost extends Model
         'claimed_at',
         'posted_at',
         'slack_ts',
+        'covers_until',
     ];
 
     protected function casts(): array
@@ -45,6 +47,7 @@ class ReminderPost extends Model
             'day' => 'immutable_date',
             'claimed_at' => 'immutable_datetime',
             'posted_at' => 'immutable_datetime',
+            'covers_until' => 'immutable_datetime',
         ];
     }
 
@@ -62,6 +65,25 @@ class ReminderPost extends Model
             ->where('kind', $kind->value)
             ->where('day', $day->format('Y-m-d'))
             ->first();
+    }
+
+    /**
+     * Where the last prep reminder before this day stopped: its `covers_until`, or null
+     * when none has gone out. The next one starts there (ReminderTiming::prepCovers()).
+     *
+     * A reminder still claimed counts, sent or never confirmed, since it may be in the
+     * channel; one given back (Slack said no) does not, since nothing of it arrived.
+     */
+    public static function lastPrepCoverBefore(DateTimeInterface $day): ?CarbonImmutable
+    {
+        return self::query()
+            ->where('kind', ReminderKind::Prep->value)
+            ->where('day', '<', $day->format('Y-m-d'))
+            ->whereNotNull('claimed_at')
+            ->whereNotNull('covers_until')
+            ->orderByDesc('day')
+            ->first()
+            ?->covers_until;
     }
 
     /**

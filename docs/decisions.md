@@ -622,7 +622,7 @@ database.
 | Who cooks | Every night: together, 30 min (until the household sets its week) |
 | Plan post | 7:00 pm the evening before each shopping day |
 | Daily dinner reminder | 3:00 pm (MM-13: sent until dinner time) |
-| Prep reminder | 8:00 am: what to start ahead, from then until 8:00 am tomorrow (`prep_reminder_time`, added in MM-13) |
+| Prep reminder | 8:00 am: what to start ahead, from where the last one stopped until 8:00 am tomorrow (`prep_reminder_time`, added in MM-13) |
 | Raw-split fridge life | 2 days |
 | Low freezer stash warning | 2 portions: at or below it a freezer meal is flagged low and its project goes on the next prep block planned; 0 means never (MM-12) |
 | Favourites come back round after | about 21 days (`variety_lookback_days`; 0 means "don't care") |
@@ -2577,8 +2577,8 @@ what is on the prep block, and what is for dinner tonight. Demo:
 
   | Kind (`--kind`) | Due from | Until | What it says | Not sent when |
   | --- | --- | --- | --- | --- |
-  | `prep` | `prep_reminder_time` (8:00 am) | midnight | every soak, marinade and thaw that has to **start** from 8:00 am today until 8:00 am tomorrow, in the dashboard's words: *"Soak the beans — Start by 6:00 pm today · for Chili tomorrow"*, *"Move Frozen minestrone from the freezer to the fridge — Start by 6:00 pm today · for dinner tomorrow"* | nothing starts in that span |
-  | `shop` | the shop's own time, on a shopping day | midnight | the nights the list buys for (`NightRuns`), the kitchen projects on that plan's prep block, the link | never: a shop with no plan says there is no list yet, and where to make one |
+  | `prep` | `prep_reminder_time` (8:00 am) | midnight | every soak, marinade and thaw that has to **start** from where the last prep reminder sent stopped (normally 8:00 am today) until 8:00 am tomorrow, for a dinner still to come, in the dashboard's words: *"Soak the beans — Start by 6:00 pm today · for Chili tomorrow"*, *"Move Frozen minestrone from the freezer to the fridge — Start by 6:00 pm today · for dinner tomorrow"* | nothing starts in that span |
+  | `shop` | the shop's own time, on a shopping day | midnight | "Shopping now, 10:00 am", or "Shopping today, 10:00 am — this reminder is late" when sent 5 or more minutes after it; the nights the list buys for (`NightRuns`), the kitchen projects on that plan's prep block, the link | never: a shop with no plan says there is no list yet, and where to make one |
   | `prep_block` | the block's start | the block's end | each project on the block with why it is there and what it makes (`ProjectCard`), and every freezer meal running low (`StashLine`) | never: an empty block says why (nothing due, or its shop has no plan) |
   | `dinner` | `daily_dinner_reminder_time` (3:00 pm) | `dinner_time` | tonight's dinner, the cook and the time, the kid off-ramp, the planner's note (with MM-11's raw split) and the household's reason | never (below) |
 
@@ -2617,14 +2617,35 @@ what is on the prep block, and what is for dinner tonight. Demo:
   late; a doubled one is the first, and the record stops the second. All pinned in
   `ReminderTimingTest`.
 
-- **The prep reminder covers starts up to the next one, not "today".** Listing a day's
-  starts at 8:00 am would miss a 12-hour overnight soak starting at 6:00 am; listing
-  today and tomorrow, as the tablet does, would say everything twice. From one
-  reminder's time to the next, every start is in exactly one reminder and comes before
-  it ("Start by 6:00 am tomorrow"). The tasks are `PrepReminders::fromSettings()->dueOn($day,
-  $tomorrow)` (MM-14's rule, which the tablet shows) cut to that span, and worded with
-  `DueAhead::startByLabel()` and `forWhat()`, so a soak that starts the day before says
-  "for Chili tomorrow" — `DueAhead::isAheadOfTheDay()`'s case in words.
+- **The prep reminder starts where the last one sent stopped, and runs to the prep time
+  tomorrow** (*changed in the MM-13 review, B1*). Listing a day's starts at 8:00 am would
+  miss a 12-hour overnight soak starting at 6:00 am; listing today and tomorrow, as the
+  tablet does, would say everything twice. The first version listed "from today's prep
+  time to tomorrow's", recomputed from the setting each day, and the review found the
+  gap: Monday's 8:00 am reminder covered to Tuesday 8:00 am, the household moved the time
+  to 8:00 pm, Tuesday's covered from 8:00 pm, and Wednesday's chili soak (Tuesday 6:00 pm)
+  was never sent. Moving the time earlier listed the overlap twice, and a missed day lost
+  the small hours after it. Now each prep reminder records the moment its list ran to,
+  **`reminder_posts.covers_until`**, written with the claim (so a send Slack never
+  confirmed counts too; one given back does not), and the next one starts there
+  (`ReminderTiming::prepCovers()`, unit-tested; `ReminderPost::lastPrepCoverBefore()`):
+  - **so every start is in exactly one prep reminder that was claimed for sending**, and
+    none is skipped across a changed time or a missed day. With none sent before, it
+    starts at today's prep time;
+  - **a start already gone by when the reminder is sent says so**: *"Soak the beans —
+    Overdue: it should have started by 6:00 pm today · for Chili tomorrow"*. That is what
+    moving the time later past a start, or the machine being off, costs, and late is
+    better than never for a soak whose dinner is still ahead;
+  - **only starts for a dinner still to come are listed**, so after a week off the reminder
+    does not recite last week's soaks. It never reaches back more than
+    `ReminderTiming::LOOK_BACK_DAYS` (8: the longest lead and a day), which bounds the read;
+  - a day with nothing to start records nothing, so the next one also covers that day's
+    span: a soak a re-roll added there later is still said.
+  The tasks are MM-14's rule (`AheadOfDinner` over `PrepReminders`, which the tablet shows)
+  cut to that span, and worded with `forWhat()`, so a soak that starts the day before says
+  "for Chili tomorrow" — `DueAhead::isAheadOfTheDay()`'s case in words. Because the text
+  depends on when it is sent (overdue or not), the preview composes each reminder at its
+  own time, and chains the prep reminders the way sending them would.
   **Why 8:00 am:** a new setting, `prep_reminder_time`, on the Settings page beside the
   daily reminder. The AppPlan example is "soak beans tonight for tomorrow's chili", and a
   24-hour soak or thaw for a 6:00 pm dinner starts at 6:00 pm the day before, so the
@@ -2682,6 +2703,9 @@ what is on the prep block, and what is for dinner tonight. Demo:
   preview's text; and a listener that sees no insert, update or delete during a preview.
   The preview is the plan as it stands now: a night re-rolled on Thursday changes Friday's
   reminder, which is the point.
+  A reminder already sent (or claimed and never confirmed) shows its state and not its
+  text: composed again from today's plan and settings, it could say something it never
+  said (found re-walking the review's fix).
 
 - **The reminders stay out of MM-10's missed-post alert.** That check's schedule is the
   plan post's (the post time the evening before each shop, given to the service as cron),
@@ -2713,7 +2737,16 @@ what is on the prep block, and what is for dinner tonight. Demo:
     pm keeps the 3:00 pm dinner reminder in the channel. The dashboard and `/plan` are
     current; a correction post would be a new kind with its own key.
   - The shop reminder is at the shop's time, as the ticket asked, not before it; MM-9's post
-    the evening before is the one that carries the list.
+    the evening before is the one that carries the list. It stays due until midnight, so a
+    machine back in the evening still says what was bought for which nights; past
+    `ReminderMessage::ON_TIME_MINUTES` (5) after the shop it says "Shopping today, 10:00 am —
+    this reminder is late" rather than "now" (MM-13 review). Ending it at the shop was the
+    alternative; the late wording was chosen because the projects on the list are still news.
+  - **A soak a re-roll adds after that day's prep reminder went out is not sent** when its
+    start falls inside the span already sent: the next reminder starts where that one
+    stopped. (Added on a day whose reminder had nothing to send, it is sent, because that
+    day recorded nothing.) The dashboard shows it. Fixing it means remembering each start
+    that was said, not a span; recorded rather than built (MM-13 review).
   - The frozen half of a raw split (MM-11: *"Thaw it the night before"*) is in that night's
     dinner reminder only, not in the prep reminder the day before. `PrepReminders` makes
     tasks from prep steps and freezer meals, not from splits, so the tablet has the same gap.
@@ -2721,6 +2754,10 @@ what is on the prep block, and what is for dinner tonight. Demo:
     splits read beside the nights; found while walking this ticket and left for its own.
   - MM-9's accepted gap holds: a Slack 5xx counts as not posted, so in rare cases a
     reminder could arrive twice.
+  - **Slack's `msg_too_long` is answered once with a short form** (the first line and *"The
+    rest of this post did not fit in one Slack message. Everything is on the plan: …"*), as
+    MM-9's post does, rather than given back and refused every minute (MM-13 review). It
+    is a guard: the text is already cut to `SlackBot::TEXT_LIMIT` before sending.
   - Not walked against a real Slack channel or on a phone; that is the household's (the
     demo lists the steps).
 
@@ -2741,3 +2778,9 @@ what is on the prep block, and what is for dinner tonight. Demo:
   flags, `--dry-run`, the times read from Settings, the schedule entry, and the preview
   (the week's contents, no writes, sent and unconfirmed states, and the preview against
   the sender at every reminder's time). `ReminderPostTest.php`: the claim on the new table.
+  From the review: `ReminderTimingTest` (where a prep reminder starts after a send, a moved
+  time either way, a missed day, the look-back bound, an empty span), `ReminderMessageTest`
+  (overdue wording, the late shop, the short form), and `RemindCommandTest` (8:00 am to
+  8:00 pm after a send still sends the 6:00 pm soak; 8:00 pm to 8:00 am sends it once; a
+  missed day still sends the 6:00 am start; a dinner gone by is left out; `covers_until`
+  recorded; the late shop; `msg_too_long` answered once).

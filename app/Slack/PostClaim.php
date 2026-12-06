@@ -80,6 +80,16 @@ final class PostClaim
     }
 
     /**
+     * Write more of the record while the claim is held: what a reminder covers, say.
+     *
+     * @param  array<string, mixed>  $columns
+     */
+    public function note(array $columns): void
+    {
+        $this->row()->update([...$columns, 'updated_at' => CarbonImmutable::now()]);
+    }
+
+    /**
      * Record that Slack took the post, with anything else the record keeps.
      *
      * @param  array<string, mixed>  $also

@@ -21,6 +21,11 @@ final class Reminder
         public readonly ?string $text,
         /** Why nothing is sent, when $text is null. */
         public readonly ?string $skipped = null,
+        /**
+         * A prep reminder only: the moment its list runs to, recorded when it is sent
+         * so the next one starts there (MM-13 review, B1).
+         */
+        public readonly ?CarbonImmutable $coversUntil = null,
     ) {}
 
     public static function skipped(ReminderSlot $slot, string $why): self

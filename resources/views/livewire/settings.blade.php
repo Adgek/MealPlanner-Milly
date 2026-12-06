@@ -210,7 +210,7 @@
                     label="Prep reminder"
                     type="time"
                     :value="$prepReminderTime"
-                    hint="What to start ahead — soak, marinate, thaw — from now until this time tomorrow, in Slack."
+                    hint="What to start ahead — soak, marinate, thaw — in Slack, up to this time the next day. Each start is said once, and late rather than never if this time moves past it."
                 />
             </div>
         </x-settings-section>

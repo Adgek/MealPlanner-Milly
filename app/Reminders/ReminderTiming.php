@@ -130,16 +130,45 @@ final class ReminderTiming
     }
 
     /**
-     * The starts a day's prep reminder lists: from its own time that day up to,
-     * not including, the same time the next day, when the next one takes over.
+     * How far back a prep reminder ever reaches, in days: the longest lead the editors
+     * allow, and a day for a dinner just after midnight and the clocks. A start further
+     * back than this belongs to a dinner that has already been eaten.
+     */
+    public const LOOK_BACK_DAYS = AheadOfDinner::LONGEST_LEAD_HOURS / 24 + 1;
+
+    /**
+     * The starts a day's prep reminder lists, as [from, until).
+     *
+     * **It starts where the last prep reminder sent stopped** (`$lastCoveredUntil`, its
+     * `reminder_posts.covers_until`), not at today's setting, and runs to the prep time
+     * tomorrow (MM-13 review, B1). So every start lands in one reminder that was sent:
+     *
+     *   - the time moved later (8:00 am to 8:00 pm): today's begins at 8:00 am, where
+     *     yesterday's stopped, and the 6:00 pm soak is in it, late;
+     *   - the time moved earlier (8:00 pm to 8:00 am): today's begins at 8:00 pm, where
+     *     yesterday's stopped, so nothing is said twice;
+     *   - a missed day: today's begins where the last one sent stopped, so a start in the
+     *     small hours of the missed day's span is still said.
+     *
+     * With nothing sent before, it starts at today's prep time. It never reaches back
+     * more than LOOK_BACK_DAYS, and is empty when the last one already reaches past
+     * tomorrow's prep time.
      *
      * @return array{0: CarbonImmutable, 1: CarbonImmutable}
      */
-    public function prepCovers(DateTimeInterface $day): array
+    public function prepCovers(DateTimeInterface $day, ?DateTimeInterface $lastCoveredUntil = null): array
     {
         $day = CalendarDate::of($day);
+        $until = $this->at($this->prepReminderTime, $day->addDay());
+        $floor = $this->at('00:00', $day->subDays((int) self::LOOK_BACK_DAYS));
 
-        return [$this->at($this->prepReminderTime, $day), $this->at($this->prepReminderTime, $day->addDay())];
+        $from = $lastCoveredUntil === null
+            ? $this->at($this->prepReminderTime, $day)
+            : CarbonImmutable::instance($lastCoveredUntil)->setTimezone($this->timeZone);
+
+        $from = $from->lessThan($floor) ? $floor : $from;
+
+        return [$from->greaterThan($until) ? $until : $from, $until];
     }
 
     /** The kitchen's date at this moment. */

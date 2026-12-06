@@ -793,9 +793,9 @@ about and only reads, and `ReminderSender` sends with MM-9's bot and claim.
 flowchart TD
     tick(["scheduler: milly:remind, every minute"]) --> due{"ReminderTiming::due(now)<br/>today = the kitchen's date<br/>each kind from its time until<br/>dinner / the block's end / midnight"}
     due -- none --> quiet["Nothing to do"]
-    due -- "each due slot, in time order" --> compose["DailyReminders::compose(slot)<br/>reads only"]
+    due -- "each due slot, in time order" --> compose["DailyReminders::compose(slot, now)<br/>reads only"]
     compose --> dinner["dinner: plan_nights for the night →<br/>Pick::fromPlanNight + splitNotesFor →<br/>NightCardBuilder (as /dashboard)"]
-    compose --> prep["prep: PrepReminders::dueOn(day, day+1),<br/>cut to prep time → prep time tomorrow<br/>(AheadOfDinner: soaks, thaws)"]
+    compose --> prep["prep: PrepReminders::dueOn(…),<br/>from the last covers_until → prep time tomorrow,<br/>dinners still to come (AheadOfDinner)"]
     compose --> shop["shop: the plan for that shopping date,<br/>NightRuns, KitchenProjects::onPlan"]
     compose --> block["prep block: plan_projects on the date<br/>as ProjectCards, KitchenProjects::stash() low lines"]
     dinner --> words["ReminderMessage, then PlanPostMessage::fit"]
@@ -810,9 +810,11 @@ flowchart TD
     cfg -- yes --> claim{"ReminderPost::claimOn(kind, day)->take()<br/>PostClaim: one atomic write"}
     claim -- lost --> refuse2["already sent; under way;<br/>or never confirmed: names --resend"]
     claim -- won --> send{"SlackBot::post(text, 'the dinner reminder for …')"}
-    send -- "Slack took it" --> mark["markPosted: Slack's ts"]
+    send -- "Slack took it" --> mark["markPosted: Slack's ts,<br/>and covers_until for a prep reminder"]
     send -- "Slack said no, or never reached" --> give["release: the next minute sends it"]
     send -- "no answer after sending" --> keep["the claim is kept:<br/>look in the channel, then --resend"]
+    send -- "msg_too_long" --> short["the first line and the link, once"]
+    short --> mark
     preview(["milly:reminders<br/>today + 6 days"]) --> week["DailyReminders::week(now)<br/>the same compose(), for every slot"]
     week --> list["each reminder's time, text and state<br/>nothing sent, claimed or planned"]
 ```
@@ -822,8 +824,10 @@ flowchart TD
   `ShoppingDayPost` (key: `shopping_date`) and `ReminderPost` (key: `kind`, `day`) both use it.
 - **Read only until the claim.** Composing never plans and never writes, so the preview calls
   it freely. A night with no plan gets "nothing is planned yet", not a plan.
-- **The prep reminder's span** is from its time today to its time tomorrow, so every soak or
-  thaw is in exactly one reminder, before it starts.
+- **The prep reminder's span** runs from where the last one sent stopped
+  (`reminder_posts.covers_until`, written with the claim) to its time tomorrow, so every soak
+  or thaw is in exactly one prep reminder, across a changed time or a missed day. A start
+  already past when it goes out says "Overdue"; one for a dinner already eaten is left out.
 - **What is due is the kitchen's date's**: no span crosses midnight, so at 7:30 pm in Toronto
   (already tomorrow in UTC) the slots are still today's.
 

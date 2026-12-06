@@ -30,6 +30,11 @@ return new class extends Migration
             // Set once Slack has taken it. Never cleared.
             $table->timestamp('posted_at')->nullable();
             $table->string('slack_ts', 32)->nullable();
+            // A prep reminder only: the moment its list ran to (its prep time the next
+            // day, as the setting was then). The next prep reminder starts here, so no
+            // start falls between two of them when the time moves or a day is missed
+            // (MM-13 review, B1).
+            $table->timestamp('covers_until')->nullable();
             $table->timestamps();
 
             $table->unique(['kind', 'day']);

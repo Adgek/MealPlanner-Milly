@@ -33,6 +33,14 @@ use DateTimeInterface;
 final class ReminderMessage
 {
     /**
+     * How long after the shop's time the shopping reminder still says "now". The
+     * scheduler runs every minute, so a reminder later than this was held up: the
+     * machine was off, or Slack was refusing. A tolerance of the machine's, not a
+     * household value.
+     */
+    public const ON_TIME_MINUTES = 5;
+
+    /**
      * Tonight's dinner. A night nothing is planned for still gets a reminder: it is
      * the one evening the household most needs telling.
      */
@@ -75,9 +83,14 @@ final class ReminderMessage
      * What to start, in the order it has to start. Null when there is nothing, so
      * the reminder is not sent: "nothing to soak today" is not news.
      *
+     * A start already gone by when it is sent ($at) says so: "Overdue: it should have
+     * started by 6:00 pm yesterday". That happens when the machine was off, or the prep
+     * reminder time moved later (MM-13 review, B1); late is still worth saying, since
+     * only starts for a dinner still to come are listed.
+     *
      * @param  array<int, DueAhead>  $items
      */
-    public static function prep(DateTimeInterface $day, array $items): ?string
+    public static function prep(DateTimeInterface $day, array $items, DateTimeInterface $at): ?string
     {
         if ($items === []) {
             return null;
@@ -87,28 +100,53 @@ final class ReminderMessage
         $lines = ['Prep to start, '.$day->format('D j M')];
 
         foreach ($items as $item) {
-            $lines[] = sprintf(
-                '• %s — %s %s · %s',
-                $item->what(),
-                $item->startByLabel(),
-                $item->day()->equalTo($day) ? 'today' : strtolower(NextBlocks::dayWords($item->day(), $day)),
-                $item->forWhat($day),
-            );
+            $when = $item->startBy->format('g:i a').' '.self::dayFrom($item->day(), $day);
+
+            $lines[] = $item->startBy->lessThan($at)
+                ? sprintf('• %s — Overdue: it should have started by %s · %s', $item->what(), $when, $item->forWhat($day))
+                : sprintf('• %s — Start by %s · %s', $item->what(), $when, $item->forWhat($day));
         }
 
         return implode("\n", $lines);
     }
 
     /**
+     * A reminder cut to its first line and the way to the plan: what goes out once when
+     * Slack still says it is too long, as MM-9's post does, so a retry every minute is
+     * not the answer.
+     */
+    public static function short(string $text, string $planUrl): string
+    {
+        return strtok($text, "\n")."\n\n".PlanPostMessage::TOO_LONG.' '.$planUrl."\n".PlanPostMessage::HOME_WIFI;
+    }
+
+    /** "today", "tomorrow", "yesterday" or "on Mon 12 Jan", counted from the reminder's day. */
+    private static function dayFrom(CarbonImmutable $date, CarbonImmutable $day): string
+    {
+        return match (CalendarDate::daysBetween($day, $date)) {
+            0 => 'today',
+            1 => 'tomorrow',
+            -1 => 'yesterday',
+            default => 'on '.$date->format('D j M'),
+        };
+    }
+
+    /**
      * At the shop's own time: which nights its list buys for, and the kitchen
      * projects on the list with them.
+     *
+     * Sent more than ON_TIME_MINUTES after the shop's time ($at), it does not say "now":
+     * it is due until midnight, so after the machine was off it can arrive in the
+     * evening, and it says it is late (MM-13 review).
      *
      * @param  array<int, CarbonImmutable>|null  $nights  the nights the shop's plan holds; null when it has no plan
      * @param  array<int, ProjectCard>  $projects  the projects on the plan's prep block
      */
-    public static function shop(CarbonImmutable $shopAt, ?array $nights, array $projects, string $planUrl): string
+    public static function shop(CarbonImmutable $shopAt, ?array $nights, array $projects, string $planUrl, DateTimeInterface $at): string
     {
-        $heading = 'Shopping now, '.$shopAt->format('g:i a');
+        $heading = CarbonImmutable::instance($at)->lessThan($shopAt->addMinutes(self::ON_TIME_MINUTES))
+            ? 'Shopping now, '.$shopAt->format('g:i a')
+            : 'Shopping today, '.$shopAt->format('g:i a').' — this reminder is late';
 
         if ($nights === null || $nights === []) {
             return $heading."\n"

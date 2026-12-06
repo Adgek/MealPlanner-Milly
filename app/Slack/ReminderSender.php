@@ -6,6 +6,7 @@ use App\Enums\ReminderKind;
 use App\Models\ReminderPost;
 use App\Reminders\DailyReminders;
 use App\Reminders\Reminder;
+use App\Reminders\ReminderMessage;
 use App\Settings\HouseholdSettings;
 use App\Slack\Exceptions\PlanAlreadyPosted;
 use App\Slack\Exceptions\PlanNotPosted;
@@ -61,24 +62,59 @@ final class ReminderSender
             throw $this->alreadySent($reminder->kind(), $reminder->day());
         }
 
+        // What a prep reminder covers is written with the claim, so a send that is never
+        // confirmed still counts as said: the next one starts where it stopped.
+        $covers = $reminder->coversUntil === null ? [] : ['covers_until' => $reminder->coversUntil->utc()];
+
+        if ($covers !== []) {
+            $claim->note($covers);
+        }
+
         try {
             $ts = (new SlackBot)->post($reminder->text, $reminder->describe());
+        } catch (PlanNotPosted $refused) {
+            if ($refused->slackError !== 'msg_too_long') {
+                $claim->release();
+
+                throw $refused;
+            }
+
+            // The same text would be refused every minute, so the first line and the way
+            // to the plan go out instead, once, as MM-9's post does.
+            $ts = $this->postOnce($claim, $reminder, ReminderMessage::short($reminder->text, $this->reminders->planUrl()));
+        } catch (PlanPostUnconfirmed $unknown) {
+            throw $this->withRecovery($unknown, $reminder);
+        }
+
+        $claim->markPosted($ts, $covers);
+
+        return $ts;
+    }
+
+    /**
+     * The short form, once: given back if Slack refuses it too, kept if Slack goes quiet.
+     */
+    private function postOnce(PostClaim $claim, Reminder $reminder, string $text): string
+    {
+        try {
+            return (new SlackBot)->post($text, $reminder->describe());
         } catch (PlanNotPosted $refused) {
             $claim->release();
 
             throw $refused;
         } catch (PlanPostUnconfirmed $unknown) {
-            throw new PlanPostUnconfirmed(
-                // The command is never last: the console ends a sentence with a full stop.
-                $unknown->getMessage().' If it is not there, run: '
-                .$this->resendCommand($reminder->kind(), $reminder->day()).' (it asks before it sends)',
-                previous: $unknown,
-            );
+            throw $this->withRecovery($unknown, $reminder);
         }
+    }
 
-        $claim->markPosted($ts);
-
-        return $ts;
+    private function withRecovery(PlanPostUnconfirmed $unknown, Reminder $reminder): PlanPostUnconfirmed
+    {
+        return new PlanPostUnconfirmed(
+            // The command is never last: the console ends a sentence with a full stop.
+            $unknown->getMessage().' If it is not there, run: '
+            .$this->resendCommand($reminder->kind(), $reminder->day()).' (it asks before it sends)',
+            previous: $unknown,
+        );
     }
 
     /**

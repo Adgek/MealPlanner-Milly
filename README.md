@@ -236,14 +236,14 @@ page ("When things happen"):
 
 | Reminder | When | What it says |
 | --- | --- | --- |
-| Prep | `Prep reminder`, 8:00 am | Everything to start from then until 8:00 am tomorrow: soaks, marinades, thaws, with the time to start by. Not sent when there is nothing |
+| Prep | `Prep reminder`, 8:00 am | Everything to start from where the last one stopped until 8:00 am tomorrow: soaks, marinades, thaws, with the time to start by, and "Overdue" on one already late. Each start is said once, even when the time is changed or a day is missed. Not sent when there is nothing |
 | Shopping | the shop's own time | The nights the list buys for, the kitchen projects on it, the link |
 | Prep block | the block's start | The projects on it, why, what they make; freezer meals running low |
 | Dinner | `Daily reminder`, 3:00 pm | Tonight's dinner, who is cooking, the time, the kid off-ramp, the notes. Also a night off, a night nothing fits, or a night nothing is planned |
 
 Each one is sent once (`reminder_posts`). A machine that was off at the time sends it when
 it is back, until it stops being useful: the dinner reminder until dinner, the prep block
-one until the block ends, the others until midnight.
+one until the block ends, the others until midnight (a shopping reminder that late says so).
 
 **Seeing them before they go.** `milly:reminders` lists today and the next six days, each
 with its text exactly as it would be sent, and whether it went out. It sends, saves and

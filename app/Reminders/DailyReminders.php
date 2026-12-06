@@ -9,6 +9,8 @@ use App\Kitchen\StashLine;
 use App\Models\Plan;
 use App\Models\PlanNight;
 use App\Models\PlanProject;
+use App\Models\ReminderPost;
+use App\Planning\CalendarDate;
 use App\Planning\MealPlanner;
 use App\Planning\Pick;
 use App\Planning\PlanningRules;
@@ -59,60 +61,91 @@ final class DailyReminders
     }
 
     /**
-     * The reminders due at this moment, composed, in the order they go out.
-     * Skipped ones are included, so a caller can say why nothing went.
+     * The reminders due at this moment, composed as they would be sent now, in the
+     * order they go out. Skipped ones are included, so a caller can say why nothing went.
      *
      * @return array<int, Reminder>
      */
     public function dueAt(DateTimeInterface $now): array
     {
-        return array_map(fn (ReminderSlot $slot) => $this->compose($slot), $this->timing->due($now));
+        return array_map(fn (ReminderSlot $slot) => $this->compose($slot, $now), $this->timing->due($now));
     }
 
     /**
-     * Every reminder of one kitchen day, composed.
+     * Today's reminders and the next six days', each composed as it would be sent at
+     * its own time (or now, when that has passed): the preview.
      *
-     * @return array<int, Reminder>
-     */
-    public function on(DateTimeInterface $day): array
-    {
-        return array_map(fn (ReminderSlot $slot) => $this->compose($slot), $this->timing->slotsOn($day));
-    }
-
-    /**
-     * Today's reminders and the next six days', composed: the preview.
+     * The prep reminders are chained the way sending them would chain them: each starts
+     * where the one before it stopped — the last one sent, or the one before it in this
+     * week that would be sent — so the preview lists each start once, where the sender
+     * will (MM-13 review, B1). Nothing is written.
      *
      * @return array<int, Reminder>
      */
     public function week(DateTimeInterface $now): array
     {
+        $now = CarbonImmutable::instance($now);
         $today = $this->timing->today($now);
+        $covered = ReminderPost::lastPrepCoverBefore($today);
         $week = [];
 
         for ($offset = 0; $offset < self::PREVIEW_DAYS; $offset++) {
-            array_push($week, ...$this->on($today->addDays($offset)));
+            foreach ($this->timing->slotsOn($today->addDays($offset)) as $slot) {
+                $at = $slot->from->greaterThan($now) ? $slot->from : $now;
+
+                if ($slot->kind !== ReminderKind::Prep) {
+                    $week[] = $this->composeWith($slot, $at, null);
+
+                    continue;
+                }
+
+                $reminder = $this->composeWith($slot, $at, $covered);
+                $record = ReminderPost::for(ReminderKind::Prep, $slot->day);
+                $week[] = $reminder;
+
+                if ($record?->claimed_at !== null && $record->covers_until !== null) {
+                    $covered = $record->covers_until;
+                } elseif (! $reminder->isSkipped()) {
+                    $covered = $reminder->coversUntil;
+                }
+            }
         }
 
         return $week;
     }
 
     /**
-     * One reminder of a kind on a day, composed, or null when the day has none of
-     * that kind (no shop that day, not the prep block's day).
+     * One reminder of a kind on a day, composed as it would be sent now, or null when
+     * the day has none of that kind (no shop that day, not the prep block's day).
      */
-    public function one(ReminderKind $kind, DateTimeInterface $day): ?Reminder
+    public function one(ReminderKind $kind, DateTimeInterface $day, ?DateTimeInterface $at = null): ?Reminder
     {
         $slot = $this->timing->slot($kind, $day);
 
-        return $slot === null ? null : $this->compose($slot);
+        return $slot === null ? null : $this->compose($slot, $at ?? CarbonImmutable::now());
     }
 
-    public function compose(ReminderSlot $slot): Reminder
+    /**
+     * A reminder as it would be sent at $at. A prep reminder starts where the last one
+     * sent before its day stopped (`reminder_posts.covers_until`).
+     */
+    public function compose(ReminderSlot $slot, DateTimeInterface $at): Reminder
     {
+        return $this->composeWith(
+            $slot,
+            $at,
+            $slot->kind === ReminderKind::Prep ? ReminderPost::lastPrepCoverBefore($slot->day) : null,
+        );
+    }
+
+    private function composeWith(ReminderSlot $slot, DateTimeInterface $at, ?CarbonImmutable $lastCoveredUntil): Reminder
+    {
+        $at = CarbonImmutable::instance($at);
+
         $reminder = match ($slot->kind) {
             ReminderKind::Dinner => new Reminder($slot, ReminderMessage::dinner($slot->day, $this->tonight($slot->day), $this->planUrl())),
-            ReminderKind::Prep => $this->prep($slot),
-            ReminderKind::Shop => new Reminder($slot, $this->shop($slot)),
+            ReminderKind::Prep => $this->prep($slot, $at, $lastCoveredUntil),
+            ReminderKind::Shop => new Reminder($slot, $this->shop($slot, $at)),
             ReminderKind::PrepBlock => new Reminder($slot, $this->prepBlock($slot)),
         };
 
@@ -127,7 +160,7 @@ final class DailyReminders
             $this->planUrl(),
             SlackBot::TEXT_LIMIT,
             fn (string $part): int => mb_strlen(SlackBot::prepare($part)),
-        ));
+        ), coversUntil: $reminder->coversUntil);
     }
 
     /**
@@ -152,18 +185,38 @@ final class DailyReminders
         );
     }
 
-    private function prep(ReminderSlot $slot): Reminder
+    /**
+     * Every start from where the last prep reminder stopped until the prep time
+     * tomorrow (ReminderTiming::prepCovers()), for a dinner still to come when it is
+     * sent. A start for a dinner already eaten is no use, however long the machine was
+     * off; one for a dinner still ahead is listed even when it is late, and says so.
+     */
+    private function prep(ReminderSlot $slot, CarbonImmutable $at, ?CarbonImmutable $lastCoveredUntil): Reminder
     {
-        [$from, $until] = $this->timing->prepCovers($slot->day);
-        $tomorrow = $slot->day->addDay();
-        $byDay = PrepReminders::fromSettings()->dueOn($slot->day, $tomorrow);
+        [$from, $until] = $this->timing->prepCovers($slot->day, $lastCoveredUntil);
+
+        if (! $from->lessThan($until)) {
+            return Reminder::skipped($slot, sprintf(
+                'the last prep reminder sent already covered everything until %s',
+                $until->format('g:i a D j M'),
+            ));
+        }
+
+        $rule = new AheadOfDinner($this->timing->dinnerTime, $this->timing->timeZone);
+        $days = [];
+
+        for ($date = CalendarDate::of($from); $date->lessThanOrEqualTo(CalendarDate::of($until)); $date = $date->addDay()) {
+            $days[] = $date;
+        }
 
         $items = array_values(array_filter(
-            [...$byDay[$slot->day->toDateString()], ...$byDay[$tomorrow->toDateString()]],
-            fn (DueAhead $item) => $item->startBy->greaterThanOrEqualTo($from) && $item->startBy->lessThan($until),
+            array_merge(...array_values((new PrepReminders($rule))->dueOn(...$days))),
+            fn (DueAhead $item) => $item->startBy->greaterThanOrEqualTo($from)
+                && $item->startBy->lessThan($until)
+                && $rule->dinnerOn($item->task->night)->greaterThan($at),
         ));
 
-        $text = ReminderMessage::prep($slot->day, $items);
+        $text = ReminderMessage::prep($slot->day, $items, $at);
 
         return $text === null
             ? Reminder::skipped($slot, sprintf(
@@ -171,10 +224,10 @@ final class DailyReminders
                 $from->format('g:i a D j M'),
                 $until->format('g:i a D j M'),
             ))
-            : new Reminder($slot, $text);
+            : new Reminder($slot, $text, coversUntil: $until);
     }
 
-    private function shop(ReminderSlot $slot): string
+    private function shop(ReminderSlot $slot, CarbonImmutable $at): string
     {
         $plan = Plan::query()
             ->with(['nights' => fn ($query) => $query->select(['id', 'plan_id', 'date'])])
@@ -185,6 +238,7 @@ final class DailyReminders
             $plan?->nights->pluck('date')->all(),
             $plan === null ? [] : $this->kitchen()->onPlan($plan)->all(),
             $this->planUrl(),
+            $at,
         );
     }
 

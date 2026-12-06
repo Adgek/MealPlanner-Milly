@@ -493,6 +493,8 @@ it('says in the preview what has been sent, and what Slack never confirmed', fun
     $output = Artisan::output();
 
     expect($output)->toContain('8:00 am  Prep reminder — sent at 8:30 am')
+        // Its text is in the channel; the preview does not compose it again.
+        ->and($output)->not->toContain('Prep to start, Tue 13 Jan')
         ->and($output)->toContain('3:00 pm  Dinner reminder — started, and Slack never confirmed it; after looking in the channel: docker compose exec app php artisan milly:remind --kind=dinner --date=2026-01-13 --resend');
 });
 
@@ -523,4 +525,137 @@ it('sends at each time exactly what the preview listed for it', function () {
 
     expect(ReminderPost::query()->whereNotNull('posted_at')->count())
         ->toBe(collect($week)->reject->isSkipped()->count());
+});
+
+/*
+ * MM-13 review, B1: every start lands in a prep reminder that was sent, across a
+ * changed prep reminder time and a missed day. Each sent prep reminder records how
+ * far it covered (`reminder_posts.covers_until`), and the next one starts there.
+ */
+
+it('still sends the 6:00 pm soak when the prep reminder moves from 8:00 am to 8:00 pm after a send', function () {
+    theRemindersWeek();
+
+    // Monday 8:00 am covers Monday 8:00 am to Tuesday 8:00 am: the thaw.
+    theKitchenClockSays('2026-01-12 08:00');
+    remindRun();
+    expect(slackTexts())->toHaveCount(1);
+
+    // Then the household moves the reminder to the evening.
+    HouseholdSettings::set(HouseholdSettings::KEY_PREP_REMINDER_TIME, '20:00');
+
+    theKitchenClockSays('2026-01-13 08:00');
+    remindRun();
+    expect(slackTexts())->toHaveCount(1);
+
+    // Tuesday's starts from where Monday's stopped, so the soak (Tuesday 6:00 pm) is in
+    // it, and it says the soak is already late.
+    theKitchenClockSays('2026-01-13 20:00');
+    remindRun();
+
+    expect(slackTexts())->toHaveCount(2)
+        ->and(slackTexts()[1])->toBe(
+            "Prep to start, Tue 13 Jan\n"
+            .'• Soak the beans — Overdue: it should have started by 6:00 pm today · for Chili tomorrow'
+        );
+});
+
+it('does not send the soak twice when the prep reminder moves from 8:00 pm to 8:00 am', function () {
+    theRemindersWeek();
+    HouseholdSettings::set(HouseholdSettings::KEY_PREP_REMINDER_TIME, '20:00');
+
+    // Monday 8:00 pm covers Monday 8:00 pm to Tuesday 8:00 pm: the soak.
+    theKitchenClockSays('2026-01-12 20:00');
+    remindRun();
+
+    HouseholdSettings::set(HouseholdSettings::KEY_PREP_REMINDER_TIME, '08:00');
+
+    // Tuesday 8:00 am starts at Tuesday 8:00 pm, where Monday's stopped: nothing new.
+    theKitchenClockSays('2026-01-13 08:00');
+    [, $output] = remindRun(['-v' => true]);
+
+    $soaks = collect(slackTexts())->filter(fn ($text) => str_contains($text, 'Soak the beans'));
+
+    expect($soaks)->toHaveCount(1)
+        ->and($output)->toContain('Nothing to send for the prep reminder for Tue 13 Jan: nothing to start between 8:00 pm Tue 13 Jan and 8:00 am Wed 14 Jan');
+});
+
+it('still sends an early-morning start after a missed day', function () {
+    theRemindersWeek();
+    // A 12-hour soak: Wednesday's 6:00 pm chili needs it started at 6:00 am Wednesday,
+    // which is Tuesday's prep reminder's to say.
+    Recipe::query()->firstWhere('name', 'Chili')->prepSteps()->where('lead_time_hours', 24)->update(['lead_time_hours' => 12]);
+
+    theKitchenClockSays('2026-01-12 08:00');
+    remindRun();
+
+    // The machine is off all Tuesday. Wednesday's reminder starts where Monday's
+    // stopped, so the 6:00 am start is in it, late.
+    theKitchenClockSays('2026-01-14 08:00');
+    remindRun();
+
+    expect(slackTexts())->toHaveCount(2)
+        ->and(slackTexts()[1])->toBe(
+            "Prep to start, Wed 14 Jan\n"
+            .'• Soak the beans — Overdue: it should have started by 6:00 am today · for Chili tonight'
+        );
+});
+
+it('leaves out a start whose dinner has gone by, however long the machine was off', function () {
+    theRemindersWeek();
+
+    theKitchenClockSays('2026-01-11 08:00');
+    remindRun();
+
+    // Off from Sunday until Thursday: the thaw (Tuesday's dinner) and the soak
+    // (Wednesday's) are for dinners already eaten, so Thursday says nothing about them.
+    theKitchenClockSays('2026-01-15 08:00');
+    remindRun();
+
+    expect(collect(slackTexts())->filter(fn ($text) => str_starts_with($text, 'Prep to start, Thu')))->toBeEmpty();
+});
+
+it('records how far each sent prep reminder covered', function () {
+    theRemindersWeek();
+
+    theKitchenClockSays('2026-01-12 08:00');
+    remindRun();
+
+    $record = ReminderPost::for(ReminderKind::Prep, aDate('2026-01-12'));
+
+    expect($record->covers_until->setTimezone('America/Toronto')->format('D j M H:i'))->toBe('Tue 13 Jan 08:00');
+});
+
+it('says so when the shopping reminder goes out late', function () {
+    theRemindersWeek();
+
+    // The machine was off at 10:00 and comes back in the evening.
+    theKitchenClockSays('2026-01-11 22:00');
+    remindRun();
+
+    $shop = collect(slackTexts())->first(fn ($text) => str_starts_with($text, 'Shopping'));
+
+    expect($shop)->toStartWith('Shopping today, 10:00 am — this reminder is late: the list for Mon 12 Jan to Wed 14 Jan, 3 nights');
+});
+
+it('sends the short form once when Slack says a reminder is too long, rather than retrying every minute', function () {
+    theRemindersWeek();
+    $sent = slackAnswersInTurn(['ok' => false, 'error' => 'msg_too_long']);
+
+    theKitchenClockSays('2026-01-13 08:00');
+    [$status] = remindRun();
+
+    expect($status)->toBe(0)
+        ->and(iterator_to_array($sent))->toHaveCount(2)
+        ->and($sent[1])->toBe(
+            "Prep to start, Tue 13 Jan\n\n"
+            .'The rest of this post did not fit in one Slack message. Everything is on the plan: '.POST_LINK."\n"
+            .'(Opens on home wifi, not on mobile data.)'
+        )
+        ->and(ReminderPost::for(ReminderKind::Prep, aDate('2026-01-13'))->isPosted())->toBeTrue();
+
+    theKitchenClockSays('2026-01-13 08:01');
+    remindRun();
+
+    expect(iterator_to_array($sent))->toHaveCount(2);
 });

@@ -55,14 +55,19 @@ class RemindersCommand extends Command
 
                 /** @var Collection<int, Reminder> $onTheDay */
                 foreach ($onTheDay as $reminder) {
+                    $record = $records->get($reminder->slot->key());
+
                     $this->line(sprintf(
                         '  %s  %s — %s',
                         $reminder->slot->from->format('g:i a'),
                         $reminder->kind()->label(),
-                        $this->status($reminder, $records->get($reminder->slot->key()), $now, $sender),
+                        $this->status($reminder, $record, $now, $sender),
                     ));
 
-                    if (! $reminder->isSkipped()) {
+                    // One already sent, or on its way, is in the channel as it was then;
+                    // composed again from today's plan and settings it could say
+                    // something it never said.
+                    if (! $reminder->isSkipped() && $record?->claimed_at === null) {
                         foreach (explode("\n", (string) $reminder->text) as $line) {
                             $this->line('      '.$line);
                         }

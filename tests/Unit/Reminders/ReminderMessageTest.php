@@ -120,7 +120,7 @@ it('lists the prep to start, a soak and a thaw for tomorrow, in the dashboard’
         AheadTask::prepStep(aDate('2026-01-13'), 'Beef Bulgogi', 'Marinate the beef', 2),
     ], $day);
 
-    expect(ReminderMessage::prep($day, $due))->toBe(
+    expect(ReminderMessage::prep($day, $due, CarbonImmutable::parse('2026-01-13 08:00', 'America/Toronto')))->toBe(
         "Prep to start, Tue 13 Jan\n"
         ."• Marinate the beef — Start by 4:00 pm today · for Beef Bulgogi tonight\n"
         ."• Soak the beans — Start by 6:00 pm today · for Chili tomorrow\n"
@@ -135,14 +135,35 @@ it('says “tomorrow” for a start after midnight, counted from the reminder’
     // Wednesday's own prep reminder, so Tuesday's carries it.
     $due = $rule->dueOn([AheadTask::prepStep(aDate('2026-01-14'), 'Chili', 'Soak the beans', 12)], aDate('2026-01-14'));
 
-    expect(ReminderMessage::prep($day, $due))->toBe(
+    expect(ReminderMessage::prep($day, $due, CarbonImmutable::parse('2026-01-13 08:00', 'America/Toronto')))->toBe(
         "Prep to start, Tue 13 Jan\n"
         .'• Soak the beans — Start by 6:00 am tomorrow · for Chili tomorrow'
     );
 });
 
 it('has nothing to say on a day with nothing to start', function () {
-    expect(ReminderMessage::prep(aDate('2026-01-13'), []))->toBeNull();
+    expect(ReminderMessage::prep(aDate('2026-01-13'), [], CarbonImmutable::parse('2026-01-13 08:00', 'America/Toronto')))->toBeNull();
+});
+
+it('says a start that has already gone by is overdue, from the reminder’s own day', function () {
+    $rule = new AheadOfDinner('18:00', 'America/Toronto');
+    $soak = AheadTask::prepStep(aDate('2026-01-14'), 'Chili', 'Soak the beans', 24);
+    $early = AheadTask::prepStep(aDate('2026-01-14'), 'Chili', 'Soak the beans', 36);
+
+    $items = [...$rule->dueOn([$early], aDate('2026-01-13')), ...$rule->dueOn([$soak], aDate('2026-01-13'))];
+
+    // Sent at 8:00 pm on Tuesday, after both should have started.
+    expect(ReminderMessage::prep(aDate('2026-01-13'), $items, CarbonImmutable::parse('2026-01-13 20:00', 'America/Toronto')))->toBe(
+        "Prep to start, Tue 13 Jan\n"
+        ."• Soak the beans — Overdue: it should have started by 6:00 am today · for Chili tomorrow\n"
+        .'• Soak the beans — Overdue: it should have started by 6:00 pm today · for Chili tomorrow'
+    );
+
+    // Sent on Wednesday morning, after a missed day: the day words count from Wednesday.
+    $late = $rule->dueOn([AheadTask::prepStep(aDate('2026-01-14'), 'Chili', 'Soak the beans', 24)], aDate('2026-01-13'));
+
+    expect(ReminderMessage::prep(aDate('2026-01-14'), $late, CarbonImmutable::parse('2026-01-14 08:00', 'America/Toronto')))
+        ->toBe("Prep to start, Wed 14 Jan\n".'• Soak the beans — Overdue: it should have started by 6:00 pm yesterday · for Chili tonight');
 });
 
 it('says the shop, the nights it buys for and the projects its list carries', function () {
@@ -151,6 +172,7 @@ it('says the shop, the nights it buys for and the projects its list carries', fu
         [aDate('2026-01-12'), aDate('2026-01-13'), aDate('2026-01-14')],
         [aBlockProject('Big batch minestrone'), aBlockProject('Hummus', ProjectDueReason::Due)],
         REMINDER_LINK,
+        CarbonImmutable::parse('2026-01-11 10:00', 'America/Toronto'),
     );
 
     expect($text)->toBe(
@@ -167,13 +189,34 @@ it('names the nights a plan holds, gaps and all, and leaves the projects out whe
         [aDate('2026-01-15'), aDate('2026-01-18')],
         [],
         REMINDER_LINK,
+        CarbonImmutable::parse('2026-01-14 17:31', 'America/Toronto'),
     );
 
     expect($text)->toStartWith("Shopping now, 5:30 pm: the list for Thu 15 Jan and Sun 18 Jan, 2 nights\nThe list and its ticks:");
 });
 
+it('says when the shopping reminder is late, rather than “now” hours after the shop', function () {
+    $shopAt = CarbonImmutable::parse('2026-01-11 10:00', 'America/Toronto');
+    $nights = [aDate('2026-01-12')];
+
+    expect(ReminderMessage::shop($shopAt, $nights, [], REMINDER_LINK, $shopAt->addMinutes(ReminderMessage::ON_TIME_MINUTES - 1)))
+        ->toStartWith('Shopping now, 10:00 am: the list for Mon 12 Jan, 1 night')
+        ->and(ReminderMessage::shop($shopAt, $nights, [], REMINDER_LINK, $shopAt->addMinutes(ReminderMessage::ON_TIME_MINUTES)))
+        ->toStartWith('Shopping today, 10:00 am — this reminder is late: the list for Mon 12 Jan, 1 night')
+        ->and(ReminderMessage::shop($shopAt, null, [], REMINDER_LINK, $shopAt->addHours(12)))
+        ->toStartWith("Shopping today, 10:00 am — this reminder is late\nThere is no plan");
+});
+
+it('cuts a reminder down to its first line and the way to the plan, for Slack’s too-long refusal', function () {
+    expect(ReminderMessage::short("Prep to start, Tue 13 Jan\n• Soak the beans", REMINDER_LINK))->toBe(
+        "Prep to start, Tue 13 Jan\n\n"
+        .'The rest of this post did not fit in one Slack message. Everything is on the plan: '.REMINDER_LINK."\n"
+        .'(Opens on home wifi, not on mobile data.)'
+    );
+});
+
 it('says a shop with no plan has no list, and where to make one', function () {
-    expect(ReminderMessage::shop(CarbonImmutable::parse('2026-01-11 10:00', 'America/Toronto'), null, [], REMINDER_LINK))->toBe(
+    expect(ReminderMessage::shop(CarbonImmutable::parse('2026-01-11 10:00', 'America/Toronto'), null, [], REMINDER_LINK, CarbonImmutable::parse('2026-01-11 10:00', 'America/Toronto')))->toBe(
         "Shopping now, 10:00 am\n"
         .'There is no plan for this shop yet, so there is no list. Make one on the plan: '.REMINDER_LINK."\n"
         .'(Opens on home wifi, not on mobile data.)'

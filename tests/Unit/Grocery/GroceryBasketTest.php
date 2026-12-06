@@ -273,6 +273,40 @@ it('marks the half that has to be frozen on the list', function () {
     expect($list->lineFor('Ground beef', 'lb')->mealsLabel())->toBe('Beef Bulgogi Mon, White Boy Tacos Wed from frozen');
 });
 
+it('ties the two lines of a split pack together when its halves are in different units', function () {
+    // MM-27, from the MM-11 review: units never convert (MM-7), so a pound for the
+    // bulgogi and 500 g for the tacos are two lines. One pack is still what is bought,
+    // and each line says whose the other half is, so nobody buys two.
+    $needs = theVaultsNeeds();
+    $needs[2][0] = aNeed('Ground beef', 500, 'g', 'Meat');
+
+    $list = (new GroceryMerge)->merge(GroceryBasket::needs([
+        Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi')),
+        Pick::recipe(aNight('2026-01-13'), aRecipe(2, name: 'White Boy Tacos')),
+    ], $needs, [], bulgogiAndTacosSplit()));
+
+    expect($list->lineFor('Ground beef', 'lb')->mealsLabel())->toBe('Beef Bulgogi Mon, one pack with White Boy Tacos Tue')
+        ->and($list->lineFor('Ground beef', 'g')->mealsLabel())->toBe('White Boy Tacos Tue, one pack with Beef Bulgogi Mon')
+        // One unit, one line: nothing to tie.
+        ->and((new GroceryMerge)->merge(GroceryBasket::needs([
+            Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi')),
+            Pick::recipe(aNight('2026-01-13'), aRecipe(2, name: 'White Boy Tacos')),
+        ], theVaultsNeeds(), [], bulgogiAndTacosSplit()))->lineFor('Ground beef', 'lb')->mealsLabel())
+        ->toBe('Beef Bulgogi Mon, White Boy Tacos Tue');
+});
+
+it('ties a frozen half’s line to its partner when the units differ', function () {
+    $needs = theVaultsNeeds();
+    $needs[2][0] = aNeed('Ground beef', 500, 'g', 'Meat');
+
+    $list = (new GroceryMerge)->merge(GroceryBasket::needs([
+        Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi')),
+        Pick::recipe(aNight('2026-01-14'), aRecipe(2, name: 'White Boy Tacos')),
+    ], $needs, [], bulgogiAndTacosSplit('2026-01-14')));
+
+    expect($list->lineFor('Ground beef', 'g')->mealsLabel())->toBe('White Boy Tacos Wed from frozen, one pack with Beef Bulgogi Mon');
+});
+
 it('changes only the label of a split line, never its amount', function () {
     // AmountLimits::worstLine() bounds a line by the recipes' own amounts (MM-24).
     // A split adds no need and no quantity, so the bound holds as it was.

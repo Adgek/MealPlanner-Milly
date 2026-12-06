@@ -253,6 +253,30 @@ it('carries the raw-split note the plan page shows, apart from the household’s
     );
 });
 
+it('sends the thaw for the frozen half of a raw split in the prep reminder the day before', function () {
+    // MM-27: MM-11's "Thaw it the night before" used to reach Slack only in that
+    // night's own dinner reminder, too late to do it.
+    $beef = BulkIngredient::factory()->create(['name' => 'Ground beef', 'fridge_life_days' => 2]);
+    $bulgogi = Recipe::factory()->create(['name' => 'Beef Bulgogi', 'cookable_by' => CookableBy::Both, 'effort_tier' => EffortTier::Workhorse30]);
+    $soup = Recipe::factory()->create(['name' => 'Lentil soup', 'cookable_by' => CookableBy::Both, 'effort_tier' => EffortTier::Workhorse30]);
+    $tacos = Recipe::factory()->create(['name' => 'White Boy Tacos', 'cookable_by' => CookableBy::Both, 'effort_tier' => EffortTier::Workhorse30]);
+    $bulgogi->bulkIngredients()->attach($beef);
+    $tacos->bulkIngredients()->attach($beef);
+    aPlannedWindowOf($bulgogi, $soup, $tacos);
+
+    theKitchenClockSays('2026-01-12 08:00');
+    remindRun();
+    expect(slackTexts())->toBe([]);
+
+    theKitchenClockSays('2026-01-13 08:00');
+    remindRun();
+
+    expect(slackTexts())->toBe([
+        "Prep to start, Tue 13 Jan\n"
+        .'• Ground beef: move the frozen half from the freezer to the fridge — Start by 6:00 pm today · for White Boy Tacos tomorrow',
+    ]);
+});
+
 it('reminds at the shop’s time what the list buys for, projects included', function () {
     theRemindersWeek();
 

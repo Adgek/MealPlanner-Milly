@@ -274,7 +274,7 @@ class Plan extends Component
     public function overrideNight(int $night): void
     {
         $this->onNight($night, function (PlanNight $row): string {
-            $was = $this->planner()->pickFor($row)->mealKey();
+            $was = $this->planner()->nightPick($row)->mealKey();
 
             // The night's own cook and time when the form has none, so pressing
             // this always means what the button says: this date is pinned, even
@@ -334,7 +334,7 @@ class Plan extends Component
     public function backToTheWeek(int $night): void
     {
         $this->onNight($night, function (PlanNight $row): string {
-            $was = $this->planner()->pickFor($row)->mealKey();
+            $was = $this->planner()->nightPick($row)->mealKey();
 
             $this->planner()->clearOverride($row);
             $row->refresh();
@@ -780,7 +780,7 @@ class Plan extends Component
      */
     private function dinnerOn(PlanNight $night): string
     {
-        return $this->planner()->pickFor($night->load(['recipe', 'freezerItem']))->describe();
+        return $this->planner()->nightPick($night->load(['recipe', 'freezerItem']))->describe();
     }
 
     /**
@@ -795,7 +795,7 @@ class Plan extends Component
     private function dinnerNews(PlanNight $night, ?string $was): string
     {
         $night->load(['recipe', 'freezerItem']);
-        $pick = $this->planner()->pickFor($night);
+        $pick = $this->planner()->nightPick($night);
 
         if (! $night->hasMeal() && $night->cook->cooks()) {
             return ' Nothing fits it now: add something that does, or put a dinner on by hand.';
@@ -811,7 +811,7 @@ class Plan extends Component
      */
     private function cookAndTimeOn(PlanNight $night): string
     {
-        $time = $this->planner()->pickFor($night)->timeLabel();
+        $time = $this->planner()->nightPick($night)->timeLabel();
 
         return HouseholdSettings::cookLabel($night->cook).($time === null ? '' : ', '.$time);
     }

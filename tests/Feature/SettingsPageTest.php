@@ -10,6 +10,7 @@ use App\Livewire\Settings;
 use App\Models\CookScheduleNight;
 use App\Models\Ingredient;
 use App\Models\KidBackupFood;
+use App\Models\KitchenProject;
 use App\Models\Plan;
 use App\Models\PlanNight;
 use App\Models\Recipe;
@@ -96,6 +97,8 @@ function aFilledInForm(): array
         'storeSectionOrder' => ['Produce', 'Meat', 'Dairy'],
         // MM-25: the thaw time a new freezer meal starts with.
         'defaultThawLeadTimeHours' => '36',
+        // MM-27: how strongly the picker prefers a raw split.
+        'rawSplitPreference' => '4',
     ];
 }
 
@@ -144,6 +147,7 @@ it('opens with the settings the household is running on', function () {
         ->assertSet('freezerMealsOnSoloOrChaosNightsOnly', true)
         ->assertSet('storeSectionOrder', [])
         ->assertSet('defaultThawLeadTimeHours', '24')
+        ->assertSet('rawSplitPreference', '10')
         ->assertSet('prepBlock', ['weekday' => 'monday', 'start' => '20:00', 'end' => '21:00'])
         // Weekday order, Monday first, however the trips are stored (MM-16).
         ->assertSet('shoppingTimes', [
@@ -217,6 +221,7 @@ it('saves every setting on the page', function () {
         ->and(HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly())->toBeFalse()
         ->and(HouseholdSettings::storeSectionOrder())->toBe(['Produce', 'Meat', 'Dairy'])
         ->and(HouseholdSettings::defaultThawLeadTimeHours())->toBe(36)
+        ->and(HouseholdSettings::rawSplitPreference())->toBe(4)
         ->and(HouseholdSettings::prepBlock())->toBe([
             'weekday' => Weekday::Sunday,
             'start' => '19:00',
@@ -255,6 +260,7 @@ it('keeps the numbers as numbers, not as the strings a form posts', function () 
     expect(Setting::read(HouseholdSettings::KEY_RAW_SPLIT_FRIDGE_LIFE_DAYS))->toBe(3)
         ->and(Setting::read(HouseholdSettings::KEY_LOW_FREEZER_STASH_PORTIONS))->toBe(4)
         ->and(Setting::read(HouseholdSettings::KEY_VARIETY_LOOKBACK_DAYS))->toBe(35)
+        ->and(Setting::read(HouseholdSettings::KEY_RAW_SPLIT_PREFERENCE))->toBe(4)
         // A yes/no stays a yes/no, not "0" or "", so a reader that checks it
         // strictly gets the answer the household gave.
         ->and(Setting::read(HouseholdSettings::KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY))->toBeFalse()
@@ -645,11 +651,12 @@ it('says what the picker is doing right now, in one line', function () {
 
     Livewire::test(Settings::class)
         ->set('cookNames.partner', 'Milly')
-        ->assertSee('Favourites come back round after about 21 days · Milly has 15 minutes on her own · Freezer meals are kept for Milly’s solo nights and 15-minute nights')
+        ->assertSee('Favourites come back round after about 21 days · Milly has 15 minutes on her own · Freezer meals are kept for Milly’s solo nights and 15-minute nights · A dinner that shares a bulk pack with another is 10 times as likely')
         ->set('varietyLookbackDays', '0')
         ->set('partnerSoloEffortCap', EffortTier::Workhorse30->value)
         ->set('freezerMealsOnSoloOrChaosNightsOnly', false)
-        ->assertSee('Any dinner can come back round straight away · Milly has 30 minutes on her own · A freezer meal can come up on any night');
+        ->set('rawSplitPreference', '1')
+        ->assertSee('Any dinner can come back round straight away · Milly has 30 minutes on her own · A freezer meal can come up on any night · A dinner that shares a bulk pack draws like any other');
 });
 
 it('lets the household stop caring how recently a dinner was cooked', function () {
@@ -713,14 +720,39 @@ it('hands the picker the household’s new rules', function () {
         'varietyLookbackDays' => '7',
         'partnerSoloEffortCap' => EffortTier::Project60->value,
         'freezerMealsOnSoloOrChaosNightsOnly' => false,
+        'rawSplitPreference' => '3',
     ])->call('save')->assertHasNoErrors();
 
     $rules = PlanningRules::fromSettings();
 
     expect($rules->varietyLookbackDays)->toBe(7)
         ->and($rules->partnerSoloEffortCap)->toBe(EffortTier::Project60)
-        ->and($rules->freezerMealsOnSoloOrChaosNightsOnly)->toBeFalse();
+        ->and($rules->freezerMealsOnSoloOrChaosNightsOnly)->toBeFalse()
+        ->and($rules->rawSplitPreference)->toBe(3);
 });
+
+it('lets the household turn the preference for a raw split down to none', function () {
+    // MM-27: 1 is "no preference": a dinner that shares a pack draws like any other
+    // (PairingPickerTest pins it seed for seed). A second half past the fridge life
+    // is still left out while something else fits, whatever this says.
+    aSettingsForm(['rawSplitPreference' => '1'])->call('save')->assertHasNoErrors();
+
+    expect(HouseholdSettings::rawSplitPreference())->toBe(1);
+});
+
+it('refuses a raw-split preference that is not a sane multiple', function (string $value, string $message) {
+    aSettingsForm(['rawSplitPreference' => $value])
+        ->call('save')
+        ->assertHasErrors('rawSplitPreference')
+        ->assertSee($message);
+})->with([
+    'empty' => ['', 'Say how strongly to prefer dinners that share a bulk pack. Use 1 for no preference.'],
+    'zero' => ['0', '1 means no preference; there is nothing lower. Use 1 to stop preferring a pair.'],
+    'negative' => ['-2', '1 means no preference; there is nothing lower. Use 1 to stop preferring a pair.'],
+    'too strong' => ['51', 'Past 50 a pair is all but certain anyway. Use 50 or fewer.'],
+    'words' => ['lots', 'Give it as a whole number of times.'],
+    'a fraction' => ['2.5', 'Give it as a whole number of times.'],
+]);
 
 /*
 |--------------------------------------------------------------------------
@@ -794,6 +826,57 @@ it('starts the walk from every section in use, in one tap', function () {
         ->call('addEveryUnplacedSection')
         ->assertSet('storeSectionOrder', ['Meat', 'Dairy', 'Produce'])
         ->assertDontSee('Not on your walk yet');
+});
+
+it('refuses "Check you have" on the walk, because it is always last', function () {
+    // MM-27, from the MM-22 review: the pantry basics are their own section at the
+    // end of the list (MM-7), so a walk that names it would change nothing.
+    aSettingsForm(['storeSectionOrder' => ['Produce', 'check you have']])
+        ->call('save')
+        ->assertHasErrors('storeSectionOrder.1')
+        ->assertSee('“check you have” is always last on the list: it is what to look for at home, not an aisle.');
+});
+
+it('takes "Other" on the walk, and moves the lines with no section there', function () {
+    aSettingsForm(['storeSectionOrder' => ['Other', 'Produce']])->call('save')->assertHasNoErrors();
+
+    expect(HouseholdSettings::storeSectionOrder())->toBe(['Other', 'Produce'])
+        ->and((new GrocerySectionOrder(HouseholdSettings::storeSectionOrder()))->sort(['Produce', 'Other', 'Dairy']))
+        ->toBe(['Other', 'Produce', 'Dairy']);
+});
+
+it('offers the sections the kitchen projects use, and says so', function () {
+    // MM-12 put a project's ingredients on the list, so its sections are aisles too.
+    $project = KitchenProject::factory()->create();
+    Ingredient::factory()->for($project, 'ingredientable')->create(['store_section' => 'Bulk bins']);
+    Ingredient::factory()->create(['store_section' => 'Produce']);
+
+    Livewire::test(Settings::class)
+        ->assertSee('Your recipes and kitchen projects use these')
+        ->assertSeeInOrder(['Add Bulk bins', 'Add Produce']);
+});
+
+it('does not offer a section only a retired recipe uses', function () {
+    // Out of the vault, it is never planned again (MM-15), so its aisle is never on a list.
+    $retired = Recipe::factory()->create();
+    Ingredient::factory()->for($retired, 'ingredientable')->create(['store_section' => 'Deli']);
+    $retired->retire();
+    Ingredient::factory()->create(['store_section' => 'Produce']);
+
+    Livewire::test(Settings::class)
+        ->assertSee('Add Produce')
+        ->assertDontSee('Add Deli');
+});
+
+it('offers an accented section apart from its plain spelling, as the list keeps them apart', function () {
+    // MySQL's DISTINCT under utf8mb4_unicode_ci called "Épicerie" and "Epicerie" one
+    // section; MergeKey, and so the list, calls them two headings.
+    Ingredient::factory()->create(['store_section' => 'Epicerie']);
+    Ingredient::factory()->create(['store_section' => 'Épicerie']);
+
+    Livewire::test(Settings::class)
+        ->assertSee('Add Epicerie')
+        ->assertSee('Add Épicerie');
 });
 
 it('will not add an aisle that is already on the walk', function () {

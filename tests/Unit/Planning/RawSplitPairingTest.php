@@ -236,3 +236,77 @@ it('counts a candidate past the fridge life on one pack as past it, whatever the
         aDate('2026-01-11'),
     ))->toBe(SplitFit::PastFridgeLife);
 });
+
+/*
+ * MM-27, from the MM-11 review: when the first dinner of a pair is itself past the
+ * fridge life (only a hand-pick or a lock can do that), neither half keeps raw until
+ * its night, so the whole pack is frozen in halves on the shopping day.
+ *
+ * Wednesday's shop covers Thu 15 to Sun 18, and this pack keeps one day: Thursday is
+ * the last night its raw beef is good.
+ */
+
+/**
+ * @return RawSplit Beef Bulgogi on Friday and White Boy Tacos on Saturday, a
+ *                  one-day pack bought on Wednesday
+ */
+function aPairPastTheFridgeLifeFromTheStart(): RawSplit
+{
+    [$split] = RawSplitPairing::pairs([
+        onNight('2026-01-16', aBeefRecipe(1, 'Beef Bulgogi', fridgeLifeDays: 1)),
+        onNight('2026-01-17', aBeefRecipe(2, 'White Boy Tacos', fridgeLifeDays: 1)),
+    ], aDate('2026-01-14'));
+
+    return $split;
+}
+
+it('says to freeze the pack on the shopping day when even the first dinner is past the fridge life', function () {
+    $split = aPairPastTheFridgeLifeFromTheStart();
+
+    expect($split->keepsRaw)->toBeFalse()
+        ->and($split->firstKeepsRaw)->toBeFalse()
+        ->and($split->noteFor(aDate('2026-01-16')))->toBe(
+            'Ground beef: raw, it only keeps until Thu 15 Jan, so freeze it in two halves on the shopping day, '
+            .'Wed 14 Jan, one for this dinner and one for White Boy Tacos on Sat 17 Jan. Thaw this half the night before.'
+        )
+        ->and($split->noteFor(aDate('2026-01-17')))->toBe(
+            'Ground beef: half of the pack frozen on the shopping day, Wed 14 Jan (the other half is for Beef Bulgogi on Fri 16 Jan). '
+            .'Thaw it the night before.'
+        );
+});
+
+it('marks both halves as from frozen on the list when the first dinner is past the fridge life too', function () {
+    $split = aPairPastTheFridgeLifeFromTheStart();
+
+    expect($split->listLabelFor(aDate('2026-01-16')))->toBe('Beef Bulgogi Fri from frozen')
+        ->and($split->listLabelFor(aDate('2026-01-17')))->toBe('White Boy Tacos Sat from frozen');
+});
+
+it('says which halves have to come out of the freezer: none, the second, or both', function () {
+    [$keeps] = RawSplitPairing::pairs([
+        onNight('2026-01-12', aBeefRecipe(1, 'Beef Bulgogi')),
+        onNight('2026-01-13', aBeefRecipe(2, 'White Boy Tacos')),
+    ], aDate('2026-01-11'));
+    [$second] = RawSplitPairing::pairs([
+        onNight('2026-01-12', aBeefRecipe(1, 'Beef Bulgogi')),
+        onNight('2026-01-14', aBeefRecipe(2, 'Chili')),
+    ], aDate('2026-01-11'));
+
+    $names = fn (RawSplit $split) => array_map(fn ($half) => $half->recipe->name, $split->halvesToThaw());
+
+    expect($names($keeps))->toBe([])
+        ->and($names($second))->toBe(['Chili'])
+        ->and($names(aPairPastTheFridgeLifeFromTheStart()))->toBe(['Beef Bulgogi', 'White Boy Tacos']);
+});
+
+it('leaves the first night on the fridge-life day keeping raw', function () {
+    // Thursday is day one of a one-day pack: still good.
+    [$split] = RawSplitPairing::pairs([
+        onNight('2026-01-15', aBeefRecipe(1, 'Beef Bulgogi', fridgeLifeDays: 1)),
+        onNight('2026-01-17', aBeefRecipe(2, 'White Boy Tacos', fridgeLifeDays: 1)),
+    ], aDate('2026-01-14'));
+
+    expect($split->firstKeepsRaw)->toBeTrue()
+        ->and($split->noteFor(aDate('2026-01-15')))
+        ->toBe('Ground beef: use half, then freeze the second half for White Boy Tacos on Sat 17 Jan. Raw, it only keeps until Thu 15 Jan.');
+});

@@ -15,6 +15,7 @@ use App\Planning\MealPlanner;
 use App\Planning\Pick;
 use App\Planning\RawSplit;
 use App\Settings\HouseholdSettings;
+use App\Vault\Retirement;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -338,4 +339,167 @@ it('costs the dashboard a fixed number of questions for the split notes, however
     $planner->chooseMeal(theNight($next, 1), Recipe::query()->firstWhere('name', 'Beef dinner 2'));
 
     expect($count())->toBe($one);
+});
+
+it('shows on the tablet the evening before that the frozen half comes out of the freezer', function () {
+    // MM-27, from MM-13's "Known and accepted": the note said "Thaw it the night
+    // before", but only on Wednesday itself. Now Tuesday's "Prep today" says it.
+    aPlannedWindowOf(aSplitDinner('Beef Bulgogi'), aSplitDinner('Lentil soup', beef: false), aSplitDinner('White Boy Tacos'));
+
+    theKitchenClockSays('2026-01-12 09:00');
+
+    Livewire::test(KitchenDashboard::class)
+        ->assertSeeInOrder([
+            'Nothing to prep or thaw today.',
+            'Prep tomorrow',
+            'Ground beef: move the frozen half from the freezer to the fridge',
+            'Start by 6:00 pm · for White Boy Tacos on Wed 14 Jan',
+        ]);
+
+    theKitchenClockSays('2026-01-13 09:00');
+
+    Livewire::test(KitchenDashboard::class)
+        ->assertSeeInOrder([
+            'Prep today',
+            'Ground beef: move the frozen half from the freezer to the fridge',
+            'Start by 6:00 pm · for White Boy Tacos tomorrow',
+            'Prep tomorrow',
+        ]);
+});
+
+/*
+ * MM-27, from the MM-11 review.
+ */
+
+/**
+ * Beef Bulgogi locked on Monday and then retired: still Monday's dinner, still on
+ * the list, but no longer in the vault the picker draws from.
+ */
+function aRetiredBulgogiLockedOnMonday(): Plan
+{
+    $bulgogi = aSplitDinner('Beef Bulgogi');
+    aSplitDinner('White Boy Tacos');
+    aSplitDinner('Lentil soup', beef: false);
+    aSplitDinner('Stir fry', beef: false);
+    aSplitDinner('Omelette', beef: false);
+
+    $planner = new MealPlanner;
+    $plan = $planner->planWindow(seed: 1);
+    $planner->chooseMeal(theNight($plan, 0), $bulgogi, lock: true);
+    $bulgogi->retire();
+
+    return $plan->refresh();
+}
+
+it('pairs against a locked night holding a retired recipe when the window is re-planned', function () {
+    $plan = aRetiredBulgogiLockedOnMonday();
+    $planner = new MealPlanner;
+    $tacosOnTuesday = 0;
+
+    for ($seed = 1; $seed <= 30; $seed++) {
+        $planner->planWindow(seed: $seed, replan: true);
+
+        foreach ($planner->splitsFor($plan->refresh()) as $split) {
+            expect($split->keepsRaw)->toBeTrue("Seed {$seed} put {$split->second->recipe->name} past the fridge life");
+        }
+
+        $tacosOnTuesday += theNight($plan, 1)->recipe?->name === 'White Boy Tacos' ? 1 : 0;
+    }
+
+    // Ten tickets against one each for the other three: about 77%. Unseen, a quarter.
+    expect(theNight($plan, 0)->recipe->name)->toBe('Beef Bulgogi')
+        ->and($tacosOnTuesday)->toBeGreaterThan(15);
+});
+
+it('pairs against a locked night holding a retired recipe when one night is re-rolled', function () {
+    $plan = aRetiredBulgogiLockedOnMonday();
+    $planner = new MealPlanner;
+    $planner->chooseMeal(theNight($plan, 1), Recipe::query()->firstWhere('name', 'Lentil soup'));
+
+    for ($seed = 1; $seed <= 30; $seed++) {
+        $planner->rerollNight(theNight($plan, 2), seed: $seed);
+
+        expect(theNight($plan, 2)->recipe?->name)->not->toBe('White Boy Tacos', "Seed {$seed} put the tacos past the fridge life");
+    }
+});
+
+it('takes the split away when the other half becomes a night off', function () {
+    $plan = aPlannedWindowOf(aSplitDinner('Beef Bulgogi'), aSplitDinner('White Boy Tacos'));
+
+    (new MealPlanner)->setOverride(theNight($plan, 1), cook: CookAssignment::Nobody, note: 'Out for dinner');
+
+    expect(theExplanations($plan))->toBe(['', '', ''])
+        ->and(PlanGroceryItem::query()->where('plan_id', $plan->id)->where('name', 'Ground beef')->sole()->meals)
+        ->toBe(['Beef Bulgogi']);
+});
+
+it('re-pairs inside the fridge life when a night locked past it is unlocked and the window re-planned', function () {
+    $bulgogi = aSplitDinner('Beef Bulgogi');
+    $tacos = aSplitDinner('White Boy Tacos');
+    aSplitDinner('Lentil soup', beef: false);
+    aSplitDinner('Stir fry', beef: false);
+    $planner = new MealPlanner;
+    $plan = aPlannedWindowOf($bulgogi, Recipe::query()->firstWhere('name', 'Lentil soup'));
+    $planner->setOverride(theNight($plan, 2), cook: CookAssignment::Together);
+    $planner->chooseMeal(theNight($plan, 2), $tacos, lock: true);
+    $planner->lockNight(theNight($plan, 0));
+
+    // Locked, the re-plan keeps the tacos on Wednesday and says to freeze the half.
+    $planner->planWindow(seed: 3, replan: true);
+
+    expect(theNight($plan, 2)->recipe_id)->toBe($tacos->id)
+        ->and($planner->splitsFor($plan->refresh())[0]->keepsRaw)->toBeFalse();
+
+    $planner->unlockNight(theNight($plan, 2));
+
+    for ($seed = 1; $seed <= 20; $seed++) {
+        $planner->planWindow(seed: $seed, replan: true);
+
+        foreach ($planner->splitsFor($plan->refresh()) as $split) {
+            expect($split->keepsRaw)->toBeTrue("Seed {$seed} left {$split->second->recipe->name} past the fridge life");
+        }
+    }
+});
+
+it('takes the note away when one half of a pair is retired, and keeps it when that night is locked', function () {
+    $bulgogi = aSplitDinner('Beef Bulgogi');
+    $tacos = aSplitDinner('White Boy Tacos');
+    aSplitDinner('Lentil soup', beef: false);
+    $plan = aPlannedWindowOf($bulgogi, $tacos);
+
+    (new Retirement)->retire($tacos);
+
+    expect(theNight($plan, 1)->recipe->name)->toBe('Lentil soup')
+        ->and(theExplanations($plan)[0])->toBe('');
+
+    // Locked, a retired dinner stays on the night (MM-15), and so does its half.
+    (new Retirement)->bringBack($tacos);
+    (new MealPlanner)->chooseMeal(theNight($plan, 1), $tacos->refresh(), lock: true);
+    (new Retirement)->retire($tacos->refresh());
+
+    expect(theNight($plan, 1)->recipe->name)->toBe('White Boy Tacos')
+        ->and(theExplanations($plan)[0])->toBe('Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 13 Jan.');
+});
+
+it('reads the strength of the preference from Settings', function () {
+    // MM-27: MM-11's ten times is the household's dial now. At 1 the partner is
+    // drawn like any other dinner: about a third here, against 83% at ten.
+    HouseholdSettings::set(HouseholdSettings::KEY_RAW_SPLIT_PREFERENCE, 1);
+    aSplitDinner('Beef Bulgogi');
+    $tacos = aSplitDinner('White Boy Tacos');
+    aSplitDinner('Lentil soup', beef: false);
+    aSplitDinner('Stir fry', beef: false);
+    aSplitDinner('Omelette', beef: false);
+    $planner = new MealPlanner;
+
+    $tacosOnTuesday = 0;
+
+    for ($seed = 1; $seed <= 30; $seed++) {
+        $plan = aPlannedWindowOf(Recipe::query()->firstWhere('name', 'Beef Bulgogi'), Recipe::query()->firstWhere('name', 'Lentil soup'));
+        $planner->rerollNight(theNight($plan, 1), seed: $seed);
+        $tacosOnTuesday += theNight($plan, 1)->recipe_id === $tacos->id ? 1 : 0;
+        $plan->delete();
+    }
+
+    expect($tacosOnTuesday)->toBeLessThan(17);
 });

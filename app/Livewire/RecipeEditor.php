@@ -128,6 +128,15 @@ class RecipeEditor extends Component
 
             ...$this->ingredientRules(),
 
+            // At least one, by the household's decision (MM-5): a recipe with
+            // nothing to buy or check for would plan a dinner that leaves no
+            // trace on the grocery list. A dinner made from what is in the cupboard
+            // still lists it, ticked as something we probably already have, so it
+            // lands under "Check you have" rather than on the shopping run.
+            // Kitchen projects keep an empty list allowed: soaking beans needs
+            // nothing bought.
+            'ingredients' => ['required', ...$this->ingredientRules()['ingredients']],
+
             'prepSteps' => ['array', 'max:20'],
             'prepSteps.*.description' => ['required', 'string', 'max:255'],
             'prepSteps.*.lead_time_hours' => ['required', 'integer', 'min:0', 'max:'.self::MAX_LEAD_TIME_HOURS],
@@ -151,6 +160,8 @@ class RecipeEditor extends Component
             'bulkIngredientIds.*.exists' => 'One of those bulk ingredients no longer exists. Untick it and save again.',
 
             ...$this->ingredientMessages(),
+            'ingredients.required' => 'Add at least one ingredient. Something you already have counts: tick '
+                .'“Something we probably already have” and it goes under “Check you have” instead of on the shopping list.',
 
             'prepSteps.max' => 'That is more prep steps than one recipe needs.',
             'prepSteps.*.description.required' => 'Say what the prep step is, or remove the row.',

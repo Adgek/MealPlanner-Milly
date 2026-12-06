@@ -95,7 +95,7 @@
             <x-ingredient-rows
                 :ingredients="$ingredients"
                 :sections="$this->storeSections()"
-                empty="No ingredients yet. Without them this recipe adds nothing to the grocery list."
+                empty="No ingredients yet. A recipe needs at least one, even if it is only something you already have."
             />
         </x-settings-section>
 

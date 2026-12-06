@@ -211,7 +211,7 @@ flowchart LR
 | Use case | State | Where it lives |
 | --- | --- | --- |
 | See every recipe, and what each one is missing | built · MM-15 | `/recipes`. Opened: the five seeded recipes, each with who may cook it, its effort tier, its counts and its bulk packs |
-| Add or edit a recipe | built · MM-15 | `/recipes/new`, `/recipes/{recipe}/edit`. Opened: name, who can cook it, effort tier, kid off-ramp, the bulk-pack checkboxes, the ingredient rows (amount, unit, store section, pantry basic) and the prep steps with hours ahead. One transaction per save |
+| Add or edit a recipe | built · MM-15 | `/recipes/new`, `/recipes/{recipe}/edit`. Opened: name, who can cook it, effort tier, kid off-ramp, the bulk-pack checkboxes, the ingredient rows (amount, unit, store section, pantry basic) and the prep steps with hours ahead. One transaction per save. A recipe with no ingredients is refused (MM-5, the household's call); a cupboard-only meal ticks them as pantry basics |
 | Keep the bulk packs | built · MM-15 | `/recipes/bulk-ingredients`. Opened: `Ground beef` at 2 days, `Tortillas` blank — blank means the Settings default. 1–14 days, the same range as the Settings default, from one place (MM-25) |
 | Retire a recipe so the picker stops drawing it, or bring it back | built · MM-15 | `/recipes`. `recipes.retired_at`, not a delete: `meal_history` and any plan night pointing at it stay true |
 | Delete a recipe for good | built · MM-15 | `/recipes`, offered only when no history and no plan night point at it, re-checked inside the transaction |
@@ -584,10 +584,10 @@ days" — but it is a decision with a named follow-up and no follow-up.
   possible and is not asked for: `AppPlan.md` says the list carries the window's
   ingredients plus the kid backups, and the household crosses off by hand. Worth
   deciding now that MM-8 has shipped a list people will want to add to.
-- **A recipe with no ingredients can still be picked** (MM-25 left it open for the
-  household). It plans a dinner that puts nothing on the grocery list. Refuse the save,
-  warn on the list, or leave it: the three options and what each costs are on MM-25.
-  Until the household answers, the behaviour is unchanged.
+- **A recipe with no ingredients is refused** (the household's answer, MM-5). The
+  recipe editor will not save one; a cupboard-only meal lists its ingredients ticked
+  *Something we probably already have*. A recipe stored empty before this is still
+  pickable until someone next saves it.
 - **No pantry tracking** is deliberate, and `AppPlan.md` is explicit about it.
 - **"Until you shop, you can re-roll"** is enforced as midnight on the night, not as
   the shopping time, so a night can still change after the shop. That is MM-6's

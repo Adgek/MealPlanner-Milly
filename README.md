@@ -30,6 +30,11 @@ Working today:
   is kept for her solo nights and 15-minute nights, how strongly two dinners that share a
   bulk pack are preferred (MM-27; 1 means not at all), and the household's walk round
   the store, which the grocery list follows.
+- **Slack, from Settings** (MM-31): Settings → Slack says whether the bot is connected
+  (*"Connected as milly to the Krebs Kitchen workspace"*, or *"Token rejected"* /
+  *"Slack unreachable"* / which `.env` line to add), lets you change the channel the plan
+  and reminders go to, and sends a test post. The bot token stays in `.env` and is never
+  shown. Not yet tried with the household's real token and channel.
 - **The vault and the inventories**: **Recipes** (`/recipes`) for the recipes, their
   ingredients, their upstream prep and their bulk packs; **Kitchen** (`/kitchen`) for
   the recurring projects and the freezer stash; **Kid foods** (`/kid-foods`) for the
@@ -201,12 +206,21 @@ nothing was sent, and the next minute tries again.
    `chat:write` bot scope. Install it to the workspace and copy the **Bot User OAuth
    Token**, which starts with `xoxb-`.
 2. In Slack, invite the bot to the household channel: `/invite @` followed by the bot's name.
-3. In `.env`, paste the token into `SLACK_BOT_USER_OAUTH_TOKEN`, and name the channel in
-   `SLACK_BOT_USER_DEFAULT_CHANNEL`. **Quote the channel**, as in `"#meal-plan"`: an
-   unquoted `#` starts a comment in `.env`, and the channel would be read as empty.
+3. In `.env`, paste the token into `SLACK_BOT_USER_OAUTH_TOKEN`. The token stays there:
+   no page shows or edits it.
+4. Open **Settings → Slack** (`/settings#slack`). It says *"Connected as … to the …
+   workspace"*, or what is wrong and how to fix it. Name the channel there and **Save
+   settings**, then **Send a test post** and look for it in the channel.
 
 Laravel reads `.env` on each run, so nothing needs restarting. Until the token is real,
-every command that would post says so in one sentence and sends nothing.
+every command that would post says so in one sentence and sends nothing, and the Settings
+page says which `.env` line to add.
+
+The channel in `.env`, `SLACK_BOT_USER_DEFAULT_CHANNEL`, is only the fallback (MM-31):
+while the Channel field on the Settings page is empty, the posts go there, and the field
+shows it greyed out. A channel typed into the field and saved wins from then on; empty the
+field and save to follow `.env` again. If you use it, **quote it**, as in `"#meal-plan"`:
+an unquoted `#` starts a comment in `.env`, and the channel would be read as empty.
 
 **Trying it.** `--dry-run` prints the post exactly as it would be sent, and needs no token.
 `--now` sends the next window's plan at once, and `--shopping-date=YYYY-MM-DD` sends the
@@ -460,8 +474,9 @@ backup.
 The secrets live in `.env` and nowhere else: never commit it, and don't paste it into a
 chat.
 
-- **The Slack bot token, the channel, the ping URLs:** edit `.env`. They are read on
-  every run, so nothing needs restarting.
+- **The Slack bot token, the ping URLs:** edit `.env`. They are read on every run, so
+  nothing needs restarting. Settings → Slack → **Check connection** says whether the new
+  token works. (The Slack channel is on the Settings page since MM-31.)
 - **A database password.** MySQL reads `DB_PASSWORD` and `DB_ROOT_PASSWORD` only when its
   volume is new, so editing `.env` alone locks the app out. Change it in MySQL first; the
   script asks for the new one twice, so it is never in your shell history:

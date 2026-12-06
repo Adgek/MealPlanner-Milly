@@ -54,11 +54,7 @@ class DoctorCommand extends Command
             (bool) config('app.debug'),
             (string) config('app.env'),
         ));
-        $slack = SlackBot::problemWith(
-            config('services.slack.notifications.bot_user_oauth_token'),
-            config('services.slack.notifications.channel'),
-        );
-        $this->report('Slack bot token and channel', $slack === null ? [] : [$slack]);
+        $this->slack();
 
         $this->section('The missed-post alert');
         $this->missedPost();
@@ -81,6 +77,30 @@ class DoctorCommand extends Command
         ));
 
         return self::FAILURE;
+    }
+
+    /**
+     * The token, and the channel the posts go to. The channel is a setting since
+     * MM-31, and the settings live in the database, which is exactly what may be
+     * down after a power cut: then the .env channel is checked, it is said, and the
+     * doctor goes on to the alerts and the backups (MM-31 review, B1).
+     */
+    private function slack(): void
+    {
+        try {
+            $channel = SlackBot::channel();
+        } catch (Throwable $failure) {
+            $channel = HouseholdSettings::slackChannelFromEnv();
+
+            $this->report('Reading the Slack channel', [sprintf(
+                'Could not read the Slack channel from Settings, so this checked the one in .env, %s. (%s)',
+                $channel === '' ? 'which is empty' : $channel,
+                $failure->getMessage(),
+            )]);
+        }
+
+        $problem = SlackBot::problemWith(config('services.slack.notifications.bot_user_oauth_token'), $channel);
+        $this->report('Slack bot token and channel', $problem === null ? [] : [$problem]);
     }
 
     private function missedPost(): void

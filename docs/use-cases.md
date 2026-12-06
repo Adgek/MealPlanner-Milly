@@ -20,7 +20,7 @@ Every use case carries a ticket and a state.
 | Tag | What it means |
 | --- | --- |
 | **built** | The code does it today, from the route or the command named beside it. |
-| **in flight** | A ticket is being worked now — in Doing or Needs Review — and its code is not on `main`. Today that is MM-29, MM-30 and MM-31, still tagged planned until their rows change on merge. |
+| **in flight** | A ticket is being worked now — in Doing or Needs Review — and its code is not on `main`. Today that is MM-29 and MM-30, still tagged planned until their rows change on merge. |
 | **planned** | A ticket exists, in the backlog. Nothing is written. |
 | **idea** | `AppPlan.md` or the parking lot in `docs/decisions.md` asks for it. No ticket. |
 
@@ -105,7 +105,7 @@ flowchart LR
 | **My partner** | Cook, equally a planner. Solo nights are the constraint the picker bends for | The vault and Settings pages on a phone |
 | **The kids** | Never users. They are *served*: every recipe carries a kid off-ramp note and the backup inventory goes on every list | — |
 | **The scheduler** | Runs `schedule:run` every minute in its own container, on the household's clock | Running, with **three jobs**: `milly:post-plan`, every minute, which posts the shop's plan when it is due (MM-9) and then tells the outside missed-post check (MM-10); `milly:remind`, every minute, which sends the prep, shop, prep block and dinner reminders when each is due, once (MM-13); and `milly:backup --if-due`, every fifteen minutes, which makes the day's backup and copies it off the machine (MM-10) |
-| **Slack** | The shared household group both cooks read | **Posts the plan and the list the evening before each shop** (MM-9), and **the daily reminders**: what to start ahead each morning, the shop, the prep block, and tonight's dinner (MM-13). All through `App\Slack\SlackBot` with the bot token in `.env` |
+| **Slack** | The shared household group both cooks read | **Posts the plan and the list the evening before each shop** (MM-9), and **the daily reminders**: what to start ahead each morning, the shop, the prep block, and tonight's dinner (MM-13). All through `App\Slack\SlackBot`, with the bot token in `.env` and the channel on `/settings` → "Slack" (MM-31) |
 
 The phone layout is real for the pages that exist — `tests/Feature/PhoneLayoutTest.php`
 pins it — and the kitchen tablet has its own page, `/dashboard` (MM-14), laid out for
@@ -132,6 +132,7 @@ flowchart LR
         rules(["Set the raw-split fridge life,<br/>the low-stash warning and<br/>a new freezer meal's thaw time<br/>built · MM-4, MM-25"])
         dials(["Set how often favourites come back,<br/>her time on her own, the freezer rule<br/>and how much a shared pack is preferred<br/>built · MM-22, MM-27"])
         aislesetting(["Write down the walk<br/>round the store<br/>built · MM-22"])
+        slacksetting(["See whether Slack works, pick its<br/>channel, send a test post<br/>built · MM-31"])
         twoblocks(["Have two prep blocks in a week<br/>idea"])
     end
 
@@ -143,6 +144,7 @@ flowchart LR
     cooks --> rules
     cooks --> dials
     cooks --> aislesetting
+    cooks --> slacksetting
     cooks --> twoblocks
 
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
@@ -150,7 +152,7 @@ flowchart LR
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks actor
-    class names,week,shop,prep,times,rules,dials,aislesetting built
+    class names,week,shop,prep,times,rules,dials,aislesetting,slacksetting built
     class twoblocks idea
 ```
 
@@ -165,6 +167,7 @@ flowchart LR
 | Variety lookback, partner's solo cap, freezer-on-solo-or-chaos-nights | built · MM-22 | `/settings` → "How dinners are picked", with a "Right now:" line in words. A lookback of 0 means "don't care how recently we had it"; 0–90 days. Read by `PlanningRules::fromSettings()`. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md) |
 | How strongly a dinner that shares a bulk pack is preferred | built · MM-27 | `/settings` → "How dinners are picked" → "Prefer dinners that share a bulk pack (times as likely)", 10 to start (MM-11's constant), 1–50; 1 means no preference. A second half past the fridge life is left out whatever it says. `raw_split_preference`, read by `PlanningRules`. Walked: at 1 a split on 15 of 40 dry-run seeds, at 10 on 21. [demo](demos/MM-27.md) |
 | The order of the aisles | built · MM-22, MM-27 | `/settings` → "Your walk round the store": rows with Up, Down and Remove, and the sections the recipes and kitchen projects already use offered as buttons (not a retired recipe's, MM-27). "Check you have" is refused: it is always last (MM-27). Read by `GrocerySectionOrder`. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md) |
+| See whether Slack works, change its channel, send a test post | built · MM-31 | `/settings` → "Slack": "Connected as … to the … workspace", or "Token rejected" / "Slack unreachable" / the `.env` line to add, checked after the page draws and from "Check connection" (`SlackBot::check()`, `auth.test`); whether the bot is in the channel when Slack will say. The channel is the `slack_channel` setting, starting from `SLACK_BOT_USER_DEFAULT_CHANNEL`, and the plan post and reminders read it. "Send a test post" goes through `SlackBot`. The token stays in `.env` and is never shown. Walked with no token and a rejected one; a real post is the household's. [demo](demos/MM-31.md) |
 | Two prep blocks in one week | idea | `docs/decisions.md` (MM-4) says the setting has to become a list "in its own ticket". No ticket exists |
 
 ---
@@ -518,7 +521,7 @@ flowchart LR
 | `php artisan milly:groceries` | The whole list: merged and sectioned; ticked on `/plan` |
 | `php artisan milly:post-plan` | The shopping-day post: `--dry-run` prints it, `--now` and `--shopping-date` send it, and the scheduler sends the due one (MM-9) |
 | `php artisan milly:reminders` / `milly:remind` | The next 7 days of Slack reminders, read only; and the sender the scheduler runs, with `--dry-run`, `--kind= --date=` to send one now, and `--resend` (MM-13) |
-| `/settings` | Every household value: all 14 settings and the weekly cook schedule (MM-4, MM-22, MM-13) |
+| `/settings` | Every household value: all 17 settings and the weekly cook schedule (MM-4, MM-22, MM-13, MM-25, MM-27, MM-31), and Slack: whether it works, its channel, a test post (MM-31) |
 | `/recipes` + 3 editor routes | The vault, the bulk packs, the ingredients, the prep steps |
 | `/kitchen` + 2 editor routes | The projects and the stash counts |
 | `/kid-foods` | The off-ramp inventory |

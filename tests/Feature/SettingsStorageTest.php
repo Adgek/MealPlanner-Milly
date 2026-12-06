@@ -82,6 +82,8 @@ it('offers a typed default for every starting setting', function () {
         'default_thaw_lead_time_hours',
         // MM-27: how strongly the picker prefers a raw split (MM-11's constant).
         'raw_split_preference',
+        // MM-31: the Slack channel, empty for "the one in .env".
+        'slack_channel',
     ]);
 });
 

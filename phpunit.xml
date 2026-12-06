@@ -39,5 +39,9 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- No test reads the machine's real Slack settings (MM-31): a test that wants
+             Slack set up says so (slackIsSetUp()), and fakes it. -->
+        <env name="SLACK_BOT_USER_OAUTH_TOKEN" value="" force="true"/>
+        <env name="SLACK_BOT_USER_DEFAULT_CHANNEL" value="" force="true"/>
     </php>
 </phpunit>

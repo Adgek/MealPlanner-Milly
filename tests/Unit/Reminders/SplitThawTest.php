@@ -117,12 +117,3 @@ it('thaws a half frozen on the shopping day at the first dinner, which is when t
         ->and(thawLines([$thaw], '2026-01-13'))
         ->toBe(['Ground beef: move the frozen half from the freezer to the fridge — Tue 13 Jan 6:00 pm · for White Boy Tacos tomorrow']);
 });
-
-it('makes no thaw for a half that was never frozen, because the split was planned too late (MM-27 re-review)', function () {
-    $late = RawSplitPairing::pairs([
-        onNight('2026-01-13', aRecipe(1, name: 'Beef Bulgogi', packs: [aPack(1, 'Ground beef', 2)]), '2026-01-12'),
-        onNight('2026-01-14', aRecipe(2, name: 'White Boy Tacos', packs: [aPack(1, 'Ground beef', 2)]), '2026-01-12'),
-    ], aDate('2026-01-11'));
-
-    expect(PrepReminders::halvesToThaw($late))->toBe([]);
-});

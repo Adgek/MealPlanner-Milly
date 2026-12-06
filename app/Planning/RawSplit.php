@@ -15,7 +15,8 @@ use DateTimeInterface;
  * (MM-19), so a split past it is a real state. Then the first dinner says to
  * freeze the second half: a note, never a refusal.
  *
- * A hand-pick or a lock can also put the **first** dinner past it (MM-27). Then
+ * A change made by hand (a hand-pick, a lock, or another night's change re-pairing
+ * the pack) can also put the **first** dinner past it (MM-27). Then
  * neither half is good raw by its night, so the whole pack is frozen in two halves
  * on the shopping day, and both nights thaw theirs.
  *
@@ -27,12 +28,14 @@ use DateTimeInterface;
  * ($frozenAtTheShop).
  *
  * **What it says never depends on the day it is read** (MM-27 re-review, B2): it
- * names the shopping day, or the first dinner, as the day to freeze. What decides
- * the wording is when the split came about — the later of the two dinners being
- * put on their nights (`plan_nights.meal_chosen_on`). A split that came about after
- * the day its half had to be frozen ($tooLateToFreeze: a hand-pick or a lock after
- * the shop, or after the first dinner) gives no freeze instruction nobody could have
- * followed, and no thaw: it says plainly that the raw half will not have kept.
+ * always names the shopping day, or the first dinner, as the day to freeze, so the
+ * plan reads the same on every day and in every reminder's preview.
+ *
+ * Known limit (docs/decisions.md, "What MM-27 added"): a split that came about after
+ * the day its half had to be frozen — any change made later, a hand-pick, a re-roll, a
+ * lock, or a change to a neighbouring night that re-pairs the pack — still reads
+ * "freeze … on the shopping day" or "after the first dinner". Nothing records when a
+ * split formed, so it cannot tell; the household checks the fridge.
  *
  * Everything a person reads about a split is worded here, so `/plan`, the kitchen
  * dashboard, the Slack post and `milly:plan` all say the same sentence.
@@ -47,7 +50,7 @@ final class RawSplit
      */
     public const FROZEN_HALF_THAW_HOURS = 24;
 
-    /** Is the first dinner within the fridge life? Only a hand-pick or a lock puts it past. */
+    /** Is the first dinner within the fridge life? Only a change made by hand (a hand-pick, a lock, or a neighbouring night re-pairing the pack) puts it past. */
     public readonly bool $firstKeepsRaw;
 
     /**
@@ -56,13 +59,6 @@ final class RawSplit
      * thaw would start at or before the first dinner (MM-27 review, B1).
      */
     public readonly bool $frozenAtTheShop;
-
-    /**
-     * Did the split come about after the day its half had to go into the freezer —
-     * the shopping day when $frozenAtTheShop, the first dinner's day otherwise? Then
-     * it was never frozen, and nothing is to be thawed (MM-27 re-review, B2).
-     */
-    public readonly bool $tooLateToFreeze;
 
     public function __construct(
         public readonly BulkPack $pack,
@@ -85,12 +81,6 @@ final class RawSplit
             ! $this->firstKeepsRaw
             || CalendarDate::daysBetween($this->first->date, $this->second->date) * 24 <= self::FROZEN_HALF_THAW_HOURS
         );
-
-        $chosen = array_filter([$this->first->chosenOn, $this->second->chosenOn]);
-        $formedOn = $chosen === [] ? null : max($chosen);
-        $freezeBy = $this->frozenAtTheShop ? CalendarDate::of($this->shopDay()) : $this->first->date;
-
-        $this->tooLateToFreeze = ! $keepsRaw && $formedOn !== null && $formedOn->greaterThan($freezeBy);
     }
 
     /**
@@ -103,7 +93,7 @@ final class RawSplit
     public function halvesToThaw(): array
     {
         return match (true) {
-            $this->keepsRaw, $this->tooLateToFreeze => [],
+            $this->keepsRaw => [],
             $this->firstKeepsRaw => [$this->second],
             default => [$this->first, $this->second],
         };
@@ -146,10 +136,6 @@ final class RawSplit
     {
         $date = CalendarDate::of($night);
 
-        if ($this->tooLateToFreeze) {
-            return $this->notKeptNoteFor($date);
-        }
-
         if (! $this->firstKeepsRaw) {
             return $this->frozenOnTheShoppingDayNoteFor($date);
         }
@@ -177,37 +163,6 @@ final class RawSplit
         }
 
         return null;
-    }
-
-    /**
-     * The split came about too late to freeze anything in time: say plainly that the
-     * raw half will not have kept, and give no instruction (MM-27 re-review, B2).
-     */
-    private function notKeptNoteFor(DateTimeInterface $date): ?string
-    {
-        if (! $this->involves($date)) {
-            return null;
-        }
-
-        if (! $this->firstKeepsRaw) {
-            return sprintf(
-                '%s: raw, it only keeps until %s, and these dinners were planned after the shopping day, %s, when it had to be frozen. Neither half will have kept: check it, or buy fresh.',
-                $this->pack->name, $this->keepsUntilLabel(), $this->shopLabel(),
-            );
-        }
-
-        if ($date->equalTo($this->first->date)) {
-            return sprintf(
-                '%s: use half. The other half will not have kept for %s on %s: raw, it only keeps until %s, and the pair was planned after %s, when it had to be frozen.',
-                $this->pack->name, $this->second->recipe->name, $this->second->label(), $this->keepsUntilLabel(),
-                $this->frozenAtTheShop ? 'the shopping day, '.$this->shopLabel() : $this->first->recipe->name.' on '.$this->first->label(),
-            );
-        }
-
-        return sprintf(
-            '%s: the half left from %s on %s will not have kept raw (only until %s), and it was not frozen. Check it, or buy fresh.',
-            $this->pack->name, $this->first->recipe->name, $this->first->label(), $this->keepsUntilLabel(),
-        );
     }
 
     private function frozenOnTheShoppingDayNoteFor(DateTimeInterface $date): ?string
@@ -308,11 +263,11 @@ final class RawSplit
         $date = CalendarDate::of($night);
 
         if ($date->equalTo($this->first->date)) {
-            return $this->first->recipe->name.' '.$date->format('D').($this->firstKeepsRaw || $this->tooLateToFreeze ? '' : ' from frozen');
+            return $this->first->recipe->name.' '.$date->format('D').($this->firstKeepsRaw ? '' : ' from frozen');
         }
 
         if ($date->equalTo($this->second->date)) {
-            return $this->second->recipe->name.' '.$date->format('D').($this->keepsRaw || $this->tooLateToFreeze ? '' : ' from frozen');
+            return $this->second->recipe->name.' '.$date->format('D').($this->keepsRaw ? '' : ' from frozen');
         }
 
         return null;

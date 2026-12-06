@@ -46,32 +46,14 @@ class PlanNight extends Model
         'selection',
         'recipe_id',
         'freezer_item_id',
-        'meal_chosen_on',
         'holds_freezer_portion',
         'is_locked',
     ];
-
-    /**
-     * Stamp the kitchen's date whenever the night's dinner changes, by whatever path:
-     * a plan, a re-roll, a hand-pick, a re-pick after a retirement or an override.
-     * The raw-split notes read it to know whether a split came about in time to be
-     * frozen when it had to be (MM-27 re-review, B2). One place, so no path forgets.
-     */
-    protected static function booted(): void
-    {
-        static::saving(function (PlanNight $night): void {
-            if ($night->isDirty(['selection', 'recipe_id', 'freezer_item_id'])) {
-                $night->meal_chosen_on = CalendarDate::today(HouseholdSettings::timeZone());
-            }
-        });
-    }
 
     protected function casts(): array
     {
         return [
             'date' => 'immutable_date',
-            // The kitchen's date the dinner was last chosen (MM-27): see booted().
-            'meal_chosen_on' => 'immutable_date',
             'cook' => CookAssignment::class,
             'time_budget' => EffortTier::class,
             'selection' => NightSelection::class,

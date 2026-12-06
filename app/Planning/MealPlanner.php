@@ -1307,7 +1307,7 @@ final class MealPlanner
                 $fridgeLife = HouseholdSettings::rawSplitFridgeLifeDays();
             }
 
-            $meals[] = new PlannedMeal($night->date, RecipeOption::fromModel($night->recipe, null, $fridgeLife), $night->meal_chosen_on);
+            $meals[] = new PlannedMeal($night->date, RecipeOption::fromModel($night->recipe, null, $fridgeLife));
         }
 
         return $meals;

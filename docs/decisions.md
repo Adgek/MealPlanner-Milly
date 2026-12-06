@@ -2926,32 +2926,25 @@ settled here with the reason it stays. Demo: [`docs/demos/MM-27.md`](demos/MM-27
   evening before the second. `RawSplitPairingTest`, `SplitThawTest` (the note, the label
   and the task agree), `RawSplitTest` (the reviewer's soup/bulgogi/tacos week, on `/plan`,
   the list and the board).
-- **What a split says never depends on the day it is read** (MM-27 re-review, B2,
-  replacing the first fix's "freeze half today"). That wording was worked out from the
-  date the note was read, so every split frozen at the shop said "freeze half today" on
-  every day after the shop, beside the tablet's "take it out at 6:00 pm" — B1 again — and
-  `milly:reminders` worded each future day's post against the real today. Now:
-  - **the note always names the day** — the shopping day, or the first dinner — whatever
-    day it is read on, in `/plan`, on the board, in Slack and in the preview;
-  - **a split that came about too late gives no freeze instruction.** `plan_nights` now
-    records `meal_chosen_on`, the kitchen's date a night's dinner was last chosen, stamped
-    by the model whenever `selection`, `recipe_id` or `freezer_item_id` changes, so no
-    path (plan, re-roll, hand-pick, re-pick, override) can forget it; null for older rows,
-    read as "in time". A split is as old as the later of its two dinners. When that is
-    after the day its half had to go into the freezer — the shopping day for a pack frozen
-    at the shop, the first dinner's day otherwise — nobody could have frozen it
-    (`RawSplit::$tooLateToFreeze`): the notes say plainly *"Ground beef: use half. The
-    other half will not have kept for White Boy Tacos on Wed 14 Jan: raw, it only keeps
-    until Tue 13 Jan, and the pair was planned after the shopping day, Sun 11 Jan, when it
-    had to be frozen."* and *"…will not have kept raw (only until Tue 13 Jan), and it was
-    not frozen. Check it, or buy fresh."* (or *"Neither half will have kept"* when both
-    are past). No thaw task, and the list label has no "from frozen". This covers the
-    re-review's should-fix too: a next-night hand-pick made on the first dinner's own day.
-  - Recording the date is the only way to know a half "was never frozen": reading it off
-    today cannot tell a split planned on Saturday from one hand-picked on Tuesday, which is
-    the whole bug. `RawSplitPairingTest`, `SplitThawTest`, and `RawSplitTest` (the same
-    notes read Mon 9:00 am, Tue 9:00 am and 7:00 pm and Wed; a hand-pick on Monday warns,
-    gives no thaw, and still says the same on Tuesday).
+- **What a split says never depends on the day it is read** (MM-27 re-review, B2). The
+  first fix for B1 worded "freeze half today" from the date the note was read, so every
+  split frozen at the shop said so on every day after the shop, beside the tablet's "take
+  it out at 6:00 pm" — B1 again — and `milly:reminders` worded each future day's post
+  against the real today. The note now always names the day: the shopping day, or the
+  first dinner. `RawSplitTest` reads one plan on Mon 9:00 am, Tue 9:00 am and 7:00 pm and
+  Wed, and gets the same notes each time.
+- **Known limit, left as it is: a split formed after the day its half had to be frozen
+  still says to freeze it then.** A late hand-pick, a re-roll, a lock, or a change to a
+  neighbouring night that re-pairs the pack can make a split after the shopping day (for a
+  half frozen at the shop) or after the first dinner. Its note still reads "freeze … on the
+  shopping day" or "then freeze the second half", and the thaw still appears, for a half
+  nobody froze. **The household should check the fridge** when they change a night after
+  the shop. Detecting it needs a record of when a split formed; a per-night "dinner last
+  written" stamp was tried in review (07d6e9a) and removed, because every path rewrites the
+  dinner columns (a re-roll that keeps its meal, a re-pick after a retirement, a hand-pick
+  of the same meal, a re-plan drawing the same recipe), so it flagged splits that had been
+  frozen as told and took their thaw away, and a change to a third night re-paired a split
+  without touching the stamp at all. Left for a follow-up ticket if the household hits it.
 - **Halves in different units are two lines that name each other.** Units never convert
   (MM-7), so a pound and 500 g stay two lines; each now says whose the other half is:
   `Ground beef — 1 lb (Beef Bulgogi Mon, one pack with White Boy Tacos Tue)` and

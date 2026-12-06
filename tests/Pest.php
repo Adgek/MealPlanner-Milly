@@ -110,9 +110,9 @@ function aPack(int $id = 1, string $name = 'Ground beef', int $fridgeLifeDays = 
 /**
  * A recipe on a night of the window, as the pairing rule reads one (MM-11).
  */
-function onNight(string $date, RecipeOption $recipe, ?string $chosenOn = null): PlannedMeal
+function onNight(string $date, RecipeOption $recipe): PlannedMeal
 {
-    return new PlannedMeal(CarbonImmutable::parse($date), $recipe, $chosenOn === null ? null : CarbonImmutable::parse($chosenOn));
+    return new PlannedMeal(CarbonImmutable::parse($date), $recipe);
 }
 
 /**

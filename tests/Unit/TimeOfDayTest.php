@@ -90,3 +90,24 @@ it('shows a value it cannot read rather than pretending it is midnight', functio
     expect(TimeOfDay::label('whenever'))->toBe('whenever')
         ->and(TimeOfDay::label(null))->toBe('');
 });
+
+/*
+ * TimeOfDay::on(): the one place a stored "HH:MM" becomes a moment (MM-13, the MM-14
+ * review's item b). HouseholdSettings::at(), AheadOfDinner, NextBlocks and
+ * PlanPostTiming all call it.
+ */
+
+it('puts a time on the calendar date given, ignoring the time and zone it carries', function () {
+    // Midnight UTC on the 14th is the evening of the 13th in Toronto; the date is still the 14th.
+    $moment = TimeOfDay::on('18:00', new DateTimeImmutable('2026-01-14 00:00', new DateTimeZone('UTC')), 'America/Toronto');
+
+    expect($moment->format('Y-m-d H:i T'))->toBe('2026-01-14 18:00 EST')
+        ->and($moment->utc()->format('Y-m-d H:i'))->toBe('2026-01-14 23:00');
+});
+
+it('is an hour late, never early, for a time the clocks skip, and the first of a doubled hour', function () {
+    expect(TimeOfDay::on('02:30', new DateTimeImmutable('2026-03-08'), 'America/Toronto')->format('H:i T'))
+        ->toBe('03:30 EDT')
+        ->and(TimeOfDay::on('01:30', new DateTimeImmutable('2026-11-01'), 'America/Toronto')->format('H:i T'))
+        ->toBe('01:30 EDT');
+});

@@ -4,6 +4,7 @@ namespace App\Reminders;
 
 use App\Planning\CalendarDate;
 use App\Settings\HouseholdSettings;
+use App\Settings\TimeOfDay;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 
@@ -23,9 +24,22 @@ use DateTimeInterface;
  * shows today's and tomorrow's; MM-13's Slack reminders should call the same rule
  * (through PrepReminders) rather than work out their own.
  *
- * Lead time is counted in real hours, so across a clock change a 24-hour soak
- * starts at 5:00 pm on the kitchen clock rather than 6:00: the beans soak for 24
- * hours either way.
+ * **Across a clock change the start is the earlier of two readings** (MM-13,
+ * settling the MM-14 review's item a): the lead in real hours, and the same
+ * kitchen-clock time counted back in days and hours. So a task always gets at
+ * least its lead in real hours, and never starts later on the kitchen clock than
+ * counting back would say:
+ *
+ *   - spring forward (Sun 8 Mar 2026): a 24-hour soak for Sunday's 6:00 pm dinner
+ *     starts at 5:00 pm Saturday, 24 real hours ahead (the clock reading would
+ *     give 6:00 pm, only 23 hours);
+ *   - fall back (Sun 1 Nov 2026): a 24-hour thaw for Sunday's dinner starts at
+ *     6:00 pm Saturday, 25 real hours ahead. Real hours alone said 7:00 pm, which
+ *     is after Saturday's own dinner: "the night before" has to be by dinner time
+ *     the night before, as on every other weekend.
+ *
+ * An hour longer to soak or thaw is harmless; an hour shorter, or a reminder that
+ * lands after the previous dinner, is not.
  */
 final class AheadOfDinner
 {
@@ -49,35 +63,33 @@ final class AheadOfDinner
     }
 
     /**
-     * Dinner on a night, as a moment in the kitchen. The same reading of a
-     * stored "HH:MM" as HouseholdSettings::at(), which needs the database for the
-     * zone; this has it handed in.
+     * Dinner on a night, as a moment in the kitchen: TimeOfDay::on(), the one
+     * reading of a stored "HH:MM" that HouseholdSettings::at() also uses.
      */
     public function dinnerOn(DateTimeInterface $night): CarbonImmutable
     {
-        [$hour, $minute] = array_pad(explode(':', $this->dinnerTime, 2), 2, '0');
-        $date = CalendarDate::of($night);
-
-        return CarbonImmutable::create(
-            $date->year,
-            $date->month,
-            $date->day,
-            (int) $hour,
-            (int) $minute,
-            0,
-            $this->timeZone,
-        );
+        return TimeOfDay::on($this->dinnerTime, CalendarDate::of($night), $this->timeZone);
     }
 
     /**
-     * When a task has to be started, on the kitchen clock.
+     * When a task has to be started, on the kitchen clock: the earlier of the lead
+     * in real hours and the lead counted back on the kitchen clock (see the class).
+     * They differ only when a clock change falls inside the lead.
      */
     public function startBy(AheadTask $task): CarbonImmutable
     {
-        return $this->dinnerOn($task->night)
-            ->utc()
-            ->subHours($task->leadTimeHours)
-            ->setTimezone($this->timeZone);
+        $dinner = $this->dinnerOn($task->night);
+
+        $realHours = $dinner->utc()->subHours($task->leadTimeHours)->setTimezone($this->timeZone);
+
+        // The kitchen clock with no clock change: the dinner's wall time, counted
+        // back as if every day had 24 hours, then read in the zone again.
+        $wall = CarbonImmutable::create(
+            $dinner->year, $dinner->month, $dinner->day, $dinner->hour, $dinner->minute, 0, 'UTC',
+        )->subHours($task->leadTimeHours);
+        $onTheClock = TimeOfDay::on($wall->format('H:i'), $wall, $this->timeZone);
+
+        return $onTheClock->lessThan($realHours) ? $onTheClock : $realHours;
     }
 
     /**

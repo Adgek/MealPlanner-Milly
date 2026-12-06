@@ -104,8 +104,8 @@ flowchart LR
 | **Me** | Cook, and the one who runs the planner | The terminal; the vault pages on a phone |
 | **My partner** | Cook, equally a planner. Solo nights are the constraint the picker bends for | The vault and Settings pages on a phone |
 | **The kids** | Never users. They are *served*: every recipe carries a kid off-ramp note and the backup inventory goes on every list | — |
-| **The scheduler** | Runs `schedule:run` every minute in its own container, on the household's clock | Running, with **two jobs**: `milly:post-plan`, every minute, which posts the shop's plan when it is due (MM-9) and then tells the outside missed-post check (MM-10); and `milly:backup --if-due`, every fifteen minutes, which makes the day's backup and copies it off the machine (MM-10). Reminders (MM-13) are not yet |
-| **Slack** | The shared household group both cooks read | **Posts the plan and the list the evening before each shop** (MM-9), through `App\Slack\SlackBot` with the bot token in `.env`. Nothing else posts yet: the reminders are MM-13 |
+| **The scheduler** | Runs `schedule:run` every minute in its own container, on the household's clock | Running, with **three jobs**: `milly:post-plan`, every minute, which posts the shop's plan when it is due (MM-9) and then tells the outside missed-post check (MM-10); `milly:remind`, every minute, which sends the prep, shop, prep block and dinner reminders when each is due, once (MM-13); and `milly:backup --if-due`, every fifteen minutes, which makes the day's backup and copies it off the machine (MM-10) |
+| **Slack** | The shared household group both cooks read | **Posts the plan and the list the evening before each shop** (MM-9), and **the daily reminders**: what to start ahead each morning, the shop, the prep block, and tonight's dinner (MM-13). All through `App\Slack\SlackBot` with the bot token in `.env` |
 
 The phone layout is real for the pages that exist — `tests/Feature/PhoneLayoutTest.php`
 pins it — and the kitchen tablet has its own page, `/dashboard` (MM-14), laid out for
@@ -160,7 +160,7 @@ flowchart LR
 | Who cooks each night, and how long | built · MM-4 | `/settings` → "The week", seven rows in `cook_schedule_nights` |
 | The shopping days and times | built · MM-4 | `/settings` → "Shopping days". 1–7 trips; comes back in weekday order (MM-16) — the page showed `Wednesday 5:30 pm · Sunday 10:00 am` |
 | The weekly prep block | built · MM-4 | `/settings` → "The prep block", a weekday and a start/end |
-| Dinner time, plan-post time, daily reminder time, time zone | built · MM-4 | `/settings` → "When things happen". The plan-post time is read by the shopping-day post (MM-9). The dinner and reminder times are **stored and read by nothing yet** (MM-13) |
+| Dinner time, plan-post time, daily reminder time, prep reminder time, time zone | built · MM-4, MM-13 | `/settings` → "When things happen". The plan-post time is read by the shopping-day post (MM-9); the dinner time by the dashboard (MM-14) and the reminders; the daily reminder and prep reminder times (`prep_reminder_time`, 8:00 am, added in MM-13) by `milly:remind` on every run |
 | Raw-split fridge life, low freezer stash warning | built · MM-4 | `/settings` → "Planning rules" |
 | Variety lookback, partner's solo cap, freezer-on-solo-or-chaos-nights | built · MM-22 | `/settings` → "How dinners are picked", with a "Right now:" line in words. A lookback of 0 means "don't care how recently we had it"; 0–90 days. Read by `PlanningRules::fromSettings()`. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md) |
 | The order of the aisles | built · MM-22 | `/settings` → "Your walk round the store": rows with Up, Down and Remove, and the sections the recipes already use offered as buttons. Read by `GrocerySectionOrder`. Demo: [`docs/demos/MM-22.md`](demos/MM-22.md) |
@@ -343,8 +343,8 @@ flowchart LR
 
 This is the group the app was built for — "by 5:00 PM there isn't enough in the
 fridge". Since MM-14 the kitchen tablet shows it: tonight's dinner, the cook, the kid
-off-ramp, and what has to be soaked or thawed today and tomorrow. Nothing *pushes* it
-to anyone yet; the Slack reminders are MM-13's.
+off-ramp, and what has to be soaked or thawed today and tomorrow. Since MM-13 Slack
+pushes it too: the prep to start each morning, and tonight's dinner each afternoon.
 
 ```mermaid
 flowchart LR
@@ -355,11 +355,11 @@ flowchart LR
 
     subgraph app["Tonight"]
         direction TB
-        tonight(["Know what is for dinner tonight<br/>and who is cooking<br/>built · MM-14 · Slack: MM-13"])
-        offramp(["Read tonight's kid off-ramp<br/>built · MM-14 · Slack: MM-13"])
+        tonight(["Know what is for dinner tonight<br/>and who is cooking<br/>built · MM-14, MM-13"])
+        offramp(["Read tonight's kid off-ramp<br/>built · MM-14, MM-13"])
         prepnow(["See what to prep or thaw<br/>today and tomorrow<br/>built · MM-14"])
         freezer(["Pull the freezer portion the<br/>plan reserved for a solo night<br/>built · MM-6"])
-        thaw(["Be told the night before to thaw it<br/>planned · MM-13"])
+        thaw(["Be told the night before to thaw it<br/>built · MM-13"])
         cooked(["Have the dinner recorded once<br/>the night has gone by<br/>built · MM-6"])
         ateout(["Confirm it: 'we cooked it', 'we ate out'<br/>idea"])
     end
@@ -378,18 +378,17 @@ flowchart LR
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks,partner,kids,sched actor
-    class freezer,cooked,tonight,offramp,prepnow built
-    class thaw planned
+    class freezer,cooked,tonight,offramp,prepnow,thaw built
     class ateout idea
 ```
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
-| Know tonight's dinner and who is cooking | built · MM-14 (Slack: planned · MM-13) | `/dashboard`, the kitchen tablet: "Tonight", the dinner in 60 px letters, "Cooking: Milly · 15-min chaos (capped from 60-min+ project)", from the same `NightCard` as `/plan` and the Slack post. Moves to the next night at midnight in the kitchen with nobody touching it (`KitchenDashboardTest`). The daily Slack reminder is MM-13's. [demo](demos/MM-14.md) |
-| Read tonight's kid off-ramp | built · MM-8, MM-9, MM-14 (Slack reminder: planned · MM-13) | On tonight's card on `/dashboard` ("Kids: …"), on every night of `/plan`, and in the shopping-day post. The daily reminder is MM-13's |
-| See what to prep or thaw today and tomorrow | built · MM-14 | `/dashboard` → "Prep today" / "Prep tomorrow": "Soak the beans — Start by 6:00 pm · for Chili tomorrow", "Move Frozen minestrone from the freezer to the fridge". The rule is `App\Reminders\AheadOfDinner` (dinner time less the lead time, on the kitchen clock), read through `PrepReminders`, which MM-13 will post. [demo](demos/MM-14.md) |
+| Know tonight's dinner and who is cooking | built · MM-14, MM-13 | `/dashboard`, the kitchen tablet: "Tonight", the dinner in 60 px letters, "Cooking: Milly · 15-min chaos (capped from 60-min+ project)", from the same `NightCard` as `/plan` and the Slack post. Moves to the next night at midnight in the kitchen with nobody touching it (`KitchenDashboardTest`). **In Slack** at `daily_dinner_reminder_time` (3:00 pm) until dinner: "Tonight, Mon 12 Jan: Beef Bulgogi / Cooking: Adrian · 30-min workhorse / Kids: …", from the same card. [demo](demos/MM-14.md), [demo](demos/MM-13.md) |
+| Read tonight's kid off-ramp | built · MM-8, MM-9, MM-14, MM-13 | On tonight's card on `/dashboard` ("Kids: …"), on every night of `/plan`, in the shopping-day post, and in the daily dinner reminder in Slack (MM-13) |
+| See what to prep or thaw today and tomorrow | built · MM-14 | `/dashboard` → "Prep today" / "Prep tomorrow": "Soak the beans — Start by 6:00 pm · for Chili tomorrow", "Move Frozen minestrone from the freezer to the fridge". The rule is `App\Reminders\AheadOfDinner` (dinner time less the lead time, on the kitchen clock; across a clock change the earlier of real hours and the clock counted back, MM-13), read through `PrepReminders`, which the Slack prep reminder posts too (MM-13). [demo](demos/MM-14.md) |
 | Have a solo night come out as a quick meal or a freezer portion | built · MM-6, MM-18 | `NightPicker` with `partner_solo_effort_cap`; the stash is open on her solo nights whatever the cap (MM-18); the portion is held on `plan_nights.holds_freezer_portion` and handed back on a re-roll |
-| Be told the night before to thaw it | planned · MM-13 | Shown on `/dashboard` under "Prep today/tomorrow" (MM-14), worked out from `freezer_items.thaw_lead_time_hours`; nothing *tells* anyone yet — the Slack nudge is MM-13's, through `PrepReminders`. MM-25 moves its 24-hour default into Settings |
+| Be told the night before to thaw it | built · MM-13 | The Slack prep reminder at `prep_reminder_time` (8:00 am) on the day the thaw starts: "Move Frozen minestrone from the freezer to the fridge — Start by 6:00 pm today · for dinner tomorrow", from `freezer_items.thaw_lead_time_hours` through `PrepReminders`, as `/dashboard` shows it (MM-14). On the autumn clock change it still says 6:00 pm, by the previous dinner. MM-25 moves its 24-hour default into Settings. [demo](demos/MM-13.md) |
 | Have the dinner recorded, once the night has gone by | built · MM-6, MM-21 | `MealPlanner::recordPastNightsAsCooked()`, run first inside `planWindow()`'s transaction (MM-21), so every plan catches history up and a plan that fails leaves none. Three queries however long the household has used the app: the kitchen's time zone, one question for the past recipe nights with no history row, and one `INSERT IGNORE`. Idempotent. Freezer nights and nights off are deliberately not recorded. A night counts from midnight on the kitchen clock. **It rides on making a plan, not on the scheduler**: the plan page, `milly:plan`, or MM-9's post making a missing plan. History lags by up to one window between plans, and MM-13 owns nothing here. Demo: [`docs/demos/MM-21.md`](demos/MM-21.md) |
 | Confirm it — "we cooked it", "we ate out" | idea | See [the gaps](#the-gaps). A planned night that has gone by **counts as** cooked; nothing confirms it. MM-9 rules chat buttons out of its own scope |
 | "Did the kids eat it?", to improve the off-ramps | idea | Parking lot |
@@ -398,15 +397,14 @@ flowchart LR
 
 ## 6. The nudges
 
-Nobody should have to open the app to find out what is happening. Today everybody
-has to, because only **one thing posts**: the plan and the list, the evening before each
-shop (MM-9). `artisan schedule:list` now shows one entry, `milly:post-plan`, every minute.
-Everything else below is still waiting for a scheduled job.
+Nobody should have to open the app to find out what is happening, and since MM-13
+nobody does: the plan and the list go out the evening before each shop (MM-9), and the
+reminders every day (MM-13). `artisan schedule:list` shows `milly:post-plan` and
+`milly:remind`, each every minute, and `milly:backup --if-due`.
 
 One thing that looks like it should be waiting here is not: the meal-history catch-up
 runs inside every plan (group 5, MM-21), including the one MM-9's post makes when a
-shop has none, so it needs no job of its own. Everything below is genuinely waiting
-on a scheduled job.
+shop has none, so it needs no job of its own.
 
 ```mermaid
 flowchart LR
@@ -414,13 +412,13 @@ flowchart LR
     slack(("Slack"))
     cooks(("Me or<br/>my partner"))
 
-    subgraph app["Scheduled: two built, the rest waiting"]
+    subgraph app["Scheduled"]
         direction TB
         post(["Post the plan and the list the<br/>evening before each shop<br/>built · MM-9"])
-        daily(["Post tonight's dinner, the cook<br/>and the kid off-ramp<br/>planned · MM-13"])
-        upstream(["Nudge the upstream prep:<br/>soak the beans tonight<br/>planned · MM-13"])
-        blocks(["Remind us of the shopping and<br/>prep blocks, and what is due<br/>planned · MM-13"])
-        low(["Tell us in Slack the freezer stash is low<br/>idea · flagged on the pages by MM-12"])
+        daily(["Post tonight's dinner, the cook<br/>and the kid off-ramp<br/>built · MM-13"])
+        upstream(["Nudge the upstream prep:<br/>soak the beans tonight<br/>built · MM-13"])
+        blocks(["Remind us of the shopping and<br/>prep blocks, and what is due<br/>built · MM-13"])
+        low(["Tell us in Slack the freezer stash is low<br/>built · MM-13, on the prep block reminder"])
         missed(["Alert us when a post never went out<br/>built · MM-10"])
     end
 
@@ -438,24 +436,22 @@ flowchart LR
     slack --> cooks
 
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
-    classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
+    classDef built fill:#dcfce7,stroke:#15803d,color:#14532d
     class sched,slack,cooks actor
-    classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
-    class post,missed built
-    class daily,upstream,blocks planned
-    class low idea
+    class post,missed,daily,upstream,blocks,low built
 ```
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
 | The plan and the grocery list, posted the evening before each shop | built · MM-9 | `milly:post-plan`, run every minute by the scheduler. It posts the shop's window from `plan_post_time` (7:00 pm) the evening before until the shop's own time, once per shop, with each night's dinner, cook and kid off-ramp, the list, and a link to `/plan` that opens on home wifi only. `milly:post-plan --dry-run` prints it without sending; `--shopping-date=… --resend` sends again a post Slack never confirmed, after asking. [demo](demos/MM-9.md), `docs/decisions.md` "What MM-9 added" |
-| Tonight's dinner, the cook and the kid off-ramp, every day | planned · MM-13 | Nothing. `daily_dinner_reminder_time` (3:00 pm) is set and stored |
-| The upstream prep nudge — soak the beans for tomorrow's chili | planned · MM-13 | The rule is built and on the tablet (MM-14): `PrepReminders::fromSettings()->dueOn($today, $tomorrow)`, with `DueAhead::isAheadOfTheDay()` for the steps that start the day before. Only the Slack post is missing |
-| The thaw reminder, and the shopping and prep block reminders | planned · MM-13 | As above. `/dashboard` shows the next shop and prep block (`App\Reminders\NextBlocks`, MM-14); nothing posts them yet |
-| The low-stash warning, in Slack | idea | MM-12 built the flag where the household looks: "Low" and what restocks it on `/plan`, "low" on `/dashboard`, and the project pulled onto the next prep block planned (group 7). Nothing *posts* it; no ticket covers a Slack post for it. MM-13's reminders are where it would go, through `StashLevel` / `FreezerItem::isRunningLow()` |
+| Tonight's dinner, the cook and the kid off-ramp, every day | built · MM-13 | `milly:remind`, every minute: at `daily_dinner_reminder_time` (3:00 pm), late but never early, until dinner time. Tonight's card as `/dashboard` builds it — the dinner, "Cooking: Adrian · 30-min workhorse", the kid off-ramp, the planner's note with the raw split (MM-11), and "Just this date: …" (MM-20). A night off, nothing fits and nothing planned each say so. Once per night (`reminder_posts`). [demo](demos/MM-13.md) |
+| The upstream prep nudge — soak the beans for tomorrow's chili | built · MM-13 | The prep reminder at `prep_reminder_time` (8:00 am, a new setting): everything that starts from where the last one stopped until 8:00 am tomorrow, each start once even when the time moves or a day is missed (`reminder_posts.covers_until`), "Soak the beans — Start by 6:00 pm today · for Chili tomorrow", from `PrepReminders::fromSettings()->dueOn($today, $tomorrow)`, the tablet's rule. Not sent on a day with nothing to start. [demo](demos/MM-13.md) |
+| The thaw reminder, and the shopping and prep block reminders | built · MM-13 | The thaw is in the prep reminder the day it starts (group 5). At the shop's own time: the nights the list buys for and the kitchen projects on it. At the prep block's start, until its end: the projects on it, why, what they make. [demo](demos/MM-13.md) |
+| The low-stash warning, in Slack | built · MM-13 | On the prep block reminder, under the projects: each freezer meal at or under the warning level, its count, and whether the project that makes it is on this block (`StashLine`, MM-12). No post of its own: the block is when the household can act on it |
+| See the week's reminders before they go | built · MM-13 | `php artisan milly:reminders`: today and the next six days, each reminder at its time with its text and whether it is sent, due, gone by or never confirmed. Read only, and the same code the sender runs (`RemindCommandTest` compares the two at every reminder's time) |
 | An alert when a shopping-day post never went out | built · MM-10 | Outside the house, since a machine that is off cannot raise its own alarm: after each post Slack confirmed, the scheduled `milly:post-plan` pings a dead man's switch (`MISSED_POST_PING_URL`, `App\Alerts\MissedPostAlert`), once per shop; the service alerts when the ping does not come. `make doctor` prints the schedule to give it. Walked against a real healthchecks server in Docker, with a stand-in for Slack's yes; the household's own account and phones are theirs to set up. [demo](demos/MM-10.md), `docs/decisions.md` "What MM-10 added" |
 | A backup of everything, every day, that can be put back | built · MM-10 | `milly:backup --if-due` on the scheduler; `make backup`, `make restore-check`, `make restore BACKUP=…`. Kept a week, copied to `BACKUP_COPY_DIR` once the household names where. Restored for real in the walk |
-| Where they would be declared | — | `routes/console.php`, which holds the jobs built (MM-9, MM-10) and names MM-13 as the owner of the rest |
+| Where they are declared | — | `routes/console.php`: `milly:post-plan` and `milly:remind` every minute, `milly:backup --if-due` every fifteen. The times themselves are Settings, read on each run |
 
 ---
 
@@ -520,14 +516,15 @@ flowchart LR
 | `php artisan milly:plan` | The whole planner: the window, the picks, the reasons |
 | `php artisan milly:groceries` | The whole list: merged and sectioned; ticked on `/plan` |
 | `php artisan milly:post-plan` | The shopping-day post: `--dry-run` prints it, `--now` and `--shopping-date` send it, and the scheduler sends the due one (MM-9) |
-| `/settings` | Every household value: all 13 settings and the weekly cook schedule (MM-4, MM-22) |
+| `php artisan milly:reminders` / `milly:remind` | The next 7 days of Slack reminders, read only; and the sender the scheduler runs, with `--dry-run`, `--kind= --date=` to send one now, and `--resend` (MM-13) |
+| `/settings` | Every household value: all 14 settings and the weekly cook schedule (MM-4, MM-22, MM-13) |
 | `/recipes` + 3 editor routes | The vault, the bulk packs, the ingredients, the prep steps |
 | `/kitchen` + 2 editor routes | The projects and the stash counts |
 | `/kid-foods` | The off-ramp inventory |
 | `/plan` | The window's nights, the one-night changes, the prep block's projects with "done", the freezer stash counts with the low ones flagged (MM-12), and the tickable list (MM-8) |
 | `/dashboard` | The kitchen tablet: tonight, the week, prep and thaws, the next shop and prep block, the projects on that block (MM-12) and the stash; refreshes itself (MM-14) |
-| Slack | The plan and the list, the evening before each shop (MM-9). Nothing else yet (MM-13) |
-| The scheduler | Running `milly:post-plan` every minute (MM-9), which also pings the missed-post check, and `milly:backup --if-due` (MM-10). The reminders are MM-13's |
+| Slack | The plan and the list, the evening before each shop (MM-9); the prep to start each morning, the shop and prep block reminders, and tonight's dinner each afternoon, with the low freezer meals on the prep block one (MM-13) |
+| The scheduler | Running `milly:post-plan` every minute (MM-9), which also pings the missed-post check, `milly:remind` every minute (MM-13), and `milly:backup --if-due` (MM-10) |
 | The machine at home | `compose.home.yaml`: the port on the LAN address only, `restart: always`; `make doctor` says what is left to set up (MM-10) |
 
 ## The gaps

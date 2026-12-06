@@ -188,11 +188,15 @@ final class SlackBot
     /**
      * Post the text to the household channel and return Slack's timestamp for it.
      *
+     * $what names the post in the sentences a failure carries: "the plan" for MM-9's
+     * post, "the dinner reminder for Tue 13 Jan" for MM-13's. Every post goes through
+     * here, so each gets the same escaping, length guard and failure rules.
+     *
      * @throws PlanNotPosted when nothing reached the channel: Slack answered that it did
      *                       not post, or the connection was never made
      * @throws PlanPostUnconfirmed when the request went out and no readable answer came back
      */
-    public function post(string $text): string
+    public function post(string $text, string $what = 'the plan'): string
     {
         try {
             $response = Http::withToken((string) config('services.slack.notifications.bot_user_oauth_token'))
@@ -210,14 +214,14 @@ final class SlackBot
         } catch (ConnectionException $failure) {
             if (self::nothingWasSent($failure)) {
                 throw new PlanNotPosted(
-                    'Could not reach Slack, so the plan was not posted. The next run tries again. ('
+                    'Could not reach Slack, so '.$what.' was not posted. The next run tries again. ('
                     .$failure->getMessage().')',
                     previous: $failure,
                 );
             }
 
             throw new PlanPostUnconfirmed(
-                'Slack did not answer, so the plan may or may not have been posted. Look in the channel. ('
+                'Slack did not answer, so '.$what.' may or may not have been posted. Look in the channel. ('
                 .$failure->getMessage().')',
                 previous: $failure,
             );
@@ -228,8 +232,9 @@ final class SlackBot
             // rare cases follow a post that landed; docs/decisions.md (MM-9) says why
             // that is accepted rather than holding the shop back.
             throw new PlanNotPosted(sprintf(
-                'Slack answered HTTP %d, so the plan was not posted. The next run tries again.',
+                'Slack answered HTTP %d, so %s was not posted. The next run tries again.',
                 $response->status(),
+                $what,
             ));
         }
 
@@ -239,7 +244,7 @@ final class SlackBot
             // A 2xx that is not Slack's own answer: a proxy's page, a cut-off body. Slack
             // may have posted before it, so this is not a refusal.
             throw new PlanPostUnconfirmed(
-                'Slack answered, but not in a way that could be read, so the plan may or may not have been posted. '
+                'Slack answered, but not in a way that could be read, so '.$what.' may or may not have been posted. '
                 .'Look in the channel.',
             );
         }
@@ -248,7 +253,7 @@ final class SlackBot
             $code = (string) ($body['error'] ?? 'unknown_error');
 
             throw new PlanNotPosted(
-                self::REFUSALS[$code] ?? sprintf('Slack did not post the plan (%s).', $code),
+                self::REFUSALS[$code] ?? sprintf('Slack did not post %s (%s).', $what, $code),
                 slackError: $code,
             );
         }

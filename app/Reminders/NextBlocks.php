@@ -5,6 +5,7 @@ namespace App\Reminders;
 use App\Enums\Weekday;
 use App\Planning\CalendarDate;
 use App\Settings\HouseholdSettings;
+use App\Settings\TimeOfDay;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 
@@ -143,10 +144,7 @@ final class NextBlocks
 
     private function at(string $time, DateTimeInterface $date): CarbonImmutable
     {
-        [$hour, $minute] = array_pad(explode(':', $time, 2), 2, '0');
-        $day = CalendarDate::of($date);
-
-        return CarbonImmutable::create($day->year, $day->month, $day->day, (int) $hour, (int) $minute, 0, $this->timeZone);
+        return TimeOfDay::on($time, $date, $this->timeZone);
     }
 
     private function onTheKitchenClock(DateTimeInterface $now): CarbonImmutable

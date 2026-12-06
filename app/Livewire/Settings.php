@@ -84,6 +84,8 @@ class Settings extends Component
 
     public string $dailyDinnerReminderTime = '';
 
+    public string $prepReminderTime = '';
+
     /**
      * Held as strings, not ints: a cleared number field arrives as "" and has to
      * fail `required` rather than quietly become 0.
@@ -177,6 +179,7 @@ class Settings extends Component
         $this->dinnerTime = HouseholdSettings::dinnerTime();
         $this->planPostTime = HouseholdSettings::planPostTime();
         $this->dailyDinnerReminderTime = HouseholdSettings::dailyDinnerReminderTime();
+        $this->prepReminderTime = HouseholdSettings::prepReminderTime();
         $this->rawSplitFridgeLifeDays = (string) HouseholdSettings::rawSplitFridgeLifeDays();
         $this->lowFreezerStashPortions = (string) HouseholdSettings::lowFreezerStashPortions();
         $this->varietyLookbackDays = (string) HouseholdSettings::varietyLookbackDays();
@@ -230,6 +233,7 @@ class Settings extends Component
             'dinnerTime' => $this->timeRules(),
             'planPostTime' => $this->timeRules(),
             'dailyDinnerReminderTime' => $this->timeRules(),
+            'prepReminderTime' => $this->timeRules(),
 
             // A raw split that has to keep for a fortnight is not a raw split.
             'rawSplitFridgeLifeDays' => ['required', 'integer', 'min:1', 'max:14'],
@@ -294,9 +298,11 @@ class Settings extends Component
             'dinnerTime.required' => 'Give dinner a time.',
             'planPostTime.required' => 'Give the plan post a time.',
             'dailyDinnerReminderTime.required' => 'Give the daily reminder a time.',
+            'prepReminderTime.required' => 'Give the prep reminder a time.',
             'dinnerTime.date_format' => $notATime,
             'planPostTime.date_format' => $notATime,
             'dailyDinnerReminderTime.date_format' => $notATime,
+            'prepReminderTime.date_format' => $notATime,
 
             'rawSplitFridgeLifeDays.required' => 'Say how long a raw split keeps, in days.',
             'rawSplitFridgeLifeDays.integer' => 'Give the fridge life as a whole number of days.',
@@ -363,6 +369,7 @@ class Settings extends Component
             HouseholdSettings::set(HouseholdSettings::KEY_DINNER_TIME, $this->dinnerTime);
             HouseholdSettings::set(HouseholdSettings::KEY_PLAN_POST_TIME, $this->planPostTime);
             HouseholdSettings::set(HouseholdSettings::KEY_DAILY_DINNER_REMINDER_TIME, $this->dailyDinnerReminderTime);
+            HouseholdSettings::set(HouseholdSettings::KEY_PREP_REMINDER_TIME, $this->prepReminderTime);
             HouseholdSettings::set(HouseholdSettings::KEY_RAW_SPLIT_FRIDGE_LIFE_DAYS, (int) $this->rawSplitFridgeLifeDays);
             HouseholdSettings::set(HouseholdSettings::KEY_LOW_FREEZER_STASH_PORTIONS, (int) $this->lowFreezerStashPortions);
             HouseholdSettings::set(HouseholdSettings::KEY_VARIETY_LOOKBACK_DAYS, (int) $this->varietyLookbackDays);
@@ -745,6 +752,7 @@ class Settings extends Component
         $this->dinnerTime = $this->tidyTime($this->dinnerTime);
         $this->planPostTime = $this->tidyTime($this->planPostTime);
         $this->dailyDinnerReminderTime = $this->tidyTime($this->dailyDinnerReminderTime);
+        $this->prepReminderTime = $this->tidyTime($this->prepReminderTime);
 
         $this->prepBlock['start'] = $this->tidyTime($this->prepBlock['start'] ?? '');
         $this->prepBlock['end'] = $this->tidyTime($this->prepBlock['end'] ?? '');

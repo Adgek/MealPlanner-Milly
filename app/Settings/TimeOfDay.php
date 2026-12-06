@@ -2,6 +2,9 @@
 
 namespace App\Settings;
 
+use Carbon\CarbonImmutable;
+use DateTimeInterface;
+
 /**
  * A wall-clock time of day, the way the settings store it: "HH:MM" on a
  * 24-hour clock.
@@ -13,9 +16,11 @@ namespace App\Settings;
  * "09:00:00" or " 09:00 " would each be read differently, and a reminder that
  * fires an hour out is exactly the kind of bug nobody notices until dinner.
  *
- * Plain values in, plain values out: no Carbon, no time zone, no database. A
- * time of day is not an instant — turning one into a moment needs a date and
- * the household's zone, which is HouseholdSettings::at()'s job.
+ * Plain values in, plain values out: no database. A time of day is not an
+ * instant — turning one into a moment needs a date and a zone, which is on():
+ * the one place that does it (MM-13). HouseholdSettings::at() hands it the
+ * household's zone; AheadOfDinner, NextBlocks, PlanPostTiming and the reminders
+ * hand it the zone they were built with.
  */
 final class TimeOfDay
 {
@@ -97,5 +102,35 @@ final class TimeOfDay
         $twelve = $hour % 12 === 0 ? 12 : $hour % 12;
 
         return sprintf('%d:%02d %s', $twelve, $minute, $meridiem);
+    }
+
+    /**
+     * A stored "HH:MM" on a calendar date, as a moment in a zone.
+     *
+     * $date is read as a calendar date: only its year, month and day are used,
+     * and any time or zone on it is ignored. Converting the instant instead would
+     * move the date — midnight UTC on the 14th is the evening of the 13th in
+     * Toronto — and dinner would be announced a day early.
+     *
+     * A time the clocks skip (2:30 am on the night Toronto springs forward) comes
+     * out an hour later, 3:30 am: late, never early. A time that happens twice when
+     * the clocks go back is the first of the two.
+     *
+     * Shared by HouseholdSettings::at(), AheadOfDinner::dinnerOn(), NextBlocks and
+     * PlanPostTiming, which each used to carry a copy (MM-14 review, item b).
+     */
+    public static function on(string $time, DateTimeInterface $date, string $timeZone): CarbonImmutable
+    {
+        [$hour, $minute] = array_pad(explode(':', $time, 2), 2, '0');
+
+        return CarbonImmutable::create(
+            (int) $date->format('Y'),
+            (int) $date->format('n'),
+            (int) $date->format('j'),
+            (int) $hour,
+            (int) $minute,
+            0,
+            $timeZone,
+        );
     }
 }

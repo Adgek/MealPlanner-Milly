@@ -10,6 +10,7 @@ use App\Reminders\DailyReminders;
 use App\Reminders\Reminder;
 use App\Settings\HouseholdSettings;
 use App\Slack\ReminderSender;
+use App\Slack\SlackBot;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
@@ -144,7 +145,7 @@ class RemindCommand extends Command
         $this->components->info(sprintf(
             'Sent %s to %s.',
             $what,
-            (string) config('services.slack.notifications.channel'),
+            SlackBot::channel(),
         ));
 
         return self::SUCCESS;

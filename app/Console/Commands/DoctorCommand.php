@@ -56,7 +56,7 @@ class DoctorCommand extends Command
         ));
         $slack = SlackBot::problemWith(
             config('services.slack.notifications.bot_user_oauth_token'),
-            config('services.slack.notifications.channel'),
+            SlackBot::channel(),
         );
         $this->report('Slack bot token and channel', $slack === null ? [] : [$slack]);
 

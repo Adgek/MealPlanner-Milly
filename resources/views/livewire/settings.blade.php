@@ -169,6 +169,7 @@
         </x-settings-section>
 
         <x-settings-section
+            id="when-things-happen"
             title="When things happen"
             description="Every time on this page is a time on the kitchen clock. The app stores instants in UTC and renders them in the zone below, so these stay right across a time change."
         >
@@ -213,6 +214,89 @@
                     hint="What to start ahead — soak, marinate, thaw — in Slack, up to this time the next day. Each start is said once, and late rather than never if this time moves past it."
                 />
             </div>
+        </x-settings-section>
+
+        {{-- MM-31: is Slack working, where it posts, and a test post. The token stays in .env. --}}
+        <x-settings-section
+            id="slack"
+            title="Slack"
+            description="The plan and the reminders go to the household's Slack channel. The bot token that lets the app post lives in .env on the machine, not here, and this page never shows it."
+        >
+            @php($slack = $this->slackConnection())
+
+            <div
+                role="status"
+                aria-live="polite"
+                @if ($slack === null) wire:init="checkSlack" @endif
+                @class([
+                    'rounded-lg border px-4 py-3 text-sm',
+                    'border-stone-200 bg-stone-50 text-stone-700' => $slack === null,
+                    'border-emerald-200 bg-emerald-50 text-emerald-900' => $slack?->connected(),
+                    'border-amber-200 bg-amber-50 text-amber-950' => $slack !== null && ! $slack->connected(),
+                ])
+            >
+                @if ($slack === null)
+                    <p wire:loading.remove wire:target="checkSlack">The connection has not been checked yet.</p>
+                    <p wire:loading wire:target="checkSlack">Asking Slack…</p>
+                @else
+                    <p class="font-medium">{{ $slack->headline }}</p>
+
+                    @if ($slack->fix)
+                        <p class="mt-1">{{ $slack->fix }}</p>
+                    @endif
+
+                    @if ($slack->envLine)
+                        <code class="mt-2 block overflow-x-auto rounded bg-white px-2 py-1 font-mono text-sm text-stone-900 ring-1 ring-stone-200">{{ $slack->envLine }}</code>
+                    @endif
+
+                    @if ($slack->channelNote)
+                        <p class="mt-1">{{ $slack->channelNote }}</p>
+                    @endif
+                @endif
+            </div>
+
+            <x-button wire:click="checkSlack" wire:loading.attr="disabled" wire:target="checkSlack">
+                <span wire:loading.remove wire:target="checkSlack">Check connection</span>
+                <span wire:loading wire:target="checkSlack">Checking…</span>
+            </x-button>
+
+            <x-form.input
+                field="slackChannel"
+                label="Channel"
+                :value="$slackChannel"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="#meal-plan"
+                :hint="$this->slackChannelHint()"
+            />
+
+            <div class="space-y-2">
+                <x-button wire:click="sendSlackTestPost" wire:loading.attr="disabled" wire:target="sendSlackTestPost">
+                    <span wire:loading.remove wire:target="sendSlackTestPost">Send a test post</span>
+                    <span wire:loading wire:target="sendSlackTestPost">Sending…</span>
+                </x-button>
+
+                @if ($slackTestPost)
+                    <p
+                        role="status"
+                        @class([
+                            'text-sm',
+                            'text-emerald-800' => $slackTestPost['ok'],
+                            'text-red-700' => ! $slackTestPost['ok'],
+                        ])
+                    >{{ $slackTestPost['message'] }}</p>
+                @endif
+
+                <p class="text-xs text-stone-500">
+                    Posts a short message to the saved channel, so you can see it land. It does not use up a plan post or a reminder.
+                </p>
+            </div>
+
+            <p class="text-sm text-stone-600">
+                When Slack hears from the app: {{ $this->slackTimings() }}
+                <a href="#when-things-happen" class="font-medium text-stone-900 underline underline-offset-2">Change the times under When things happen</a>.
+            </p>
         </x-settings-section>
 
         <x-settings-section

@@ -80,6 +80,8 @@ it('offers a typed default for every starting setting', function () {
         'store_section_order',
         // MM-25: what a new freezer meal's thaw time starts at.
         'default_thaw_lead_time_hours',
+        // MM-31: the Slack channel, empty for "the one in .env".
+        'slack_channel',
     ]);
 });
 

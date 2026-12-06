@@ -407,6 +407,22 @@ it('prints what is due with --dry-run, and claims and sends nothing', function (
         ->and(slackTexts())->toBe([]);
 });
 
+it('sends the reminders to the channel saved on the Settings page (MM-31)', function () {
+    theRemindersWeek();
+    HouseholdSettings::set(HouseholdSettings::KEY_SLACK_CHANNEL, '#dinner-crew');
+
+    theKitchenClockSays('2026-01-12 15:00');
+    [$status, $output] = remindRun(['--kind' => 'dinner', '--date' => '2026-01-12']);
+
+    expect($status)->toBe(0)
+        ->and($output)->toContain('to #dinner-crew');
+
+    Http::assertSent(fn (Request $request) => $request->url() === SlackBot::ENDPOINT
+        && $request['channel'] === '#dinner-crew'
+        && str_starts_with($request['text'], 'Tonight, Mon 12 Jan'));
+    Http::assertNotSent(fn (Request $request) => $request['channel'] === POST_CHANNEL);
+});
+
 it('reads the reminder times from Settings', function () {
     theRemindersWeek();
     HouseholdSettings::set(HouseholdSettings::KEY_PREP_REMINDER_TIME, '06:30');

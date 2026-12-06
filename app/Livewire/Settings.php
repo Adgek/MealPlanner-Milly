@@ -16,6 +16,12 @@ use App\Planning\BulkPack;
 use App\Reminders\AheadOfDinner;
 use App\Settings\HouseholdSettings;
 use App\Settings\TimeOfDay;
+use App\Slack\Exceptions\PlanNotPosted;
+use App\Slack\Exceptions\PlanPostUnconfirmed;
+use App\Slack\Exceptions\SlackNotConfigured;
+use App\Slack\SlackBot;
+use App\Slack\SlackChannel;
+use App\Slack\SlackConnection;
 use Closure;
 use DateTimeZone;
 use Illuminate\Support\Facades\DB;
@@ -143,6 +149,30 @@ class Settings extends Component
     public ?string $walkNote = null;
 
     /**
+     * The Slack channel the plan and the reminders go to (MM-31), as tidied by
+     * SlackChannel. It opens on the channel in use, which is the .env one until a
+     * channel is saved here; cleared and saved, it goes back to the .env one.
+     */
+    public string $slackChannel = '';
+
+    /**
+     * Whether Slack is working, as SlackConnection::toArray(). Null until it is
+     * known: a token that cannot work is said on opening, with no call; a token
+     * that might is checked by Slack once the page has drawn (wire:init), so the
+     * page never waits on Slack.
+     *
+     * @var array<string, mixed>|null
+     */
+    public ?array $slackStatus = null;
+
+    /**
+     * What the last test post did: ['ok' => bool, 'message' => string].
+     *
+     * @var array{ok: bool, message: string}|null
+     */
+    public ?array $slackTestPost = null;
+
+    /**
      * Whether the last action saved. Drives the confirmation banner, and is
      * cleared again the moment anything is edited.
      */
@@ -195,6 +225,8 @@ class Settings extends Component
         $this->partnerSoloEffortCap = HouseholdSettings::partnerSoloEffortCap()->value;
         $this->freezerMealsOnSoloOrChaosNightsOnly = HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly();
         $this->storeSectionOrder = HouseholdSettings::storeSectionOrder();
+        $this->slackChannel = HouseholdSettings::slackChannel();
+        $this->slackStatus = SlackBot::setUpProblem()?->toArray();
     }
 
     /**
@@ -208,6 +240,10 @@ class Settings extends Component
 
         if ($property === 'storeSectionOrder' || str_starts_with($property, 'storeSectionOrder.')) {
             $this->storeSectionOrder = StoreWalk::rows($this->storeSectionOrder);
+        }
+
+        if ($property === 'slackChannel') {
+            $this->slackTestPost = null;
         }
     }
 
@@ -274,6 +310,9 @@ class Settings extends Component
             // store the household walks.
             'storeSectionOrder' => ['array', 'max:'.StoreWalk::MOST_SECTIONS],
             'storeSectionOrder.*' => ['string', 'max:60', $this->walkedOnce()],
+
+            // Empty is allowed: it means the channel in .env (MM-31).
+            'slackChannel' => ['string', $this->aSlackChannel()],
         ];
     }
 
@@ -351,6 +390,8 @@ class Settings extends Component
             'storeSectionOrder.max' => 'That is more sections than a store has. Keep it to '.StoreWalk::MOST_SECTIONS.'.',
             'storeSectionOrder.*.string' => 'Give every section a name.',
             'storeSectionOrder.*.max' => 'Keep a section’s name to 60 characters or fewer.',
+
+            'slackChannel.string' => 'Name the channel, like #meal-plan.',
         ];
     }
 
@@ -404,9 +445,13 @@ class Settings extends Component
                 (bool) $this->freezerMealsOnSoloOrChaosNightsOnly,
             );
             HouseholdSettings::set(HouseholdSettings::KEY_STORE_SECTION_ORDER, array_values($this->storeSectionOrder));
+            HouseholdSettings::set(HouseholdSettings::KEY_SLACK_CHANNEL, $this->slackChannel);
 
             $this->saveTheWeek();
         });
+
+        // Cleared, it is the .env channel again: show that one.
+        $this->slackChannel = HouseholdSettings::slackChannel();
 
         $this->saved = true;
     }
@@ -733,6 +778,114 @@ class Settings extends Component
         return implode(' · ', array_column($trips, 'trip'));
     }
 
+    /**
+     * Ask Slack whether the token works and the bot is in the channel (MM-31).
+     * Runs once the page has drawn, and again from "Check connection". A token
+     * that cannot work is not sent anywhere.
+     */
+    public function checkSlack(SlackBot $slack): void
+    {
+        $this->slackStatus = $slack->check()->toArray();
+    }
+
+    /**
+     * Post a short message to the channel the plan goes to, through SlackBot like
+     * every post, and say what happened (MM-31).
+     *
+     * It goes to the saved channel, because that is the one being tested. One
+     * typed and not saved yet waits for Save rather than being tried on the side.
+     */
+    public function sendSlackTestPost(SlackBot $slack): void
+    {
+        $this->slackTestPost = null;
+
+        $notSetUp = SlackBot::setUpProblem();
+
+        if ($notSetUp !== null) {
+            $this->slackTestPost = ['ok' => false, 'message' => 'No test post was sent. '.$notSetUp->headline];
+
+            return;
+        }
+
+        $typed = SlackChannel::tidy($this->slackChannel);
+        $saved = HouseholdSettings::slackChannel();
+
+        if (($typed === '' ? HouseholdSettings::slackChannelFromEnv() : $typed) !== $saved) {
+            $this->slackTestPost = [
+                'ok' => false,
+                'message' => 'Save the settings first. The test post goes where the plan goes, and that is '
+                    .($saved === '' ? 'nowhere yet' : $saved).' until the new channel is saved.',
+            ];
+
+            return;
+        }
+
+        try {
+            $slack->testPost(
+                'This is a test post from MealPlanner Milly’s Settings page. '
+                .'The plan comes to this channel the evening before each shop, and the reminders through the day.'
+            );
+        } catch (SlackNotConfigured|PlanNotPosted|PlanPostUnconfirmed $failure) {
+            $this->slackTestPost = ['ok' => false, 'message' => $failure->getMessage()];
+
+            return;
+        }
+
+        $this->slackTestPost = [
+            'ok' => true,
+            'message' => 'Sent. Look in '.$saved.' for the test post: if it is there, the plan and the reminders will land there too.',
+        ];
+    }
+
+    /**
+     * The status, as the page draws it, or null before Slack has answered.
+     */
+    public function slackConnection(): ?SlackConnection
+    {
+        return $this->slackStatus === null ? null : SlackConnection::fromArray($this->slackStatus);
+    }
+
+    /**
+     * What the channel field is, and what clearing it does: the .env channel is the
+     * fallback only (MM-31).
+     */
+    public function slackChannelHint(): string
+    {
+        $fromEnv = HouseholdSettings::slackChannelFromEnv();
+
+        return 'Where the plan and the reminders go: the name as Slack shows it, like #meal-plan, or the channel’s ID. '
+            .'The bot has to be in it: in Slack, open the channel and type /invite @ and the bot’s name. '
+            .'Clear it to go back to SLACK_BOT_USER_DEFAULT_CHANNEL in .env, '
+            .($fromEnv !== ''
+                ? 'which is '.$fromEnv.'.'
+                : 'which is empty. (Quote it there, as in "#meal-plan": an unquoted # starts a comment in .env.)');
+    }
+
+    /**
+     * When Slack hears from the app, read off the form so it follows the times as
+     * they are typed. A pointer to "When things happen", not a second copy of it.
+     */
+    public function slackTimings(): string
+    {
+        $parts = [];
+
+        if (TimeOfDay::isValid($this->planPostTime)) {
+            $parts[] = 'the plan at '.TimeOfDay::label($this->planPostTime).' the evening before each shop';
+        }
+
+        if (TimeOfDay::isValid($this->prepReminderTime)) {
+            $parts[] = 'what to start ahead at '.TimeOfDay::label($this->prepReminderTime);
+        }
+
+        if (TimeOfDay::isValid($this->dailyDinnerReminderTime)) {
+            $parts[] = 'tonight’s dinner at '.TimeOfDay::label($this->dailyDinnerReminderTime);
+        }
+
+        $parts[] = 'and the shop and the prep block at their own times';
+
+        return ucfirst(implode(', ', $parts)).'.';
+    }
+
     public function render(): View
     {
         return view('livewire.settings');
@@ -792,6 +945,8 @@ class Settings extends Component
         $this->varietyLookbackDays = trim($this->varietyLookbackDays);
 
         $this->storeSectionOrder = StoreWalk::tidy(StoreWalk::rows($this->storeSectionOrder));
+
+        $this->slackChannel = SlackChannel::tidy($this->slackChannel);
     }
 
     /**
@@ -839,6 +994,20 @@ class Settings extends Component
 
             if (array_key_exists($index, StoreWalk::repeats($this->storeSectionOrder))) {
                 $fail('“'.$value.'” is already on your walk. Keep it once.');
+            }
+        };
+    }
+
+    /**
+     * A channel Slack could have (MM-31): one word, or a channel id.
+     */
+    private function aSlackChannel(): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail): void {
+            $problem = SlackChannel::problemWith(SlackChannel::tidy(is_string($value) ? $value : ''));
+
+            if ($problem !== null) {
+                $fail($problem);
             }
         };
     }

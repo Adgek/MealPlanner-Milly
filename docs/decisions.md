@@ -58,7 +58,7 @@ The skeleton is in place. The derived defaults above all held, with the specific
 | Test database | Real **MySQL 8.4**, in a companion `<DB_DATABASE>_test` database (the `mysql_testing` connection) | Not SQLite: migrations and planning queries get tested against the engine that actually runs them. `tests/TestCase.php` refuses any database whose name doesn't end in `_test`, so a test run can't touch household data. |
 | Livewire components | Class-based (`app/Livewire/*.php` + `resources/views/livewire/*.blade.php`) | Livewire 4 defaults to single-file components with a `⚡` in the filename. A plain class is easier to unit-test and keeps filenames ASCII. Set in `config/livewire.php`. |
 | Tables created | Laravel's own only: `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs` | The session, cache and queue drivers are all database-backed, so these have to exist. **No `users` table and no auth scaffolding** — MM-1 chose no login. No household tables: MM-3 adds those. |
-| Slack settings | `SLACK_BOT_USER_OAUTH_TOKEN` and `SLACK_BOT_USER_DEFAULT_CHANNEL` in `.env`, read by `config/services.php` | Laravel's own Slack notification channel already expects these names, so MM-9 can use it without rewiring. Placeholders only in `.env.example`. |
+| Slack settings | `SLACK_BOT_USER_OAUTH_TOKEN` and `SLACK_BOT_USER_DEFAULT_CHANNEL` in `.env`, read by `config/services.php` (*changed in MM-31:* the token stays in `.env`; the channel is a setting on `/settings`, and the `.env` channel is only its fallback, see "What MM-31 added") | Laravel's own Slack notification channel already expects these names, so MM-9 can use it without rewiring. Placeholders only in `.env.example`. |
 | Time zone | `APP_TIMEZONE` in `.env` sets Laravel's zone and both containers' clocks | One knob. `config/app.php` shipped with `'UTC'` hard-coded; MM-2 made it read the env var. |
 | Scripts | A `Makefile` of thin wrappers, plus the same checks as `composer test` / `lint` / `format` / `build` inside the container | The README lists the plain `docker compose` command beside each target, so nothing depends on `make`. |
 
@@ -630,6 +630,7 @@ database.
 | Freezer meals kept for her solo nights and 15-minute nights | yes (`freezer_meals_on_solo_or_chaos_nights_only`) |
 | Walk round the store | none written down, so the list is A to Z (`store_section_order`) |
 | Thaw time for a new freezer meal | 24 hours: only pre-fills a new row on `/kitchen`; each freezer meal keeps its own (`default_thaw_lead_time_hours`, MM-25) |
+| Slack channel | empty, meaning `SLACK_BOT_USER_DEFAULT_CHANNEL` from `.env`; the first save on `/settings` writes the channel shown there (`slack_channel`, MM-31) |
 
 ## Parking lot (ideas, not tickets yet)
 
@@ -2874,3 +2875,83 @@ household's to answer. Demo: [`docs/demos/MM-25.md`](demos/MM-25.md).
   and the freezer stash are few enough to type in on their own pages (MM-15); no file
   format exists for them. A bulk import for those is a new ticket if it is ever wanted.
 
+## What MM-31 added (Slack on the Settings page)
+
+The household can see from `/settings` whether Slack works, change the channel there,
+and send a test post, instead of editing `.env` and waiting for 7:00 pm. Demo:
+[`docs/demos/MM-31.md`](demos/MM-31.md).
+
+- **The token stays in `.env`; the channel moves to Settings** (decided with the
+  household). The bot token is a secret, and secrets live in `.env` (AGENTS.md), so the
+  page says where it lives, which line to add and how to get one, and never shows,
+  stores or edits it. The page's state never holds it either (`SlackSettingsTest`
+  checks the rendered page and Livewire's snapshot). The channel is a household value,
+  so it is a setting, `slack_channel`.
+- **`.env`'s channel is the fallback, not the source.** `HouseholdSettings::slackChannel()`
+  is the saved channel, or `SLACK_BOT_USER_DEFAULT_CHANNEL` while none is saved. The
+  starting default is empty, so a household already posting keeps posting where it did
+  with no migration. The page opens on the channel in use; **the first save of Settings
+  writes it**, and from then on the `.env` line is not read. Clearing the field and saving
+  goes back to the `.env` channel, and the hint says which one that is (or that it is
+  empty, with the reminder to quote it). Every post reads the channel through
+  `SlackBot::channel()`: the plan post, the reminders, the test post, and `milly:doctor`.
+- **A channel is tidied, then checked by shape** (`App\Slack\SlackChannel`, unit-tested):
+  "Meal-Plan", "meal-plan" and " #meal-plan " are all stored as `#meal-plan` (Slack's
+  names are lowercase); a channel ID like `C024BE91L` is kept as typed. One word of
+  letters, numbers, `-` and `_`, up to Slack's 80 characters; a space, a comma, an
+  `@person` or a link is refused in words, and the whole save with it, as every other
+  field. Whether the channel exists is Slack's to say, on the test post.
+- **Checking the connection does not slow the page.** A token that cannot work (missing,
+  the `.env.example` placeholder, not `xoxb-`) is said when the page is drawn, with no
+  call. A token that might work is checked once the page has drawn (`wire:init`), and
+  again from **Check connection**: `auth.test` (5 s to connect, 10 s in all). The page
+  says *"Connected as milly to the Krebs Kitchen workspace."*, or *"Token rejected: Slack
+  did not accept the bot token in .env (invalid_auth)."* with how to get a new one, or
+  *"Slack unreachable: this machine could not connect to slack.com."*, or that Slack had
+  trouble (a 5xx, an answer that is not Slack's). The sentences are
+  `App\Slack\SlackConnection`, built from plain values and unit-tested.
+- **Whether the bot is in the channel, only if Slack says.** After a good `auth.test`, the
+  check asks `users.conversations` for the bot's channels (up to 5 pages of 200) and says
+  "The bot is in #meal-plan" or "Slack does not list #meal-plan among the bot's channels"
+  with the `/invite @bot` line. That call needs `channels:read` (and `groups:read` for a
+  private channel), which a bot that only posts does not have; then Slack answers
+  `missing_scope` and the page says Slack will not tell, and that the test post will.
+  **The README's setup still asks for `chat:write` only**: adding a scope to read the
+  channel list is the household's choice, and the test post answers the same question.
+- **The test post goes through `SlackBot`, to the saved channel, and claims nothing.**
+  `SlackBot::testPost()` refuses as the posts do when Slack is not set up, then calls
+  `post()`, so it gets the same escaping, mention guard and failure sentences, with
+  "Press Send a test post to try again" in place of "The next run tries again" (a new
+  optional argument to `post()`). A channel typed but not saved is not tried on the
+  side: the page says to save first, because the point is to test where the plan goes.
+  It uses up no plan post and no reminder.
+- **No restart after editing `.env`.** Nothing passes the Slack values into the containers
+  (compose sets only TZ, the backup paths and the port), the entrypoint clears the config
+  cache, and the scheduler runs `schedule:run` afresh each minute, so the app reads `.env`
+  on every page and every run. Walked: commenting the token out and reloading `/settings`
+  changed the status with no restart. The page says so, rather than telling the household
+  to restart.
+- **Where the Slack times are.** Not duplicated: the section has one line read off the
+  form, *"The plan at 7:00 pm the evening before each shop, what to start ahead at 8:00 am,
+  tonight's dinner at 3:00 pm, and the shop and the prep block at their own times."*, and
+  a link to "When things happen", where the inputs stay.
+- **The suite cannot reach real Slack** (and nothing else outside). `phpunit.xml` forces
+  both Slack values empty, so a machine's real token in `.env` is never read by a test,
+  and `tests/TestCase.php` calls `Http::preventStrayRequests()`, so a request nobody faked
+  fails the test instead of leaving the machine. A test that swaps in a fresh Http
+  factory sets up its own fakes, as before.
+- **Sentences that named `.env` for the channel now name the Settings page**:
+  `SlackBot::problemWith()` (*"No Slack channel is set. Name the household channel on the
+  Settings page, under Slack, like #meal-plan."*) and Slack's `channel_not_found`.
+- **What is proved, and where.** `tests/Unit/Slack/SlackChannelTest.php` (tidying, IDs,
+  refusals, finding the channel among the bot's) and `SlackConnectionTest.php` (each
+  status sentence). `tests/Feature/SlackSettingsTest.php`, Slack faked: no token and the
+  placeholder (no call), no call to draw the page, connected and in the channel, not in
+  it, paged, `missing_scope`, token rejected and never shown, unreachable, the rest of
+  Settings saving with no token or a bad one, the channel from `.env`, saved and tidied,
+  cleared back to `.env`, refused, none anywhere, and the test post sent, refused
+  (`not_in_channel`, `channel_not_found`), unreachable, without a token and with an
+  unsaved channel. `PlanPostCommandTest` and `RemindCommandTest`: the saved channel is
+  where `milly:post-plan` and `milly:remind` post, and no channel anywhere is refused.
+- **Not walked:** a real token, a real channel and a real test post. That is the
+  household's, and the demo note lists the steps.

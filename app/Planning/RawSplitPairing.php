@@ -60,6 +60,7 @@ final class RawSplitPairing
                     second: $using[$i + 1],
                     keepsRaw: $pack->keepsRawOn($shoppingDate, $using[$i + 1]->date),
                     keepsUntil: $pack->keepsRawUntil($shoppingDate),
+                    shoppingDate: $shoppingDate,
                 );
             }
         }
@@ -139,11 +140,22 @@ final class RawSplitPairing
      */
     public static function listLabel(array $splits, string $ingredient, DateTimeInterface $night): ?string
     {
+        return self::splitFor($splits, $ingredient, $night)?->listLabelFor($night);
+    }
+
+    /**
+     * The split this ingredient is half of on this night: the ingredient named like
+     * the pack (MergeKey), on one of its two nights. Null when it is no split's.
+     *
+     * @param  array<int, RawSplit>  $splits
+     */
+    public static function splitFor(array $splits, string $ingredient, DateTimeInterface $night): ?RawSplit
+    {
         $name = MergeKey::normalise($ingredient);
 
         foreach ($splits as $split) {
-            if (MergeKey::normalise($split->pack->name) === $name && ($label = $split->listLabelFor($night)) !== null) {
-                return $label;
+            if (MergeKey::normalise($split->pack->name) === $name && $split->involves($night)) {
+                return $split;
             }
         }
 

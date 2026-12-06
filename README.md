@@ -27,7 +27,8 @@ Working today:
   block, dinner time, the plan-post, dinner-reminder and prep-reminder times, the time zone, the raw-split fridge
   life, the low-stash warning and the thaw time a new freezer meal starts with (MM-25) — and how the picker leans (MM-22): how soon a
   favourite comes back round, how much time she has on her own, whether the freezer
-  is kept for her solo nights and 15-minute nights, and the household's walk round
+  is kept for her solo nights and 15-minute nights, how strongly two dinners that share a
+  bulk pack are preferred (MM-27; 1 means not at all), and the household's walk round
   the store, which the grocery list follows.
 - **Slack, from Settings** (MM-31): Settings → Slack says whether the bot is connected
   (*"Connected as milly to the Krebs Kitchen workspace"*, or *"Token rejected"* /
@@ -80,7 +81,9 @@ Working today:
   tomorrow ("Soak the beans — start by 6:00 pm, for Chili tomorrow"); the next shop and
   prep block; the projects on that prep block, done or not, and the freezer stash. Nothing to tap and nothing
   to sign in to: it redraws itself every 30 seconds, rolls over to the new day at
-  midnight, and reloads itself if the app was down. Open it on the tablet in the
+  midnight, and reloads itself if the app was down — and says "Last updated …" when it
+  has not been able to reach the app for a while (MM-27). The frozen half of a split pack
+  shows the day before, under prep, to move to the fridge. Open it on the tablet in the
   browser's full-screen or kiosk mode with the screen set to stay awake. Not yet tried on
   the real tablet.
 - **Running it at home** (MM-10): a home deploy that is on the home wifi only and comes
@@ -91,8 +94,9 @@ Working today:
   Choosing the machine, giving it its address, the alert service and where the backups
   go are the household's: see [Running it at home](#running-it-at-home).
 - **The daily reminders in Slack** (MM-13): every morning at 8:00, what has to be
-  started ahead ("Soak the beans — Start by 6:00 pm today · for Chili tomorrow", and the
-  freezer meal to move to the fridge for tomorrow's dinner); at the shop's time, which
+  started ahead ("Soak the beans — Start by 6:00 pm today · for Chili tomorrow", the
+  freezer meal to move to the fridge for tomorrow's dinner, and the frozen half of a split
+  bulk pack, MM-27); at the shop's time, which
   nights the list buys for and the kitchen projects on it; at the prep block, what is on
   it and which freezer meals are running low; and at 3:00 pm, tonight's dinner, who is
   cooking and the kid off-ramp. The times are on the Settings page. Each goes out once,

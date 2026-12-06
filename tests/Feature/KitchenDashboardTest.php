@@ -452,3 +452,85 @@ it('writes a prep block across noon so the morning cannot be mistaken for the ev
 
     expect(theDashboardReads())->toContain('Prep block Tomorrow, 10:00 am–1:00 pm');
 });
+
+// ---------------------------------------------------------------------
+// MM-27, from the MM-14 review
+// ---------------------------------------------------------------------
+
+it('carries a hidden "last updated" marker the kiosk shows after a few failed polls', function () {
+    // The script cannot be run here; what it shows and when is walked in a browser
+    // (docs/demos/MM-27.md). This pins that the marker is drawn, hidden, with the
+    // time of the board it sits on, and that the kiosk layout looks after it.
+    $html = $this->get('/dashboard')->assertOk()->getContent();
+
+    expect($html)
+        ->toMatch('/<p[^>]*data-stale-marker[^>]*hidden[^>]*>\s*Last updated 9:00 am\./')
+        ->toContain('The app could not be reached since, so this may be out of date.')
+        ->toContain('data-stale-after-polls="3"');
+});
+
+it('labels a retired dinner on a locked night "Out of the vault", as the plan page does', function () {
+    $chili = aKitchenRecipe('Chili');
+    $plan = theKitchenWeekIs(aKitchenRecipe('Beef Bulgogi'), $chili);
+    $planner = new MealPlanner;
+    $planner->lockNight(theNight($plan, 0));
+    $planner->lockNight(theNight($plan, 1));
+    Recipe::query()->where('name', 'Beef Bulgogi')->sole()->retire();
+    $chili->retire();
+
+    expect(theDashboardReads())
+        ->toContain('Tonight Beef Bulgogi Out of the vault')
+        ->toContain('Tomorrow Chili Out of the vault');
+});
+
+it('dims a start that has gone by and says it is overdue, in Slack’s words', function () {
+    theKitchenWeekIs(
+        aKitchenRecipe('Beef Bulgogi', prep: [['Marinate the beef', 2]]),
+        aKitchenRecipe('Chili', prep: [['Soak the beans', 24]]),
+    );
+
+    theKitchenClockSays('2026-01-12 17:00');
+
+    expect(theDashboardReads())
+        ->toContain('Marinate the beef Overdue: it should have started by 4:00 pm · for Beef Bulgogi tonight')
+        ->toContain('Soak the beans Start by 6:00 pm · for Chili tomorrow');
+
+    $html = Livewire::test(KitchenDashboard::class)->html();
+
+    expect($html)->toMatch('/<li[^>]*data-overdue[^>]*>\s*<p class="[^"]*text-stone-500[^"]*">Marinate the beef/')
+        ->and(substr_count($html, 'data-overdue'))->toBe(1);
+});
+
+it('shows a lead time longer than a week a week ahead, rather than dropping it', function () {
+    // The editors refuse more than 168 hours; only SQL or an import (MM-5) can store
+    // it. Read as a week, like MM-25 reads an out-of-range fridge life: on the board,
+    // not lost off it.
+    $planner = new MealPlanner;
+    $planner->planWindow($planner->currentWindow());
+    $planner->planWindow($planner->windowFor(aDate('2026-01-14')));
+    $next = $planner->planWindow($planner->windowFor(aDate('2026-01-18')));
+    $ham = aKitchenRecipe('Brined ham', prep: [['Start the brine', 10]]);
+    $ham->prepSteps()->update(['lead_time_hours' => 400]);
+    $planner->chooseMeal($next->nights()->where('date', '2026-01-19')->sole(), $ham);
+
+    expect(theDashboardReads())->toContain('Prep today Start the brine Start by 6:00 pm · for Brined ham on Mon 19 Jan');
+});
+
+it('gives the tablet a page that recovers by itself when it reloads during an outage', function () {
+    // MM-14's recovery script lives on the board, so a reload while the database is
+    // down used to land on Laravel's error page and stay there.
+    config(['app.debug' => false]);
+    DB::beforeExecuting(fn () => throw new RuntimeException('The database has gone away.'));
+
+    $this->get('/dashboard')
+        ->assertStatus(500)
+        ->assertSee('The kitchen board cannot reach the app just now.')
+        ->assertSee('data-kiosk-recovery', false)
+        ->assertDontSee('The database has gone away.');
+
+    // The phone pages keep Laravel's own error page: a person is there to reload it.
+    $this->get('/plan')
+        ->assertStatus(500)
+        ->assertSee('Server Error')
+        ->assertDontSee('data-kiosk-recovery', false);
+});

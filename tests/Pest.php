@@ -186,11 +186,13 @@ function theRules(
     EffortTier $partnerSoloEffortCap = EffortTier::Chaos15,
     int $varietyLookbackDays = 21,
     bool $freezerMealsOnSoloOrChaosNightsOnly = true,
+    int $rawSplitPreference = 10,
 ): PlanningRules {
     return new PlanningRules(
         partnerSoloEffortCap: $partnerSoloEffortCap,
         varietyLookbackDays: $varietyLookbackDays,
         freezerMealsOnSoloOrChaosNightsOnly: $freezerMealsOnSoloOrChaosNightsOnly,
+        rawSplitPreference: $rawSplitPreference,
     );
 }
 

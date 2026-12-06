@@ -72,13 +72,42 @@ final class GroceryBasket
             }
 
             foreach ($needsByRecipe[$pick->recipeId] ?? [] as $need) {
-                $needs[] = $need->withMeal(
-                    RawSplitPairing::listLabel($splits, $need->name, $pick->night->date) ?? $pick->mealName,
-                );
+                $split = RawSplitPairing::splitFor($splits, $need->name, $pick->night->date);
+
+                $needs[] = $need->withMeal($split === null
+                    ? $pick->mealName
+                    : self::splitLabel($split, $need, $pick->night->date, $needsByRecipe));
             }
         }
 
         return [...$needs, ...array_values($projectNeeds), ...array_values($alwaysNeeded)];
+    }
+
+    /**
+     * How a split pack's half names its dinner on the list: "Beef Bulgogi Mon".
+     *
+     * When the other half is measured in another unit (a pound here, 500 g there),
+     * the two can never merge (MM-7: units never convert), so the pack is two
+     * lines. Then each says whose the other half is — "Beef Bulgogi Mon, one pack
+     * with White Boy Tacos Tue" — so the shopper buys one pack, not two (MM-27).
+     * Only the label: the amounts are the recipes' own, as before.
+     *
+     * @param  array<int, array<int, IngredientNeed>>  $needsByRecipe
+     */
+    private static function splitLabel(RawSplit $split, IngredientNeed $need, \DateTimeInterface $night, array $needsByRecipe): string
+    {
+        $label = (string) $split->listLabelFor($night);
+        $partner = $split->partnerOf($night);
+
+        foreach ($needsByRecipe[$partner?->recipe->id] ?? [] as $theirs) {
+            if ($theirs->mergeKey() === $need->mergeKey()) {
+                return $label;
+            }
+        }
+
+        return $partner === null
+            ? $label
+            : $label.', one pack with '.$partner->recipe->name.' '.$partner->date->format('D');
     }
 
     /**

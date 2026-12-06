@@ -164,8 +164,18 @@ final class NightCard
             $this->hasPassed ? 'Cooked' : null,
             $this->isLocked ? 'Locked' : null,
             $this->overridesSchedule ? 'Just this date' : null,
-            $this->retiredFrom === null ? null : 'Out of '.$this->retiredFrom,
+            $this->retiredLabel(),
         ]));
+    }
+
+    /**
+     * "Out of the vault" or "Out of the stash" for a retired dinner a night still
+     * holds, null otherwise: the plan page's badge, and the kitchen board's label
+     * (MM-27), which has no controls to explain.
+     */
+    public function retiredLabel(): ?string
+    {
+        return $this->retiredFrom === null ? null : 'Out of '.$this->retiredFrom;
     }
 
     /**

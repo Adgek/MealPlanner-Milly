@@ -329,6 +329,20 @@
                 />
             </div>
 
+            <div class="grid gap-4 sm:grid-cols-2">
+                <x-form.input
+                    field="rawSplitPreference"
+                    label="Prefer dinners that share a bulk pack (times as likely)"
+                    type="number"
+                    inputmode="numeric"
+                    :min="\App\Planning\PlanningRules::LEAST_RAW_SPLIT_PREFERENCE"
+                    :max="\App\Planning\PlanningRules::MOST_RAW_SPLIT_PREFERENCE"
+                    step="1"
+                    :value="$rawSplitPreference"
+                    hint="A dinner that would split a bulk pack with another on the same shop, while the raw half still keeps, gets this many times its usual chance. 1 means no preference. Whatever this says, a second half that would be past its fridge life is left out while anything else fits."
+                />
+            </div>
+
             <x-form.checkbox
                 field="freezerMealsOnSoloOrChaosNightsOnly"
                 :label="'Keep freezer meals for '.$this->partnerName().'’s solo nights and 15-minute nights'"
@@ -382,7 +396,7 @@
 
         <x-settings-section
             title="Your walk round the store"
-            description="The grocery list’s sections in the order you meet them. A section you leave out still appears on the list, after these, A to Z."
+            description="The grocery list’s sections in the order you meet them. A section you leave out still appears on the list, after these, A to Z. “Check you have” is always last."
         >
             <p class="text-sm text-stone-600">
                 Right now: <span class="font-medium text-stone-900">{{ $this->storeWalkSummary() }}</span>
@@ -456,7 +470,7 @@
                 <div class="rounded-lg bg-stone-50 p-3">
                     <p class="text-sm text-stone-700">
                         <span class="font-medium">Not on your walk yet.</span>
-                        Your recipes use these, so the list shows them after your walk, A to Z. Tap one to put it at the end.
+                        Your recipes and kitchen projects use these, so the list shows them after your walk, A to Z. Tap one to put it at the end.
                     </p>
 
                     <div class="mt-3 flex flex-wrap gap-2">

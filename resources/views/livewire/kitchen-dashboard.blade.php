@@ -27,6 +27,21 @@
 @endphp
 
 <div wire:poll.30s.keep-alive class="flex h-dvh flex-col gap-4 overflow-hidden px-6 py-4">
+    {{--
+        Shown by the kiosk layout's script, never by the server: after a few polls in a
+        row fail (or none succeeds for as long), the board says how old it is. A poll
+        that gets through redraws this hidden again. The time is this board's own.
+    --}}
+    <p
+        data-stale-marker
+        data-stale-after-polls="3"
+        hidden
+        role="status"
+        class="fixed inset-x-0 top-0 z-10 bg-amber-300 px-6 py-3 text-2xl font-semibold text-stone-950"
+    >
+        Last updated {{ $board->clock() }}. The app could not be reached since, so this may be out of date.
+    </p>
+
     <header class="flex items-baseline justify-between">
         <p class="text-3xl font-semibold tracking-tight text-stone-100">{{ $board->dateLine() }}</p>
         <p class="text-3xl font-semibold tabular-nums text-stone-100" data-clock>{{ $board->clock() }}</p>
@@ -52,6 +67,11 @@
                     <p class="mt-1 text-6xl font-semibold leading-tight {{ $card->nothingFits ? 'text-amber-900' : '' }}">
                         {{ $card->dinner }}
                     </p>
+
+                    {{-- A retired dinner a lock kept, labelled as /plan labels it (MM-27). --}}
+                    @if ($card->retiredLabel())
+                        <p class="mt-1 text-xl font-semibold uppercase tracking-wider text-amber-900">{{ $card->retiredLabel() }}</p>
+                    @endif
 
                     {{-- Under the household's own name for the cook (MM-4), with the time the picker allowed (MM-20). --}}
                     <p class="mt-2 text-2xl font-medium text-stone-800">
@@ -105,6 +125,9 @@
                                     <span class="min-w-0 leading-snug text-stone-300">Night off<span class="text-stone-500">{{ $night->overrideNote ? ' — '.$night->overrideNote : '' }}</span></span>
                                 @else
                                     <span class="min-w-0 font-semibold leading-snug {{ $night->nothingFits ? 'text-amber-300' : 'text-stone-50' }}">{{ $night->dinner }}</span>
+                                    @if ($night->retiredLabel())
+                                        <span class="shrink-0 text-base font-medium text-amber-300">{{ $night->retiredLabel() }}</span>
+                                    @endif
                                     <span class="ml-auto shrink-0 text-lg text-stone-400">{{ $night->cookAndTime() }}</span>
                                 @endif
                             </li>
@@ -130,10 +153,12 @@
                         @else
                             <ul class="mt-1 space-y-1.5">
                                 @foreach (array_slice($due, 0, $prepLimit) as $item)
-                                    <li>
-                                        <p class="text-2xl font-semibold leading-snug text-stone-50">{{ $item->what() }}</p>
-                                        <p class="text-lg text-stone-300">
-                                            {{ $item->startByLabel() }} · {{ $item->forWhat($board->today) }}
+                                    {{-- A start gone by is dimmed and says so, in the prep reminder's words (MM-27). --}}
+                                    @php($overdue = $item->isOverdueAt($board->now))
+                                    <li @if ($overdue) data-overdue @endif>
+                                        <p class="text-2xl font-semibold leading-snug {{ $overdue ? 'text-stone-500' : 'text-stone-50' }}">{{ $item->what() }}</p>
+                                        <p class="text-lg {{ $overdue ? 'text-stone-500' : 'text-stone-300' }}">
+                                            {{ $item->startLabelAt($board->now) }} · {{ $item->forWhat($board->today) }}
                                         </p>
                                     </li>
                                 @endforeach

@@ -80,6 +80,8 @@ it('offers a typed default for every starting setting', function () {
         'store_section_order',
         // MM-25: what a new freezer meal's thaw time starts at.
         'default_thaw_lead_time_hours',
+        // MM-27: how strongly the picker prefers a raw split (MM-11's constant).
+        'raw_split_preference',
         // MM-31: the Slack channel, empty for "the one in .env".
         'slack_channel',
     ]);
@@ -103,7 +105,9 @@ it('reads the starting settings without any rows in the table', function () {
         // grocery list is alphabetical by section in the meantime (MM-7).
         ->and(HouseholdSettings::storeSectionOrder())->toBe([])
         // A day out of the freezer: the thaw reminder the night before (MM-13).
-        ->and(HouseholdSettings::defaultThawLeadTimeHours())->toBe(24);
+        ->and(HouseholdSettings::defaultThawLeadTimeHours())->toBe(24)
+        // Ten times the tickets, as MM-11 measured it.
+        ->and(HouseholdSettings::rawSplitPreference())->toBe(10);
 });
 
 it('reads the two shopping windows as weekdays and times', function () {

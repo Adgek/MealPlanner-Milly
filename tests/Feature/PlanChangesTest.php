@@ -11,7 +11,9 @@ use App\Models\Plan as PlanRecord;
 use App\Models\PlanGroceryItem;
 use App\Models\Recipe;
 use App\Planning\MealPlanner;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 /*
@@ -772,4 +774,33 @@ it('refuses a night that belongs to the other window', function () {
         ->assertSee('not part of the window on screen');
 
     expect($tonight->refresh()->recipe_id)->toBe($dinner);
+});
+
+it('reads the window once for the list after a change, not once per sentence it says', function () {
+    // MM-27, from the MM-11 review: pickFor() reads a night's whole window for the
+    // raw-split note, and the sentences after an override, a return to the week and a
+    // re-roll asked it two or three times a click for words that never print the note.
+    $plan = aPlannedWindowOf(aMeal('Chili', 'Ground beef'), aMeal('Tacos', 'Tortillas'));
+    aMeal('Lentil soup', 'Lentils');
+    $monday = theNight($plan, 0);
+    $page = Livewire::test(Plan::class)->call('change', $monday->id);
+
+    $packReads = function (string $action) use ($page, $monday): int {
+        $reads = 0;
+        DB::listen(function ($query) use (&$reads) {
+            $reads += str_contains($query->sql, 'bulk_ingredients') ? 1 : 0;
+        });
+        $page->call($action, $monday->id);
+        app('events')->forget(QueryExecuted::class);
+
+        return $reads;
+    };
+
+    // A lock changes nothing on the list: what the page itself reads to draw.
+    $drawing = $packReads('lock');
+    $packReads('unlock');
+
+    // An override or a return to the week adds the list's own rebuild, and nothing more.
+    expect($packReads('overrideNight'))->toBe($drawing + 1)
+        ->and($packReads('backToTheWeek'))->toBe($drawing + 1);
 });

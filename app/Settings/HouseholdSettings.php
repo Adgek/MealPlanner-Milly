@@ -7,6 +7,7 @@ use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\Weekday;
 use App\Models\Setting;
+use App\Planning\PlanningRules;
 use Closure;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
@@ -55,6 +56,8 @@ class HouseholdSettings
     public const KEY_STORE_SECTION_ORDER = 'store_section_order';
 
     public const KEY_DEFAULT_THAW_LEAD_TIME_HOURS = 'default_thaw_lead_time_hours';
+
+    public const KEY_RAW_SPLIT_PREFERENCE = 'raw_split_preference';
 
     /**
      * The starting settings from docs/decisions.md, with their defaults.
@@ -144,6 +147,15 @@ class HouseholdSettings
             // sends. Each freezer meal keeps its own `thaw_lead_time_hours`, so
             // this only pre-fills a row that does not exist yet.
             self::KEY_DEFAULT_THAW_LEAD_TIME_HOURS => 24,
+
+            // How strongly the picker prefers a dinner that splits a bulk pack with
+            // one already on the window, inside its fridge life (MM-11): that many
+            // times its tickets. Ten was MM-11's constant, measured there: a pair
+            // about 77% of the time against three dinners never cooked, while a
+            // partner eaten last night still loses to variety. 1 means no
+            // preference (MM-27). The fridge life is not this dial: a second half
+            // past it is left out while anything else fits, whatever this says.
+            self::KEY_RAW_SPLIT_PREFERENCE => PlanningRules::STARTING_RAW_SPLIT_PREFERENCE,
         ];
     }
 
@@ -368,6 +380,15 @@ class HouseholdSettings
     public static function defaultThawLeadTimeHours(): int
     {
         return (int) self::get(self::KEY_DEFAULT_THAW_LEAD_TIME_HOURS);
+    }
+
+    /**
+     * How many times its tickets the picker gives a dinner that would split a bulk
+     * pack inside its fridge life (MM-11, a setting since MM-27). 1 is no preference.
+     */
+    public static function rawSplitPreference(): int
+    {
+        return (int) self::get(self::KEY_RAW_SPLIT_PREFERENCE);
     }
 
     /**

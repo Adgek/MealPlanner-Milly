@@ -630,6 +630,7 @@ database.
 | Freezer meals kept for her solo nights and 15-minute nights | yes (`freezer_meals_on_solo_or_chaos_nights_only`) |
 | Walk round the store | none written down, so the list is A to Z (`store_section_order`) |
 | Thaw time for a new freezer meal | 24 hours: only pre-fills a new row on `/kitchen`; each freezer meal keeps its own (`default_thaw_lead_time_hours`, MM-25) |
+| Prefer dinners that share a bulk pack | 10 times as likely, 1–50; 1 means no preference (`raw_split_preference`, MM-27; MM-11's constant before) |
 
 ## Parking lot (ideas, not tickets yet)
 
@@ -1901,7 +1902,8 @@ to. Demo: [`docs/demos/MM-14.md`](demos/MM-14.md).
   the nights (three queries) and the rule, keyed by date. The dashboard reads its nights
   once for everything and calls `PrepReminders::tasksFrom()` and the rule itself.
 
-- **A refresh is nine queries, whatever the data.** `HouseholdSettings::readingOnce(fn)`
+- **A refresh is at most nine queries, whatever the data** *(MM-27: "at most", plus the
+  session's read and write on a real poll; see "What MM-27 added")*. `HouseholdSettings::readingOnce(fn)`
   is new: it reads every setting in one query for the length of the call (a `set()`
   inside it is seen; nothing outside it is cached; it lets go on an exception). Without
   it each `cookLabel()` was a query per card. The rest is one read of the nights plus
@@ -2203,7 +2205,8 @@ half goes into the first dinner and the raw half back in the fridge for the seco
   takes a `WindowMeals` (the shopping day and the recipes on the window's other nights)
   and asks the rule what each candidate recipe would do:
   - **a recipe that would split a pack inside its fridge life gets
-    `NightPicker::PAIR_PREFERENCE` (10) times its tickets.** Recency still counts: four
+    `NightPicker::PAIR_PREFERENCE` (10) times its tickets.** *(MM-27 made it the
+    household's `raw_split_preference` setting, 10 to start; see "What MM-27 added".)* Recency still counts: four
     dinners never cooked are a quarter each on their own, and with bulgogi on Monday the
     tacos come up on about 77% of Tuesday's draws; a partner eaten last night is two
     tickets, so twenty, against twenty-two for each dinner never cooked, about 23%. The
@@ -2221,11 +2224,12 @@ half goes into the first dinner and the raw half back in the fridge for the seco
     seed draws what it drew before MM-11. No existing seeded test moved.
 
   `WindowPicker` builds the window as it goes (kept nights first, then each pick), and a
-  single re-roll builds it from the sibling nights. Only recipes the pool knows carry
+  single re-roll builds it from the sibling nights. *(MM-27: kept and sibling nights are
+  now read from the nights themselves, so a retired recipe on a lock pairs too.)* Only recipes the pool knows carry
   packs: a locked night holding a retired recipe still counts on the list and in the
   notes (below), but the draw does not pair against it.
 
-  **Why a multiplier and not a setting.** It is the shape of the draw, like "one ticket
+  **Why a multiplier and not a setting** *(superseded by MM-27: it is a setting now)*. It is the shape of the draw, like "one ticket
   per day since it was cooked", which is not a setting either. The household's dial is
   the fridge life, per pack and in Settings. Ten makes a pair the likely outcome without
   making it certain, and lets variety still win against a partner eaten last night. If
@@ -2502,7 +2506,8 @@ Demo: [`docs/demos/MM-12.md`](demos/MM-12.md).
   (the same rule, over the projects as they stand) and *"On the list once the Sun 11 Jan
   shop is planned."* Whether that shop is planned is read off the nights the board has
   already loaded, and the projects and their placements are one joined query, so the
-  board is still at most 10 queries a refresh (`KitchenDashboardTest`).
+  board is still at most 10 queries a refresh (`KitchenDashboardTest`), plus the
+  session's read and write (MM-27).
 
 - **`milly:plan` says what went on the block:** *"Prep block Mon 12 Jan: Big batch
   minestrone (Due Mon 12 Jan), Hummus (Never done before). Their ingredients are on the
@@ -2751,7 +2756,8 @@ what is on the prep block, and what is for dinner tonight. Demo:
     stopped. (Added on a day whose reminder had nothing to send, it is sent, because that
     day recorded nothing.) The dashboard shows it. Fixing it means remembering each start
     that was said, not a span; recorded rather than built (MM-13 review).
-  - The frozen half of a raw split (MM-11: *"Thaw it the night before"*) is in that night's
+  - *(Fixed in MM-27: the thaw is now a task in `PrepReminders`, on the tablet and in the
+    prep reminder the day before.)* The frozen half of a raw split (MM-11: *"Thaw it the night before"*) is in that night's
     dinner reminder only, not in the prep reminder the day before. `PrepReminders` makes
     tasks from prep steps and freezer meals, not from splits, so the tablet has the same gap.
     Closing it means a split-thaw task in `PrepReminders::tasksFrom()` with the window's
@@ -2874,3 +2880,196 @@ household's to answer. Demo: [`docs/demos/MM-25.md`](demos/MM-25.md).
   and the freezer stash are few enough to type in on their own pages (MM-15); no file
   format exists for them. A bulk import for those is a new ticket if it is ever wanted.
 
+
+## What MM-27 added (the review leftovers from MM-11, MM-13, MM-14 and MM-22)
+
+Twenty non-blocking findings from four independent reviews. Each is fixed with a test, or
+settled here with the reason it stays. Demo: [`docs/demos/MM-27.md`](demos/MM-27.md).
+
+### The frozen half of a raw split is thawed the evening before (from MM-13)
+
+- **It is a prep task now, so the tablet and Slack both say it in time.** MM-11's note on
+  the second night says *"Thaw it the night before"*, but only that night's own dinner
+  reminder carried it. `PrepReminders::halvesToThaw($splits)` turns every half that has
+  to be frozen into an `AheadTask::thawHalf()` (*"Ground beef: move the frozen half from
+  the freezer to the fridge"*, *"for White Boy Tacos tomorrow"*), and `AheadOfDinner`
+  places it like any thaw. `tasksFrom($nights, $splits)` takes the splits beside the
+  nights; `dueOn()` reads them with `MealPlanner::splitsAcross($nights)`, which is also
+  what `splitNotesFor()` now words, so the dashboard reads the splits once for its notes
+  and its prep. Cost: the one "any pack?" question, plus four only when a dinner has a
+  pack, as MM-11 measured for the notes.
+- **The lead is 24 hours, `RawSplit::FROZEN_HALF_THAW_HOURS`, and it is not a setting.**
+  It is the number in the note's own sentence: 24 hours before dinner is dinner time the
+  evening before, which is "the night before" on every day of the year, and the
+  `AheadOfDinner` rule keeps it so across both clock changes (5:00 pm Saturday in spring,
+  6:00 pm in autumn) and on the kitchen's date (`SplitThawTest`). The note and the task
+  cannot disagree because they are one number. `default_thaw_lead_time_hours` (MM-25) was
+  not borrowed: it is "what a new freezer meal starts with" and its hint says it changes no
+  reminder. If the household wants a different time for a frozen half, that is a setting
+  for its own ticket, and the note's words would have to follow it.
+- Tested: `SplitThawTest` (unit: the task, none when the raw half keeps, both halves, the
+  evening before, 7:30 pm dinner past midnight UTC, both clock changes); `RawSplitTest`
+  (the tablet's "Prep tomorrow", then "Prep today"); `RemindCommandTest` (Tuesday's 8:00 am
+  prep reminder for Wednesday's tacos, and nothing on Monday).
+
+### Bulk-buy pairing (from MM-11)
+
+- **A locked night holding a retired recipe now counts in the draw.** `WindowPicker::pick()`
+  takes `keptMeals`, the kept nights' recipes built from the nights (packs included) by
+  `MealPlanner::plannedMealsOf()`, and a single re-roll builds its window from the sibling
+  nights the same way. The pool no longer decides what the window holds, so a re-plan
+  cannot put the second half of a split past the fridge life behind a retired bulgogi's
+  back. `RawSplitTest`: 30 re-plan seeds and 30 re-roll seeds, never past it.
+- **When the first dinner is itself past the fridge life, the pack is frozen on the
+  shopping day.** Only a hand-pick or a lock can do it. Neither half keeps raw to its
+  night, so "use half, then freeze the second half" was wrong advice. `RawSplit` now
+  knows `firstKeepsRaw`, and says: *"Ground beef: raw, it only keeps until Thu 15 Jan, so
+  freeze it in two halves on the shopping day, Wed 14 Jan, one for this dinner and one for
+  White Boy Tacos on Sat 17 Jan. Thaw this half the night before."* and on the second
+  night *"Ground beef: half of the pack frozen on the shopping day, Wed 14 Jan (the other
+  half is for Beef Bulgogi on Fri 16 Jan). Thaw it the night before."* Both list labels
+  say "from frozen", and `halvesToThaw()` gives both nights a thaw.
+- **A half that has to be frozen for the very next night is frozen at the shop too**
+  (MM-27 review, B1). The first dinner on the raw pack's last good day and the second the
+  next night: the thaw starts at the first dinner, the very moment "use half, then freeze
+  the second half" put it into the freezer, and by 7 pm the board called it overdue. (The
+  first version of this ticket's demo walked into exactly that and called it the fix.)
+  Now, whenever the thaw would start at or before the first dinner
+  (`RawSplit::$frozenAtTheShop`: the nights at most `FROZEN_HALF_THAW_HOURS` worth of days
+  apart, which on a dinner time shared by every night is the same thing), the half that
+  will not keep is frozen on the shopping day: *"Ground beef: freeze half on the shopping
+  day, Sun 11 Jan, for White Boy Tacos on Wed 14 Jan, and use the rest. Raw, it only keeps
+  until Tue 13 Jan."*, the second night *"…half of the pack frozen on the shopping day, Sun
+  11 Jan (the other half is for Beef Bulgogi on Tue 13 Jan). Thaw it the night before."*,
+  the list *"White Boy Tacos Wed from frozen"*, and the thaw stays at Tuesday's dinner.
+  With a night between them, nothing changes: freeze after the first dinner, thaw the
+  evening before the second. `RawSplitPairingTest`, `SplitThawTest` (the note, the label
+  and the task agree), `RawSplitTest` (the reviewer's soup/bulgogi/tacos week, on `/plan`,
+  the list and the board).
+- **What a split says never depends on the day it is read** (MM-27 re-review, B2). The
+  first fix for B1 worded "freeze half today" from the date the note was read, so every
+  split frozen at the shop said so on every day after the shop, beside the tablet's "take
+  it out at 6:00 pm" — B1 again — and `milly:reminders` worded each future day's post
+  against the real today. The note now always names the day: the shopping day, or the
+  first dinner. `RawSplitTest` reads one plan on Mon 9:00 am, Tue 9:00 am and 7:00 pm and
+  Wed, and gets the same notes each time.
+- **Known limit, left as it is: a split formed after the day its half had to be frozen
+  still says to freeze it then.** A late hand-pick, a re-roll, a lock, or a change to a
+  neighbouring night that re-pairs the pack can make a split after the shopping day (for a
+  half frozen at the shop) or after the first dinner. Its note still reads "freeze … on the
+  shopping day" or "then freeze the second half", and the thaw still appears, for a half
+  nobody froze. **The household should check the fridge** when they change a night after
+  the shop. Detecting it needs a record of when a split formed; a per-night "dinner last
+  written" stamp was tried in review (07d6e9a) and removed, because every path rewrites the
+  dinner columns (a re-roll that keeps its meal, a re-pick after a retirement, a hand-pick
+  of the same meal, a re-plan drawing the same recipe), so it flagged splits that had been
+  frozen as told and took their thaw away, and a change to a third night re-paired a split
+  without touching the stamp at all. Left for a follow-up ticket if the household hits it.
+- **Halves in different units are two lines that name each other.** Units never convert
+  (MM-7), so a pound and 500 g stay two lines; each now says whose the other half is:
+  `Ground beef — 1 lb (Beef Bulgogi Mon, one pack with White Boy Tacos Tue)` and
+  `Ground beef — 500 g (White Boy Tacos Tue, one pack with Beef Bulgogi Mon)`
+  (`GroceryBasket::splitLabel()`). One unit, one line, nothing added.
+- **What ships relabels some stored lists once, and that shows the after-the-shop warning
+  once.** Two of the labels above are new: the ", one pack with …" on halves in different
+  units, and " from frozen" on the *first* half when a pack is frozen on the shopping day.
+  A stored list that already has either relabels on its next read, which stamps
+  `grocery_list_changed_at`; on a window already shopped and not yet over, `/plan`, `--text`
+  and the Slack post then say *"The plan changed after the shop. Anything unticked may still
+  need buying."* once, for a list whose amounts did not move. Accepted, as MM-11 accepted
+  its own relabel: it happens once per list, and a "the meals moved" change has always
+  stamped. Ticks are kept, because no amount grew.
+- **`/plan` reads the window once per click, for the list.** The sentences after an
+  override, a return to the week and a re-roll only need the meal, the cook and the time,
+  never the split note, so they use `MealPlanner::nightPick()` (no window read) instead of
+  `pickFor()`. `PlanChangesTest` counts the pack reads of a click: the page's own drawing
+  plus the list's rebuild, where it was three more.
+- **The feature tests the review asked for:** a night off taking a split away (note and
+  list label), a night locked past the fridge life unlocked and re-planned inside it, and
+  one half retired — re-picked and the note gone, or kept by a lock and the note kept
+  (`RawSplitTest`).
+- **The preference is the household's: `raw_split_preference`, 10 to start, 1 to 50.**
+  On `/settings` → "How dinners are picked", with the "Right now:" line and a hint, in
+  MM-22's shape (one form, one transaction, `HouseholdSettings::defaults()` and so the
+  seeder, `PlanningRules`).
+  - **1 means "no preference", and there is nothing lower.** At 1 a dinner that shares a
+    pack draws exactly like any other, seed for seed (`PairingPickerTest`). 0 is refused
+    rather than read as "pairing off": the only thing below "no preference" is
+    "avoid pairs", which nobody asked for, and "off" would suggest the fridge-life rule
+    goes too. **It does not:** a second half past the fridge life is still left out while
+    anything else fits, whatever the dial says, because that is about the beef keeping,
+    and the fridge life is its own dial.
+  - **50 is the ceiling:** past it a pair is all but certain whenever one fits (50/53
+    against three dinners never cooked), so a bigger number changes nothing a person
+    would notice.
+  - Pinned with ratios: at 1 a quarter, at 4 about 57%, at 10 about 77%, at 20 about 87%
+    (`PairingPickerTest`), and the planner reads it (`RawSplitTest`). Like the lookback, it
+    changes the next draw, not a plan already out.
+  - `PlanningRules::fromSettings()` now reads its four settings in one query
+    (`readingOnce`), so adding the fourth did not add a query to the hand-pick list.
+
+### The kitchen dashboard (from MM-14)
+
+- **A stale board says so.** The board carries a hidden *"Last updated 9:38 am. The app
+  could not be reached since, so this may be out of date."* bar. The kiosk script shows it
+  once three polls in a row have failed, either way (an error answer or no answer), or when
+  no poll has got through for that long (a hung connection); the next poll that gets
+  through redraws it hidden. Three is the board's `data-stale-after-polls`, a screen
+  behaviour like the 30-second poll, not a household value. Walked: database stopped, the
+  bar was up within two minutes, and gone about a minute after it started again.
+- **A reload during an outage recovers by itself.** `errors/500` and `errors/503` give
+  `/dashboard` a kiosk page of their own (*"The kitchen board cannot reach the app just
+  now."*) that asks for the board every 30 seconds and loads it when it answers; it reads
+  nothing that could be down (no database, session or built assets). Every other page
+  keeps Laravel's own error page. Only with `APP_DEBUG=false`, as at home (MM-10); a tablet
+  that cannot reach the machine at all sees its browser's own page, which the app cannot
+  change. Walked both: before, Laravel's "Server Error" stayed up; after, the kiosk page
+  reloaded into the board once the database was back.
+- **"Nine queries a refresh" was "at most nine".** Settings 1, the nights 1 and what hangs
+  off them up to 3 (an eager load is skipped when no night needs it), the next shop's plan
+  and nights 2, projects 1, stash 1; MM-11's "any pack?" 1 and four more with a pack
+  dinner. On a real poll the database session adds its read and write, which
+  `KitchenDashboardTest` cannot see (the tests' session is in memory). Corrected in place
+  above and in `how-it-works.md`.
+- **`KitchenBoard::hasAnyPlan()` is gone**: nothing called it.
+- **A retired dinner on a locked night reads "Out of the vault"** under tonight and beside
+  its row in the week, `NightCard::retiredLabel()`, the badge `/plan` shows. Not the
+  plan's longer sentence about unlocking: the board has nothing to tap.
+- **A start that has gone by is dimmed and says so** in the prep reminder's words: *"Overdue:
+  it should have started by 4:00 pm"* (`DueAhead::isOverdueAt()` / `startLabelAt()`,
+  which `ReminderMessage` now uses too, so the tablet and Slack share one rule: on the
+  minute is on time).
+- **A lead time over 168 hours is read as 168,** in `AheadTask`, so it shows a week ahead
+  rather than falling outside what is read. The editors refuse more, so only SQL or an
+  import (MM-5) can store it; read as the nearest end, like MM-25's fridge life.
+
+### The Settings page (from MM-22)
+
+- **"Check you have" is refused on the walk** — *"“Check you have” is always last on the
+  list: it is what to look for at home, not an aisle."* — because the pantry basics are
+  their own section after everything (MM-7), so naming it would change nothing
+  (`StoreWalk::hasAFixedPlace()`).
+- **"Other" is accepted, because it is not fixed.** It is where lines with no section go,
+  and `GrocerySectionOrder` ranks the walk first, so a walk that names it moves those lines
+  (`GrocerySectionOrderTest` already pinned it; `SettingsPageTest` now saves one). The
+  review's premise was wrong for this one, and nothing changed.
+- **The sections offered are the ones a list can show.** Kitchen projects' sections are
+  offered (MM-12 put their ingredients on the list), and the page now says *"Your recipes
+  and kitchen projects use these"*; a section only a retired recipe uses is not, since
+  that recipe is never planned again — unless a night still to come holds it as its
+  dinner (`selection` a recipe, as the list reads it) (a lock keeps
+  a retired dinner, and its ingredients are on that list), in which case it is offered
+  until that night has gone by (MM-27 review). They are distinct byte for byte
+  (`collate utf8mb4_bin`), so "Épicerie" and "Epicerie", two headings to the list, are two
+  buttons, and `GrocerySectionOrder::unnamed()` folds the rest the list's way.
+- **`/recipes/bulk-ingredients` says what a save does:** *"Split notes and list labels on
+  plans already out change straight away. Dinners already planned stay put until someone
+  re-plans or re-rolls."* — true because MM-11 works both out on read (`BulkIngredientsPageTest`
+  shortens a pack's fridge life over a planned window and sees the note turn to "freeze").
+- **The dead `storeSectionOrder.*` `string` rule is gone,** with its message:
+  `StoreWalk::rows()` makes every row a string on each update, so it could never fail
+  (MM-22's shape tests still post a list and an object as a row).
+
+### Out of scope
+
+- A recipe with no ingredients (MM-25's open question) is still the household's.

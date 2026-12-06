@@ -167,3 +167,25 @@ it('says when and what for, in the household’s words', function () {
         ->and($later->forWhat($today))->toBe('for Chili on Fri 16 Jan')
         ->and($thaw->forWhat($today))->toBe('for dinner tomorrow');
 });
+
+it('says a start that has gone by is overdue, in the reminder’s words (MM-27)', function () {
+    [$soak] = theRuleAt()->dueOn([soak('2026-01-14')], aDate('2026-01-13'));
+    $before = CarbonImmutable::parse('2026-01-13 17:59', 'America/Toronto');
+    $after = CarbonImmutable::parse('2026-01-13 18:00', 'America/Toronto');
+
+    expect($soak->isOverdueAt($before))->toBeFalse()
+        ->and($soak->startLabelAt($before))->toBe('Start by 6:00 pm')
+        // On the minute it is due it is not late yet; a minute after, it is.
+        ->and($soak->isOverdueAt($after))->toBeFalse()
+        ->and($soak->isOverdueAt($after->addMinute()))->toBeTrue()
+        ->and($soak->startLabelAt($after->addMinute()))->toBe('Overdue: it should have started by 6:00 pm');
+});
+
+it('reads a lead time longer than a week as a week, so it is never read past (MM-27)', function () {
+    $rule = theRuleAt();
+    $brine = soak('2026-01-19', 400, 'Brined ham', 'Start the brine');
+
+    expect($brine->leadTimeHours)->toBe(AheadOfDinner::LONGEST_LEAD_HOURS)
+        ->and(whatIsDue($rule->dueOn([$brine], aDate('2026-01-12'))))->toBe(['Start the brine @ Mon 12 Jan 6:00 pm'])
+        ->and($rule->lastNightToRead(aDate('2026-01-12'))->greaterThanOrEqualTo(aDate('2026-01-19')))->toBeTrue();
+});

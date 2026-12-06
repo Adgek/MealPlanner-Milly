@@ -14,6 +14,7 @@ use App\Planning\MealPlanner;
 use App\Planning\NightRuns;
 use App\Planning\Pick;
 use App\Planning\PlanningRules;
+use App\Planning\RawSplitPairing;
 use App\Planning\ShoppingCalendar;
 use App\Planning\ShoppingWindow;
 use App\Reminders\AheadOfDinner;
@@ -117,9 +118,11 @@ final class KitchenBoard
         $nights = PrepReminders::nights($today, $readThrough)->get()
             ->keyBy(fn (PlanNight $night) => $night->date->toDateString());
 
-        // The raw-split notes (MM-11) need each night's whole window, so they are
-        // read for the plans these nights belong to, in a fixed number of queries.
-        $splitNotes = (new MealPlanner)->splitNotesFor($nights);
+        // The raw splits (MM-11) need each night's whole window, so they are read
+        // for the plans these nights belong to, in a fixed number of queries. They
+        // give the nights their notes and the frozen halves their thaws (MM-27).
+        $splits = (new MealPlanner)->splitsAcross($nights);
+        $splitNotes = RawSplitPairing::notesByDate($splits);
 
         $card = function (string $date) use ($nights, $rules, $splitNotes): ?NightCard {
             $night = $nights->get($date);
@@ -154,7 +157,7 @@ final class KitchenBoard
             ];
         }
 
-        $tasks = PrepReminders::tasksFrom($nights);
+        $tasks = PrepReminders::tasksFrom($nights, $splits);
 
         $nextShop = $blocks->nextShop($now);
         $nextShopWindow = $calendar->windowFor($nextShop);
@@ -359,21 +362,5 @@ final class KitchenBoard
     public function stashIsEmpty(): bool
     {
         return $this->stashPortions() === 0;
-    }
-
-    /** Has anything at all been planned, tonight or in the week shown? */
-    public function hasAnyPlan(): bool
-    {
-        if ($this->tonight !== null) {
-            return true;
-        }
-
-        foreach ($this->comingUp as $row) {
-            if ($row['kind'] === 'night' && $row['card'] !== null) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

@@ -85,7 +85,7 @@
             <x-button wire:click="addRow">Add a bulk ingredient</x-button>
         </x-settings-section>
 
-        <x-save-bar label="Save bulk ingredients" note="Changes apply to the next plan." />
+        <x-save-bar label="Save bulk ingredients" note="Split notes and list labels on plans already out change straight away. Dinners already planned stay put until someone re-plans or re-rolls." />
     </form>
 
     <x-button as="a" href="{{ route('recipes') }}" wire:navigate>Back to the recipes</x-button>

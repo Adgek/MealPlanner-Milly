@@ -1,9 +1,13 @@
 <?php
 
+use App\Enums\CookableBy;
+use App\Enums\EffortTier;
 use App\Livewire\BulkIngredients;
 use App\Models\BulkIngredient;
 use App\Models\Recipe;
+use App\Planning\MealPlanner;
 use App\Settings\HouseholdSettings;
+use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 
 /*
@@ -230,4 +234,34 @@ it('keeps the edits in the other rows when one row is removed', function () {
         ->assertCount('rows', 1)
         ->assertSet('rows.0.name', 'Tortillas')
         ->assertSet('rows.0.fridge_life_days', '7');
+});
+
+it('says what a save changes on a plan already out, and it does', function () {
+    // MM-27, from the MM-22 review: "Changes apply to the next plan" was not true. The
+    // split notes and the list's labels are worked out on read (MM-11), so a new
+    // fridge life reaches a plan already out straight away; the dinners stay put.
+    Carbon::setTestNow(Carbon::parse('2026-01-11 08:00', 'America/Toronto'));
+    theWeekIs();
+    $beef = BulkIngredient::factory()->create(['name' => 'Ground beef', 'fridge_life_days' => 3]);
+    $bulgogi = Recipe::factory()->create(['name' => 'Beef Bulgogi', 'cookable_by' => CookableBy::Both, 'effort_tier' => EffortTier::Workhorse30]);
+    $chili = Recipe::factory()->create(['name' => 'Chili', 'cookable_by' => CookableBy::Both, 'effort_tier' => EffortTier::Workhorse30]);
+    $soup = Recipe::factory()->create(['name' => 'Lentil soup', 'cookable_by' => CookableBy::Both, 'effort_tier' => EffortTier::Workhorse30]);
+    $bulgogi->bulkIngredients()->attach($beef);
+    $chili->bulkIngredients()->attach($beef);
+    $plan = aPlannedWindowOf($bulgogi, $soup, $chili);
+    $planner = new MealPlanner;
+
+    expect($planner->splitsFor($plan)[0]->keepsRaw)->toBeTrue();
+
+    Livewire::test(BulkIngredients::class)
+        ->assertSee('Split notes and list labels on plans already out change straight away. Dinners already planned stay put until someone re-plans or re-rolls.')
+        ->assertDontSee('Changes apply to the next plan.')
+        ->set('rows.0.fridge_life_days', '2')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($planner->splitsFor($plan->refresh())[0]->keepsRaw)->toBeFalse()
+        ->and($plan->nights->pluck('recipe_id')->all())->toBe([$bulgogi->id, $soup->id, $chili->id]);
+
+    Carbon::setTestNow();
 });

@@ -10,12 +10,20 @@ use App\Settings\HouseholdSettings;
  *
  * Every one of these is a Settings value with a starting default, not a constant
  * (AGENTS.md): how strict my partner's solo nights are, how long a meal counts as
- * recently cooked, and whether the freezer stash is reserved for solo and chaos nights.
+ * recently cooked, whether the freezer stash is reserved for solo and chaos nights,
+ * and how strongly a dinner that splits a bulk pack is preferred.
  * The picker takes them as plain values so the rules can be tested at any
  * setting, including ones the household hasn't chosen.
  */
 final class PlanningRules
 {
+    /** The starting raw-split preference, and the Settings page's range for it (MM-27). */
+    public const STARTING_RAW_SPLIT_PREFERENCE = 10;
+
+    public const LEAST_RAW_SPLIT_PREFERENCE = 1;
+
+    public const MOST_RAW_SPLIT_PREFERENCE = 50;
+
     public function __construct(
         /**
          * The most effort a recipe may demand when my partner cooks alone.
@@ -31,18 +39,28 @@ final class PlanningRules
          * chaos nights").
          */
         public readonly bool $freezerMealsOnSoloOrChaosNightsOnly,
+        /**
+         * How many times its tickets a dinner gets when it would split a bulk pack
+         * with one already on the window, inside the pack's fridge life (MM-11;
+         * MM-11's constant, a setting since MM-27). 1 is no preference. It never
+         * lets a second half past the fridge life in: that is the fridge life's.
+         */
+        public readonly int $rawSplitPreference = self::STARTING_RAW_SPLIT_PREFERENCE,
     ) {}
 
     /**
-     * The rules as the household has them in Settings.
+     * The rules as the household has them in Settings, read in one query.
      */
     public static function fromSettings(): self
     {
-        return new self(
+        // One read for the four, not one each (MM-27 added the fourth, and a
+        // hand-pick list is read on every poll while a night is open).
+        return HouseholdSettings::readingOnce(fn () => new self(
             partnerSoloEffortCap: HouseholdSettings::partnerSoloEffortCap(),
             varietyLookbackDays: HouseholdSettings::varietyLookbackDays(),
             freezerMealsOnSoloOrChaosNightsOnly: HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly(),
-        );
+            rawSplitPreference: HouseholdSettings::rawSplitPreference(),
+        ));
     }
 
     /**

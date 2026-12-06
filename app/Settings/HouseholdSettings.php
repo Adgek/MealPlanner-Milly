@@ -40,6 +40,8 @@ class HouseholdSettings
 
     public const KEY_DAILY_DINNER_REMINDER_TIME = 'daily_dinner_reminder_time';
 
+    public const KEY_PREP_REMINDER_TIME = 'prep_reminder_time';
+
     public const KEY_RAW_SPLIT_FRIDGE_LIFE_DAYS = 'raw_split_fridge_life_days';
 
     public const KEY_LOW_FREEZER_STASH_PORTIONS = 'low_freezer_stash_portions';
@@ -96,6 +98,12 @@ class HouseholdSettings
             self::KEY_PLAN_POST_TIME => '19:00',
 
             self::KEY_DAILY_DINNER_REMINDER_TIME => '15:00',
+
+            // 8:00 am: the Slack reminder of what to start ahead (MM-13). It lists
+            // every soak, marinade and thaw that starts from then until the same
+            // time tomorrow, so "soak the beans by 6:00 pm for tomorrow's chili"
+            // arrives in the morning of the day it has to be done.
+            self::KEY_PREP_REMINDER_TIME => '08:00',
 
             // How long the raw second half of a bulk pack keeps, for a bulk
             // ingredient that doesn't record its own fridge life.
@@ -271,6 +279,14 @@ class HouseholdSettings
     }
 
     /**
+     * When the daily "what to start ahead" reminder goes out, as "HH:MM" (MM-13).
+     */
+    public static function prepReminderTime(): string
+    {
+        return (string) self::get(self::KEY_PREP_REMINDER_TIME);
+    }
+
+    /**
      * The shopping windows, as a list of ['weekday' => Weekday, 'time' => 'HH:MM'],
      * in weekday order: Monday first, Sunday last.
      *
@@ -396,16 +412,6 @@ class HouseholdSettings
      */
     public static function at(string $time, DateTimeInterface $date): Carbon
     {
-        [$hour, $minute] = array_pad(explode(':', $time, 2), 2, '0');
-
-        return Carbon::create(
-            (int) $date->format('Y'),
-            (int) $date->format('n'),
-            (int) $date->format('j'),
-            (int) $hour,
-            (int) $minute,
-            0,
-            self::timeZone(),
-        );
+        return Carbon::instance(TimeOfDay::on($time, $date, self::timeZone()));
     }
 }

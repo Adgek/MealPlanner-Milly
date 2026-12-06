@@ -180,7 +180,7 @@
                 hint="The clock the household reads, and the one the reminders fire on."
             />
 
-            <div class="grid gap-4 sm:grid-cols-3">
+            <div class="grid gap-4 sm:grid-cols-2">
                 <x-form.input
                     field="dinnerTime"
                     label="Dinner"
@@ -202,7 +202,15 @@
                     label="Daily reminder"
                     type="time"
                     :value="$dailyDinnerReminderTime"
-                    hint="Tonight's dinner, who is cooking, and the kid off-ramp."
+                    hint="Tonight's dinner, who is cooking, and the kid off-ramp, in Slack. Sent until dinner time."
+                />
+
+                <x-form.input
+                    field="prepReminderTime"
+                    label="Prep reminder"
+                    type="time"
+                    :value="$prepReminderTime"
+                    hint="What to start ahead — soak, marinate, thaw — from now until this time tomorrow, in Slack."
                 />
             </div>
         </x-settings-section>

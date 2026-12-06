@@ -6,6 +6,7 @@ use App\Enums\Weekday;
 use App\Planning\CalendarDate;
 use App\Planning\ShoppingCalendar;
 use App\Planning\ShoppingWindow;
+use App\Settings\TimeOfDay;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use InvalidArgumentException;
@@ -137,14 +138,6 @@ final class PlanPostTiming
             throw new InvalidArgumentException(sprintf('"%s" is not a time written HH:MM.', $time));
         }
 
-        return CarbonImmutable::create(
-            (int) $date->format('Y'),
-            (int) $date->format('n'),
-            (int) $date->format('j'),
-            (int) $parts[1],
-            (int) $parts[2],
-            0,
-            $timeZone,
-        );
+        return TimeOfDay::on($time, $date, $timeZone);
     }
 }

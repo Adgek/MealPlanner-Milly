@@ -91,6 +91,32 @@ it('counts lead time in real hours across a clock change', function () {
         ->toBe(['Soak the beans @ Sat 7 Mar 5:00 pm']);
 });
 
+it('never starts a thaw after the previous dinner when the clocks go back (MM-13)', function () {
+    // Toronto falls back at 2:00 am on Sunday 1 November 2026. Real hours alone put
+    // a 24-hour thaw for Sunday's 6:00 pm dinner at 7:00 pm Saturday, after Saturday's
+    // own dinner. The earlier of real hours and the kitchen clock counted back is
+    // 6:00 pm Saturday: 25 real hours, and by dinner time the night before.
+    $thaw = AheadTask::thaw(aDate('2026-11-01'), 'Frozen minestrone', 24);
+
+    expect(whatIsDue(theRuleAt()->dueOn([$thaw], aDate('2026-10-31'))))
+        ->toBe(['Move Frozen minestrone from the freezer to the fridge @ Sat 31 Oct 6:00 pm']);
+});
+
+it('takes the earlier start on both clock changes, and the same start on any other weekend', function () {
+    $rule = theRuleAt();
+
+    // Spring: real hours are earlier (5:00 pm), so the beans still get 24 hours.
+    expect($rule->startBy(soak('2026-03-08'))->format('D j M g:i a T'))->toBe('Sat 7 Mar 5:00 pm EST')
+        // Autumn: the clock counted back is earlier (6:00 pm, not 7:00 pm).
+        ->and($rule->startBy(soak('2026-11-01'))->format('D j M g:i a T'))->toBe('Sat 31 Oct 6:00 pm EDT')
+        // A 20-hour step across the autumn change: 10:00 pm Saturday, not 11:00 pm.
+        ->and($rule->startBy(soak('2026-11-01', 20))->format('D j M g:i a T'))->toBe('Sat 31 Oct 10:00 pm EDT')
+        // A weekend with no change: both readings agree.
+        ->and($rule->startBy(soak('2026-01-18'))->format('D j M g:i a T'))->toBe('Sat 17 Jan 6:00 pm EST')
+        // A lead that does not cross the change is untouched by it.
+        ->and($rule->startBy(soak('2026-11-01', 2))->format('D j M g:i a T'))->toBe('Sun 1 Nov 4:00 pm EST');
+});
+
 it('puts a thaw on the day it has to come out of the freezer', function () {
     $thaw = AheadTask::thaw(aDate('2026-01-14'), 'Frozen minestrone', 24);
     $due = theRuleAt()->dueOn([$thaw], aDate('2026-01-13'));

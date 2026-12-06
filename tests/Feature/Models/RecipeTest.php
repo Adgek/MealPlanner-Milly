@@ -79,8 +79,7 @@ it('reads back its prep steps in order', function () {
     $steps = $recipe->refresh()->prepSteps;
 
     expect($steps->pluck('description')->all())->toBe(['Soak the beans', 'Dice the onions'])
-        ->and($steps->first()->isAheadOfTheDay())->toBeTrue()
-        ->and($steps->last()->isAheadOfTheDay())->toBeFalse();
+        ->and($steps->pluck('lead_time_hours')->all())->toBe([24, 0]);
 });
 
 it('shares a bulk ingredient with another recipe', function () {

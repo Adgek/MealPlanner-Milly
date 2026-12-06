@@ -71,6 +71,7 @@ it('offers a typed default for every starting setting', function () {
         'dinner_time',
         'plan_post_time',
         'daily_dinner_reminder_time',
+        'prep_reminder_time',
         'raw_split_fridge_life_days',
         'low_freezer_stash_portions',
         'variety_lookback_days',
@@ -88,6 +89,7 @@ it('reads the starting settings without any rows in the table', function () {
         ->and(HouseholdSettings::dinnerTime())->toBe('18:00')
         ->and(HouseholdSettings::planPostTime())->toBe('19:00')
         ->and(HouseholdSettings::dailyDinnerReminderTime())->toBe('15:00')
+        ->and(HouseholdSettings::prepReminderTime())->toBe('08:00')
         ->and(HouseholdSettings::rawSplitFridgeLifeDays())->toBe(2)
         ->and(HouseholdSettings::lowFreezerStashPortions())->toBe(2)
         ->and(HouseholdSettings::varietyLookbackDays())->toBe(21)

@@ -24,7 +24,7 @@ Working today:
 
 - **The household's own rules**, on **Settings** (`/settings`): the two cooks' names,
   who cooks each night and how long they have, the shopping days and times, the prep
-  block, dinner time, the two reminder times, the time zone, the raw-split fridge
+  block, dinner time, the plan-post, dinner-reminder and prep-reminder times, the time zone, the raw-split fridge
   life and the low-stash warning — and how the picker leans (MM-22): how soon a
   favourite comes back round, how much time she has on her own, whether the freezer
   is kept for her solo nights and 15-minute nights, and the household's walk round
@@ -85,15 +85,18 @@ Working today:
   shopping-day post does not go out; and `make doctor`, which says what is left to set up.
   Choosing the machine, giving it its address, the alert service and where the backups
   go are the household's: see [Running it at home](#running-it-at-home).
+- **The daily reminders in Slack** (MM-13): every morning at 8:00, what has to be
+  started ahead ("Soak the beans — Start by 6:00 pm today · for Chili tomorrow", and the
+  freezer meal to move to the fridge for tomorrow's dinner); at the shop's time, which
+  nights the list buys for and the kitchen projects on it; at the prep block, what is on
+  it and which freezer meals are running low; and at 3:00 pm, tonight's dinner, who is
+  cooking and the kid off-ramp. The times are on the Settings page. Each goes out once,
+  late if the machine was off but never early, and `milly:reminders` lists the coming
+  week's without sending anything. Not yet tried in a real channel: see
+  [Slack](#the-daily-reminders-slack).
 
-Not here yet:
-
-- **The daily dinner and prep reminders in Slack** (MM-13) are ahead. The prep and thaw
-  rule MM-13 will post is already the one the dashboard shows. The scheduled jobs today
-  are the shopping-day post and the daily backup.
-- **A low freezer meal in Slack.** The stash is flagged low on `/plan` and the tablet,
-  and its project goes on the next prep block, but nothing posts it (MM-13's reminders
-  are where it would go).
+Not here yet: nothing big. MM-5, loading the household's own recipes from a file, waits
+on the household.
 
 [`docs/use-cases.md`](docs/use-cases.md) is the full map — diagram by diagram, with
 the route or command behind every "built", and the gaps nobody owns at the bottom.
@@ -142,6 +145,8 @@ Everything runs inside the containers. `make <target>` is a wrapper — the plai
 | **test** — run the Pest suite | `make test` | `docker compose exec app php artisan test` |
 | preview the Slack post, sending nothing | — | `docker compose exec app php artisan milly:post-plan --dry-run` |
 | send the plan now, for testing | — | `docker compose exec app php artisan milly:post-plan --now` |
+| list the next 7 days of reminders, sending nothing | — | `docker compose exec app php artisan milly:reminders` |
+| send one reminder now, for testing | — | `docker compose exec app php artisan milly:remind --kind=dinner --date=YYYY-MM-DD` |
 | **lint** — check formatting | `make lint` | `docker compose exec app ./vendor/bin/pint --test` |
 | **build** — build front-end assets | `make build` | `docker compose exec app npm run build` |
 | install dependencies | `make install` | `docker compose exec app composer install` and `… npm ci` |
@@ -222,6 +227,44 @@ post started, in case it is still on its way. The runs' messages are in
 wifi and nowhere else. The link is built from `APP_URL` in `.env`, so set that to the
 machine's LAN address (for example `http://192.168.1.50:8000`) before the household uses
 the post. Left as `http://localhost:8000`, the link points at the phone itself.
+
+## The daily reminders (Slack)
+
+`milly:remind` sends the reminders to the same channel, with the same bot (MM-13). The
+scheduler runs it every minute and it decides what is due, from the times on the Settings
+page ("When things happen"):
+
+| Reminder | When | What it says |
+| --- | --- | --- |
+| Prep | `Prep reminder`, 8:00 am | Everything to start from then until 8:00 am tomorrow: soaks, marinades, thaws, with the time to start by. Not sent when there is nothing |
+| Shopping | the shop's own time | The nights the list buys for, the kitchen projects on it, the link |
+| Prep block | the block's start | The projects on it, why, what they make; freezer meals running low |
+| Dinner | `Daily reminder`, 3:00 pm | Tonight's dinner, who is cooking, the time, the kid off-ramp, the notes. Also a night off, a night nothing fits, or a night nothing is planned |
+
+Each one is sent once (`reminder_posts`). A machine that was off at the time sends it when
+it is back, until it stops being useful: the dinner reminder until dinner, the prep block
+one until the block ends, the others until midnight.
+
+**Seeing them before they go.** `milly:reminders` lists today and the next six days, each
+with its text exactly as it would be sent, and whether it went out. It sends, saves and
+plans nothing. `milly:remind --dry-run` prints what is due right now.
+
+**Trying it in the channel.** Once Slack is set up as above,
+`milly:remind --kind=dinner --date=YYYY-MM-DD` sends that day's dinner reminder at once
+(`--kind` is `prep`, `shop`, `prep_block` or `dinner`). That uses up the reminder: the
+scheduler will not send it again that day.
+
+**When one never arrived.** As with the plan: if Slack never answered, the reminder is not
+sent again on a guess, and every run names the command. Look in the channel; if it is not
+there, run
+
+```sh
+docker compose exec app php artisan milly:remind --kind=dinner --date=2026-01-13 --resend
+```
+
+which asks first. The runs' messages are in `storage/logs/remind.log`. The outside
+missed-post alert watches the plan post only, not the reminders (`docs/decisions.md`,
+"What MM-13 added", says why).
 
 ## Running it at home
 
@@ -504,8 +547,9 @@ into a real moment in the household's zone.
 
 Scheduled work is declared in `routes/console.php`. The shopping-day post is there
 (`milly:post-plan`, every minute, see [the Slack section](#the-shopping-day-post-slack)),
-and so is the daily backup (`milly:backup --if-due`, every fifteen minutes, see
-[Backups](#backups)); MM-13 adds the reminders.
+the reminders (`milly:remind`, every minute, see [the reminders](#the-daily-reminders-slack)),
+and the daily backup (`milly:backup --if-due`, every fifteen minutes, see
+[Backups](#backups)).
 
 ### The database
 

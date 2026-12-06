@@ -207,9 +207,8 @@ it('saves the prep steps in the order they are shown', function () {
     expect($steps->pluck('description')->all())->toBe(['Soak the beans', 'Dice the onions'])
         ->and($steps[0]->position)->toBe(0)
         ->and($steps[0]->lead_time_hours)->toBe(24)
-        ->and($steps[0]->isAheadOfTheDay())->toBeTrue()
         ->and($steps[1]->position)->toBe(1)
-        ->and($steps[1]->isAheadOfTheDay())->toBeFalse();
+        ->and($steps[1]->lead_time_hours)->toBe(0);
 });
 
 it('saves the bulk packs it splits', function () {

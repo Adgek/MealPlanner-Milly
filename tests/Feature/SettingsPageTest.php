@@ -86,6 +86,7 @@ function aFilledInForm(): array
         'dinnerTime' => '17:45',
         'planPostTime' => '20:00',
         'dailyDinnerReminderTime' => '14:30',
+        'prepReminderTime' => '07:15',
         'rawSplitFridgeLifeDays' => '3',
         'lowFreezerStashPortions' => '4',
         // MM-22: the picker's three dials and the walk round the store.
@@ -133,6 +134,7 @@ it('opens with the settings the household is running on', function () {
         ->assertSet('timeZone', 'America/Toronto')
         ->assertSet('planPostTime', '19:00')
         ->assertSet('dailyDinnerReminderTime', '15:00')
+        ->assertSet('prepReminderTime', '08:00')
         ->assertSet('rawSplitFridgeLifeDays', '2')
         ->assertSet('lowFreezerStashPortions', '2')
         ->assertSet('varietyLookbackDays', '21')
@@ -204,6 +206,7 @@ it('saves every setting on the page', function () {
         ->and(HouseholdSettings::dinnerTime())->toBe('17:45')
         ->and(HouseholdSettings::planPostTime())->toBe('20:00')
         ->and(HouseholdSettings::dailyDinnerReminderTime())->toBe('14:30')
+        ->and(HouseholdSettings::prepReminderTime())->toBe('07:15')
         ->and(HouseholdSettings::rawSplitFridgeLifeDays())->toBe(3)
         ->and(HouseholdSettings::lowFreezerStashPortions())->toBe(4)
         ->and(HouseholdSettings::varietyLookbackDays())->toBe(35)
@@ -417,6 +420,7 @@ it('refuses a time that is not a time', function (string $field) {
     'dinner' => 'dinnerTime',
     'plan post' => 'planPostTime',
     'daily reminder' => 'dailyDinnerReminderTime',
+    'prep reminder' => 'prepReminderTime',
     'prep block start' => 'prepBlock.start',
     'prep block end' => 'prepBlock.end',
     'a shopping trip' => 'shoppingTimes.0.time',
@@ -431,6 +435,7 @@ it('refuses a time that was left empty', function (string $field, string $messag
     ['dinnerTime', 'Give dinner a time.'],
     ['planPostTime', 'Give the plan post a time.'],
     ['dailyDinnerReminderTime', 'Give the daily reminder a time.'],
+    ['prepReminderTime', 'Give the prep reminder a time.'],
     ['prepBlock.start', 'Give the prep block a start time.'],
     ['prepBlock.end', 'Give the prep block an end time.'],
 ]);

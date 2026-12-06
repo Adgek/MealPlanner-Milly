@@ -629,6 +629,7 @@ database.
 | The most time my partner has on her own | 15-min chaos (`partner_solo_effort_cap`) |
 | Freezer meals kept for her solo nights and 15-minute nights | yes (`freezer_meals_on_solo_or_chaos_nights_only`) |
 | Walk round the store | none written down, so the list is A to Z (`store_section_order`) |
+| Thaw time for a new freezer meal | 24 hours: only pre-fills a new row on `/kitchen`; each freezer meal keeps its own (`default_thaw_lead_time_hours`, MM-25) |
 
 ## Parking lot (ideas, not tickets yet)
 
@@ -794,7 +795,10 @@ convenience rather than the only way in. The screens are:
   at 168 hours (a week — longer is a typo, not a reminder); a project's cadence stops
   at 365 days; portions stop at 99, as MM-4's low-stash warning does. A bulk
   ingredient's own fridge life keeps MM-4's 1–14 day bound, and may be left empty to
-  mean "use the `raw_split_fridge_life_days` setting".
+  mean "use the `raw_split_fridge_life_days` setting". *MM-25:* the 1–14 days is now kept in one
+  place, `BulkPack::SHORTEST_FRIDGE_LIFE_DAYS` and `LONGEST_FRIDGE_LIFE_DAYS`, which both
+  pages and the pairing read; the 24 hours a new freezer meal's thaw time started at is
+  now a setting. See "What MM-25 added".
 
 - **A project's "last done" is validated against today on the kitchen clock,** not the
   server's. At 8pm in Toronto the server already says tomorrow, so `before_or_equal:today`
@@ -2784,3 +2788,69 @@ what is on the prep block, and what is for dinner tonight. Demo:
   8:00 pm after a send still sends the 6:00 pm soak; 8:00 pm to 8:00 am sends it once; a
   missed day still sends the 6:00 am start; a dinner gone by is left out; `covers_until`
   recorded; the late shop; `msg_too_long` answered once).
+
+## What MM-25 added (loose ends from the MM-15 review)
+
+Five small things MM-15's review left. Four are fixed with a test; the fifth is the
+household's to answer. Demo: [`docs/demos/MM-25.md`](demos/MM-25.md).
+
+- **A model's clean-up no longer stops the listeners after it.** `Recipe` and
+  `KitchenProject` delete their polymorphic ingredients in a `deleting` listener that
+  was an arrow function, so it returned the delete count. `deleting` is a halting event:
+  Eloquent stops at the first listener that returns anything but null, and a count is
+  never null (0 included). So any `deleting` listener registered after it — an observer,
+  a package, a later ticket — silently never ran. Both now return nothing.
+  `RecipeTest` and `KitchenProjectTest` register a second listener and see it run, with
+  ingredients and with none.
+
+- **"That name is on the list twice" is one rule, `App\Support\ListedOnce`,** used by the
+  bulk ingredients, the freezer stash and the kid foods through `EditsRows::notListedTwice()`.
+  The three copies compared names by case only. The three tables are
+  `utf8mb4_unicode_ci`, where accents do not count either, so "Crème fraîche" and
+  "Creme fraiche" as two new rows passed the form and broke the save on the unique
+  index: a server error (walked: `UniqueConstraintViolationException`, nothing written).
+  The rule now compares the way the column does — case and accents ignored, trimmed, a
+  space in the middle still counts, "ß" as "ss" — and marks both rows, as before. It is
+  a close copy of the collation, not the collation; the save is one transaction, so a
+  pair that ever slipped past would still write nothing. `ListedOnceTest` (unit) and
+  `ListedOnceEditorsTest` (each page).
+
+- **A new freezer meal's thaw time is a setting, `default_thaw_lead_time_hours`, 24 to
+  start.** It is on `/settings` → "Planning rules" as "Thaw time for a new freezer meal
+  (hours)", in MM-4/MM-22's shape: one form, one transaction, the same 0–168 range as a
+  freezer meal's own thaw time (`AheadOfDinner::LONGEST_LEAD_HOURS`, so both refuse the
+  same numbers in the same words), and a hint that says what it does not do. **It only
+  pre-fills a new row on `/kitchen`.** Each freezer meal keeps its own
+  `thaw_lead_time_hours`, which is what MM-13's thaw reminder and MM-14's dashboard read,
+  so changing the setting changes no existing meal and no reminder (`KitchenPageTest`).
+  `HouseholdDefaultsSeeder` adds the row on the next boot without touching the others
+  (walked: `make seed` on a database from before MM-25 added it at 24). The 24 written
+  into the factory and the example seeder stays: those are sample data, not a default.
+
+- **The 7-day cadence a new kitchen project starts with stays in the code. Decided, not a
+  setting.** A thaw time is a property of the household's freezer and how they thaw, so
+  one usual value makes sense. A cadence is a property of each project — stock monthly,
+  hummus weekly — and there is no household-wide "usual" to set. Seven is also the
+  shortest cadence that means anything: there is one prep block a week (MM-4), so any
+  cadence under seven days lands on the next block exactly as seven does. "Every prep
+  block" is the honest starting guess, and the field is required and edited per project.
+  If the household ever gets two prep blocks a week (the gap in `docs/use-cases.md`),
+  revisit it then.
+
+- **A raw split's fridge-life range is kept in one place, `BulkPack`.**
+  `SHORTEST_FRIDGE_LIFE_DAYS = 1` and `LONGEST_FRIDGE_LIFE_DAYS = 14`. The Settings page
+  (the default) and the bulk-ingredient editor (a pack's own) validate against them, put
+  them on the box's `min`/`max`, and name the longest in the refusal; before, each wrote 14
+  down for itself. MM-11 reads them too: **`BulkPack::fromModel()` reads a stored value
+  outside the range as its nearest end** (`keepableDays()`), and so does
+  `BulkIngredient::fridgeLifeDays()`. Only SQL or an import (MM-5) can store one, since
+  both pages refuse it; the pairing then works to the numbers the pages enforce rather
+  than keep beef raw for a month, and the page still shows the stored value and refuses
+  it until it is fixed. `BulkPackTest`, `BulkIngredientTest`, `FridgeLifeBoundsTest`.
+  MM-5's import should validate against the same constants.
+
+- **Open, for the household: a recipe with no ingredients can still be picked.** It plans
+  a dinner that puts nothing on the grocery list. MM-25 did not decide it, by the
+  ticket's instruction, and the behaviour is unchanged. The options are on the MM-25
+  ticket comment: refuse the save, warn on the list, or leave it.
+

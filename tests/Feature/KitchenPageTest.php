@@ -11,6 +11,7 @@ use App\Models\PlanNight;
 use App\Models\PlanProject;
 use App\Models\Recipe;
 use App\Planning\MealPlanner;
+use App\Settings\HouseholdSettings;
 use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 
@@ -72,6 +73,49 @@ it('adds a freezer meal', function () {
         ->and($item->thaw_lead_time_hours)->toBe(12)
         ->and($item->kid_off_ramp)->toBe('Cheese on top.')
         ->and($item->isAvailable())->toBeTrue();
+});
+
+it('starts a new freezer meal with the household’s thaw time from Settings (MM-25)', function () {
+    // Was a 24 written into the page. It is a household value now, with 24 as
+    // its starting default.
+    Livewire::test(Kitchen::class)
+        ->call('addRow')
+        ->assertSet('rows.0.thaw_lead_time_hours', '24');
+
+    HouseholdSettings::set(HouseholdSettings::KEY_DEFAULT_THAW_LEAD_TIME_HOURS, 12);
+
+    Livewire::test(Kitchen::class)
+        ->call('addRow')
+        ->assertSet('rows.0.thaw_lead_time_hours', '12')
+        ->set('rows.0.name', 'Frozen dumplings')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(FreezerItem::query()->firstWhere('name', 'Frozen dumplings')->thaw_lead_time_hours)->toBe(12);
+});
+
+it('leaves every freezer meal’s own thaw time alone when the default changes', function () {
+    FreezerItem::factory()->create(['name' => 'Frozen minestrone', 'thaw_lead_time_hours' => 24]);
+    FreezerItem::factory()->create(['name' => 'Frozen chili', 'thaw_lead_time_hours' => 0]);
+
+    HouseholdSettings::set(HouseholdSettings::KEY_DEFAULT_THAW_LEAD_TIME_HOURS, 6);
+
+    // The default only pre-fills a row that does not exist yet, so the page
+    // shows and saves each meal's own value, and the new row gets the 6.
+    Livewire::test(Kitchen::class)
+        ->assertSet('rows.0.thaw_lead_time_hours', '0')
+        ->assertSet('rows.1.thaw_lead_time_hours', '24')
+        ->call('addRow')
+        ->assertSet('rows.2.thaw_lead_time_hours', '6')
+        ->set('rows.2.name', 'Frozen dumplings')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(FreezerItem::query()->orderBy('name')->pluck('thaw_lead_time_hours', 'name')->all())->toBe([
+        'Frozen chili' => 0,
+        'Frozen dumplings' => 6,
+        'Frozen minestrone' => 24,
+    ]);
 });
 
 it('bumps the counts in one save', function () {

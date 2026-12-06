@@ -113,7 +113,7 @@
                             type="number"
                             inputmode="numeric"
                             min="0"
-                            max="168"
+                            :max="\App\Reminders\AheadOfDinner::LONGEST_LEAD_HOURS"
                             step="1"
                             :value="$row['thaw_lead_time_hours'] ?? ''"
                         />

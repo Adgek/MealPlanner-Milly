@@ -94,6 +94,8 @@ function aFilledInForm(): array
         'partnerSoloEffortCap' => EffortTier::Workhorse30->value,
         'freezerMealsOnSoloOrChaosNightsOnly' => false,
         'storeSectionOrder' => ['Produce', 'Meat', 'Dairy'],
+        // MM-25: the thaw time a new freezer meal starts with.
+        'defaultThawLeadTimeHours' => '36',
     ];
 }
 
@@ -141,6 +143,7 @@ it('opens with the settings the household is running on', function () {
         ->assertSet('partnerSoloEffortCap', '15_min_chaos')
         ->assertSet('freezerMealsOnSoloOrChaosNightsOnly', true)
         ->assertSet('storeSectionOrder', [])
+        ->assertSet('defaultThawLeadTimeHours', '24')
         ->assertSet('prepBlock', ['weekday' => 'monday', 'start' => '20:00', 'end' => '21:00'])
         // Weekday order, Monday first, however the trips are stored (MM-16).
         ->assertSet('shoppingTimes', [
@@ -213,6 +216,7 @@ it('saves every setting on the page', function () {
         ->and(HouseholdSettings::partnerSoloEffortCap())->toBe(EffortTier::Workhorse30)
         ->and(HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly())->toBeFalse()
         ->and(HouseholdSettings::storeSectionOrder())->toBe(['Produce', 'Meat', 'Dairy'])
+        ->and(HouseholdSettings::defaultThawLeadTimeHours())->toBe(36)
         ->and(HouseholdSettings::prepBlock())->toBe([
             'weekday' => Weekday::Sunday,
             'start' => '19:00',
@@ -501,6 +505,36 @@ it('refuses a raw-split fridge life that is not a sane number of days', function
     'words' => ['two', 'Give the fridge life as a whole number of days.'],
     'half a day' => ['2.5', 'Give the fridge life as a whole number of days.'],
 ]);
+
+it('refuses a new freezer meal’s thaw time that is not a sane number of hours (MM-25)', function (string $value, string $message) {
+    aSettingsForm(['defaultThawLeadTimeHours' => $value])
+        ->call('save')
+        ->assertHasErrors('defaultThawLeadTimeHours')
+        ->assertSee($message);
+
+    expect(Setting::query()->where('key', HouseholdSettings::KEY_DEFAULT_THAW_LEAD_TIME_HOURS)->exists())->toBeFalse();
+})->with([
+    'empty' => ['', 'Say how long a new freezer meal needs out of the freezer. Use 0 if it goes straight in the pot.'],
+    'negative' => ['-2', 'A thaw time cannot be negative.'],
+    'over a week' => ['169', 'A week out of the freezer is not thawing. Use 168 hours or fewer.'],
+    'words' => ['a day', 'Give the thaw time as a whole number of hours.'],
+    'half an hour' => ['1.5', 'Give the thaw time as a whole number of hours.'],
+]);
+
+it('lets a new freezer meal start with no thaw time at all', function () {
+    aSettingsForm(['defaultThawLeadTimeHours' => '0'])
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(HouseholdSettings::defaultThawLeadTimeHours())->toBe(0);
+});
+
+it('says the thaw time only starts a new freezer meal off', function () {
+    $this->get('/settings')
+        ->assertOk()
+        ->assertSee('Thaw time for a new freezer meal (hours)')
+        ->assertSee('What a new freezer meal on the Kitchen page starts with. Each meal keeps its own thaw time, so changing this changes none of them.');
+});
 
 it('refuses a negative freezer warning', function () {
     aSettingsForm(['lowFreezerStashPortions' => '-1'])

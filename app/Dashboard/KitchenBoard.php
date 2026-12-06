@@ -2,6 +2,9 @@
 
 namespace App\Dashboard;
 
+use App\Enums\ProjectDueReason;
+use App\Kitchen\ProjectCadence;
+use App\Kitchen\ProjectCard;
 use App\Models\FreezerItem;
 use App\Models\KitchenProject;
 use App\Models\Plan;
@@ -22,7 +25,7 @@ use App\Review\NightCardBuilder;
 use App\Settings\HouseholdSettings;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
-use Illuminate\Support\Carbon;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 
 /**
  * Everything the kitchen dashboard shows (MM-14), read in one go and handed to
@@ -44,7 +47,7 @@ use Illuminate\Support\Carbon;
  * Its cost is fixed, because the page polls: one settings read (when drawn inside
  * HouseholdSettings::readingOnce(), as the page does), one query for the nights
  * and three for what hangs off them, two for the next shop's plan, one for the
- * projects and one for the stash. It does not grow with the vault, the history
+ * stash, one for the projects and one for what is on the next prep block (MM-12). It does not grow with the vault, the history
  * or the number of plans. KitchenDashboardTest counts it.
  */
 final class KitchenBoard
@@ -61,7 +64,7 @@ final class KitchenBoard
      * @param  array<int, array{kind: 'night', date: string, card: ?NightCard}|array{kind: 'shop', label: string}>  $comingUp
      * @param  array<int, DueAhead>  $prepToday
      * @param  array<int, DueAhead>  $prepTomorrow
-     * @param  array<int, array{name: string, when: string}>  $projectsDue
+     * @param  array<int, array{name: string, status: string, done: bool}>  $prepProjects
      * @param  array{name: string, when: string}|null  $nextProject
      * @param  array<int, array{name: string, portions: int, low: bool}>  $stash
      */
@@ -84,7 +87,13 @@ final class KitchenBoard
         public readonly ?string $nextShopPlanned,
         public readonly CarbonImmutable $prepBlockStart,
         public readonly CarbonImmutable $prepBlockEnd,
-        public readonly array $projectsDue,
+        /** The kitchen projects on the next prep block (MM-12). */
+        public readonly array $prepProjects,
+        /**
+         * The shop that buys for the next prep block, when it has no plan yet: then
+         * $prepProjects is what planning it will put there, not what is there.
+         */
+        public readonly ?CarbonImmutable $prepBlockUnplannedShop,
         public readonly ?array $nextProject,
         public readonly array $stash,
     ) {}
@@ -155,7 +164,17 @@ final class KitchenBoard
 
         [$prepStart, $prepEnd] = $blocks->nextPrepBlock($now);
 
-        [$projectsDue, $nextProject] = self::projects($today);
+        $stash = FreezerItem::query()->inTheVault()->orderBy('name')->get();
+        $block = CalendarDate::of($prepStart);
+        [$prepProjects, $unplannedShop, $nextProject] = self::projects(
+            $today,
+            $block,
+            $calendar,
+            $stash,
+            // A planned window has a row for every night still to come, so the
+            // nights already read say whether the block's shop is planned.
+            $block->lessThanOrEqualTo($readThrough) ? $nights->has($block->toDateString()) : null,
+        );
 
         return new self(
             now: $now,
@@ -172,9 +191,10 @@ final class KitchenBoard
                 : NightRuns::label($nextPlan->nights->pluck('date')),
             prepBlockStart: $prepStart,
             prepBlockEnd: $prepEnd,
-            projectsDue: $projectsDue,
+            prepProjects: $prepProjects,
+            prepBlockUnplannedShop: $unplannedShop,
             nextProject: $nextProject,
-            stash: FreezerItem::query()->inTheVault()->orderBy('name')->get()
+            stash: $stash
                 ->map(fn (FreezerItem $item) => [
                     'name' => $item->name,
                     'portions' => $item->portions_left,
@@ -184,40 +204,101 @@ final class KitchenBoard
     }
 
     /**
-     * The projects that are due, oldest first, and the next one coming up when
-     * none is. Read-only: marking one done and fitting it into a prep block is
-     * MM-12's.
+     * The kitchen projects on the next prep block (MM-12), in the plan page's own
+     * words (ProjectCard), and the next project coming when there is none.
      *
-     * @return array{0: array<int, array{name: string, when: string}>, 1: array{name: string, when: string}|null}
+     * The placements on that date when the plan holding the block has been made
+     * (KitchenProjects::placeOn()), done ones included. Before that, what planning
+     * it will put there — the same rule (PrepBlockPlacement, ProjectCadence) over
+     * the projects as they stand, with the stash read off the board's own stash
+     * query — and the shop that will, so the board can say so. Two queries,
+     * whatever the household keeps: whether the block's shop is planned is read off
+     * the nights the board has already read.
+     *
+     * @param  EloquentCollection<int, FreezerItem>  $stash  the freezer meals in the vault
+     * @return array{0: array<int, array{name: string, status: string, done: bool}>, 1: CarbonImmutable|null, 2: array{name: string, when: string}|null}
      */
-    private static function projects(CarbonImmutable $today): array
-    {
-        $due = [];
-        $upcoming = [];
+    private static function projects(
+        CarbonImmutable $today,
+        CarbonImmutable $block,
+        ShoppingCalendar $calendar,
+        EloquentCollection $stash,
+        ?bool $blockIsPlanned,
+    ): array {
+        // The projects and their place on this block, if they have one, in one
+        // query: the board polls.
+        $projects = KitchenProject::query()
+            ->leftJoin('plan_projects', fn ($join) => $join
+                ->on('plan_projects.kitchen_project_id', '=', 'kitchen_projects.id')
+                ->where('plan_projects.prep_date', $block->toDateString()))
+            ->select([
+                'kitchen_projects.*',
+                'plan_projects.id as placement_id',
+                'plan_projects.reason as placement_reason',
+                'plan_projects.done_on as placement_done_on',
+            ])
+            ->orderBy('plan_projects.id')
+            ->orderBy('kitchen_projects.name')
+            ->get()
+            ->keyBy('id');
+        $items = $stash->keyBy('id');
+        $threshold = HouseholdSettings::lowFreezerStashPortions();
+        $cadences = $projects->map(fn (KitchenProject $project) => new ProjectCadence(
+            $project->last_done_on,
+            $project->every_days,
+            // A freezer meal out of the vault is not in $items, so never low.
+            stashLow: (bool) $items->get($project->produces_freezer_item_id)?->isRunningLow($threshold),
+        ));
 
-        foreach (KitchenProject::query()->orderBy('name')->get() as $project) {
-            $on = CalendarDate::of($project->dueOn(Carbon::parse($today->toDateString())));
+        $placed = $projects->filter(fn (KitchenProject $project) => $project->placement_id !== null);
+        $unplannedShop = null;
 
-            if ($on->greaterThan($today)) {
-                $upcoming[] = ['on' => $on, 'name' => $project->name, 'when' => 'due '.NextBlocks::dayWords($on, $today)];
+        if ($placed->isNotEmpty()) {
+            $cards = $placed->map(fn (KitchenProject $project) => new ProjectCard(
+                id: (int) $project->placement_id,
+                name: $project->name,
+                prepDate: $block,
+                reason: ProjectDueReason::from((string) $project->placement_reason),
+                doneOn: $project->placement_done_on === null ? null : CalendarDate::parse((string) $project->placement_done_on),
+                dueOn: $cadences->get($project->getKey())?->dueOn(),
+                freezerItem: $items->get($project->produces_freezer_item_id)?->name,
+            ))->values();
+        } else {
+            $shop = $calendar->windowCovering($block)->shoppingDate;
+            $planned = $blockIsPlanned ?? Plan::query()->where('shopping_date', $shop->toDateString())->exists();
+            $unplannedShop = $planned ? null : $shop;
 
-                continue;
-            }
-
-            $due[] = ['on' => $on, 'name' => $project->name, 'when' => match (true) {
-                $project->last_done_on === null => 'never done',
-                $on->equalTo($today) => 'due today',
-                default => 'due since '.$on->format('D j M'),
-            }];
+            $cards = $planned ? collect() : $cadences
+                ->map(fn (ProjectCadence $cadence, int $id) => ($reason = $cadence->reasonBy($block)) === null ? null : new ProjectCard(
+                    id: $id,
+                    name: $projects->get($id)->name,
+                    prepDate: $block,
+                    reason: $reason,
+                    dueOn: $cadence->dueOn(),
+                    freezerItem: $items->get($projects->get($id)->produces_freezer_item_id)?->name,
+                ))
+                ->filter()
+                ->values();
         }
 
-        $byDate = fn (array $a, array $b) => $a['on'] <=> $b['on'];
-        usort($due, $byDate);
-        usort($upcoming, $byDate);
+        $next = $cadences
+            ->filter(fn (ProjectCadence $cadence) => $cadence->dueOn()?->greaterThan($block))
+            ->sortBy(fn (ProjectCadence $cadence) => $cadence->dueOn())
+            ->keys()
+            ->first();
 
-        $strip = fn (array $row) => ['name' => $row['name'], 'when' => $row['when']];
-
-        return [array_map($strip, $due), $upcoming === [] ? null : $strip($upcoming[0])];
+        return [
+            $cards->map(fn (ProjectCard $card) => [
+                'name' => $card->name,
+                'status' => $card->status(),
+                'done' => $card->isDone(),
+            ])->values()->all(),
+            $cards->isEmpty() ? null : $unplannedShop,
+            $next === null ? null : [
+                'name' => $projects->get($next)->name,
+                'when' => 'due '.NextBlocks::dayWords($cadences->get($next)->dueOn(), $today),
+            ],
+        ];
     }
 
     private static function lowerDay(string $day): string
@@ -266,7 +347,7 @@ final class KitchenBoard
         }
 
         return NextBlocks::dayWords($this->prepBlockStart, $this->today).', '
-            .$this->prepBlockStart->format('g:i').'–'.$this->prepBlockEnd->format('g:i a');
+            .NextBlocks::timeRange($this->prepBlockStart, $this->prepBlockEnd);
     }
 
     public function stashPortions(): int

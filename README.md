@@ -54,6 +54,14 @@ Working today:
   freezer meal with no portion left is not offered, and a meal taken out of the vault is
   refused in words (MM-19). Both phones on home wifi see the same ticks, and a change made
   after the shop gets a warning. Not yet tried on two real phones.
+- **Kitchen projects and the freezer stash** (MM-12): when a project's "every X days"
+  comes round (or it has never been done), the next plan puts it on the prep block in
+  that window and its ingredients on that shop's list — `Carrots — 500 g (Mon prep: Big
+  batch minestrone)`. On `/plan`, tap **Done** when it is made: the date is recorded and
+  its portions go in the freezer count, once, however many phones tap it. Under the prep
+  block, the freezer stash counts, with any meal at or under the low-stash warning in
+  Settings (2 portions to start) flagged — and its project goes on the next prep block
+  planned, ahead of its cadence. `milly:plan` says which projects went on the block.
 - **The shopping-day post** (MM-9): the evening before each shop, the plan goes to the
   household Slack channel: each night's dinner, who cooks, how long they have, the kid
   off-ramp, the grocery list, and a link to `/plan`. It goes out once per shop, however
@@ -65,7 +73,7 @@ Working today:
   dinner, who is cooking and how the kids get fed, in letters you can read across the
   room; the rest of the week, with the shops marked; what to prep or thaw today and
   tomorrow ("Soak the beans — start by 6:00 pm, for Chili tomorrow"); the next shop and
-  prep block; the projects that are due and the freezer stash. Nothing to tap and nothing
+  prep block; the projects on that prep block, done or not, and the freezer stash. Nothing to tap and nothing
   to sign in to: it redraws itself every 30 seconds, rolls over to the new day at
   midnight, and reloads itself if the app was down. Open it on the tablet in the
   browser's full-screen or kiosk mode with the screen set to stay awake. Not yet tried on
@@ -83,8 +91,9 @@ Not here yet:
 - **The daily dinner and prep reminders in Slack** (MM-13) are ahead. The prep and thaw
   rule MM-13 will post is already the one the dashboard shows. The scheduled jobs today
   are the shopping-day post and the daily backup.
-- **Kitchen projects reaching the plan and the list** (MM-12) are not in the picker
-  yet.
+- **A low freezer meal in Slack.** The stash is flagged low on `/plan` and the tablet,
+  and its project goes on the next prep block, but nothing posts it (MM-13's reminders
+  are where it would go).
 
 [`docs/use-cases.md`](docs/use-cases.md) is the full map — diagram by diagram, with
 the route or command behind every "built", and the gaps nobody owns at the bottom.

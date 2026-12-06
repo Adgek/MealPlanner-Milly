@@ -8,8 +8,10 @@ use App\Models\Ingredient;
 use App\Models\KitchenProject;
 use App\Models\Plan;
 use App\Models\PlanNight;
+use App\Models\PlanProject;
 use App\Models\Recipe;
 use App\Planning\MealPlanner;
+use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 
 /*
@@ -448,4 +450,26 @@ it('says so, and keeps the freezer meal, when both phones collide while the remo
         ->assertSee('Nothing changed. Both phones were changing the plan');
 
     expect($soup->fresh()->isRetired())->toBeFalse();
+});
+
+it('says plainly that removing a project takes its record of being made with it (MM-12 review)', function () {
+    // A project on a plan's prep block: done on an old window, waiting on the next.
+    Carbon::setTestNow(Carbon::parse('2026-01-10 19:00', 'America/Toronto'));
+    $soup = FreezerItem::factory()->portions(4)->create(['name' => 'Frozen minestrone']);
+    $project = KitchenProject::factory()->producing($soup, 6)->create(['name' => 'Big batch minestrone']);
+    $old = Plan::factory()->window('2026-01-04')->create();
+    PlanProject::factory()->for($old)->create(['kitchen_project_id' => $project->id, 'prep_date' => '2026-01-05', 'done_on' => '2026-01-05']);
+    $next = Plan::factory()->window('2026-01-11')->create();
+    PlanProject::factory()->for($next)->create(['kitchen_project_id' => $project->id, 'prep_date' => '2026-01-12']);
+
+    Livewire::test(Kitchen::class)
+        ->call('confirmRemoveProject', $project->id)
+        ->assertSee('It comes off the prep block on Mon 12 Jan, and its ingredients off that shop’s list.')
+        ->assertSee('The record that it was made on Mon 5 Jan goes with it. The portions it made stay counted.')
+        ->call('removeProject', $project->id);
+
+    expect(PlanProject::count())->toBe(0)
+        ->and($soup->fresh()->portions_left)->toBe(4);
+
+    Carbon::setTestNow();
 });

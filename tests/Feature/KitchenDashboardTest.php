@@ -4,6 +4,7 @@ use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\Weekday;
+use App\Kitchen\KitchenProjects;
 use App\Livewire\KitchenDashboard;
 use App\Livewire\Plan as PlanPage;
 use App\Models\FreezerItem;
@@ -11,6 +12,7 @@ use App\Models\KitchenProject;
 use App\Models\MealHistoryEntry;
 use App\Models\Plan;
 use App\Models\PlanNight;
+use App\Models\PlanProject;
 use App\Models\Recipe;
 use App\Planning\MealPlanner;
 use App\Reminders\PrepReminders;
@@ -233,7 +235,9 @@ it('works prep times out from the dinner time in Settings', function () {
 // Projects and the stash
 // ---------------------------------------------------------------------
 
-it('shows the projects that are due and the stash counts, read-only', function () {
+it('shows what is due on the next prep block before its shop is planned, and the stash counts', function () {
+    // Monday 9:00 am, tonight's prep block, and no plan for the Sunday shop that
+    // buys for it: the board says what that plan will put on the block (MM-12).
     HouseholdSettings::set(HouseholdSettings::KEY_LOW_FREEZER_STASH_PORTIONS, 2);
 
     KitchenProject::factory()->create(['name' => 'Big batch minestrone', 'every_days' => 21, 'last_done_on' => null]);
@@ -247,18 +251,46 @@ it('shows the projects that are due and the stash counts, read-only', function (
     $text = theDashboardReads();
 
     expect($text)
-        // Oldest first: a project never done is due today; stock has been due since Friday.
-        ->toContain('Projects due Chicken stock due since Fri 9 Jan Big batch minestrone never done Freezer stash')
+        ->toContain('On the prep block Big batch minestrone Never done before Chicken stock Due since Fri 9 Jan')
+        ->toContain('On the list once the Sun 11 Jan shop is planned.')
         ->not->toContain('Hummus')
         ->toContain('Freezer stash Frozen dumplings 1 low Frozen minestrone 4')
         // A meal taken out of the stash is not counted on the board.
         ->not->toContain('Frozen lasagne');
 });
 
-it('says when no project is due, and which comes next', function () {
+it('shows the projects the plan put on the prep block, and the ones that are done (MM-12)', function () {
+    $soup = FreezerItem::factory()->create(['name' => 'Frozen minestrone', 'portions_left' => 1]);
+    KitchenProject::factory()->producing($soup, 6)
+        ->create(['name' => 'Big batch minestrone', 'every_days' => 21, 'last_done_on' => '2025-12-01']);
+    KitchenProject::factory()->create(['name' => 'Chicken stock', 'every_days' => 7, 'last_done_on' => null]);
+    theKitchenWeekIs();
+
+    expect(theDashboardReads())
+        ->toContain('On the prep block Big batch minestrone Due since Mon 22 Dec Chicken stock Never done before')
+        ->not->toContain('On the list once')
+        ->toContain('Frozen minestrone 1 low');
+
+    theKitchenClockSays('2026-01-12 20:40');
+    (new KitchenProjects)->markDone(PlanProject::query()->whereHas('project', fn ($q) => $q->where('name', 'Big batch minestrone'))->firstOrFail());
+
+    expect(theDashboardReads())
+        ->toContain('Big batch minestrone Done Mon 12 Jan')
+        ->toContain('Frozen minestrone 7')
+        ->not->toContain('Frozen minestrone 7 low');
+});
+
+it('says when nothing is on the prep block, and which project comes next', function () {
     KitchenProject::factory()->create(['name' => 'Hummus', 'every_days' => 7, 'last_done_on' => '2026-01-11']);
 
-    expect(theDashboardReads())->toContain('No kitchen projects due. Next: Hummus, due Sun 18 Jan.');
+    expect(theDashboardReads())->toContain('Nothing due on the prep block. Next: Hummus, due Sun 18 Jan.');
+});
+
+it('marks nothing low when the warning level is zero', function () {
+    HouseholdSettings::set(HouseholdSettings::KEY_LOW_FREEZER_STASH_PORTIONS, 0);
+    FreezerItem::factory()->create(['name' => 'Frozen dumplings', 'portions_left' => 1]);
+
+    expect(theDashboardReads())->toContain('Frozen dumplings 1')->not->toContain('Frozen dumplings 1 low');
 });
 
 // ---------------------------------------------------------------------
@@ -273,7 +305,7 @@ it('says plainly when nothing is planned at all', function () {
         ->toContain('Tomorrow Not planned yet')
         ->toContain('Nothing to prep or thaw today.')
         ->toContain('Nothing to prep or thaw tomorrow.')
-        ->toContain('No kitchen projects due.')
+        ->toContain('Nothing due on the prep block.')
         ->toContain('The freezer stash is empty.');
 });
 
@@ -413,4 +445,10 @@ it('asks the database the same few questions on every refresh, however much data
 
     // And what it drew is the full board, not an empty one.
     expect(theDashboardReads())->toContain('Prep today')->toContain('Start by')->not->toContain('No plan yet');
+});
+
+it('writes a prep block across noon so the morning cannot be mistaken for the evening (MM-12 review)', function () {
+    HouseholdSettings::set(HouseholdSettings::KEY_PREP_BLOCK, ['weekday' => 'tuesday', 'start' => '10:00', 'end' => '13:00']);
+
+    expect(theDashboardReads())->toContain('Prep block Tomorrow, 10:00 am–1:00 pm');
 });

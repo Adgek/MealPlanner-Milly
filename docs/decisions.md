@@ -388,8 +388,9 @@ will be "wrong in a way nobody notices until dinner" are unit-tested on their ow
   did and why a night came out empty. Anything it shows a person goes through
   `HouseholdSettings::cookLabel()`.
 
-- **Still out:** kitchen projects (MM-12), which change the picker. Bulk-buy pairing
-  is in: see "What MM-11 added".
+- **Still out:** nothing from this list. Bulk-buy pairing is in (see "What MM-11
+  added"), and kitchen projects are on the prep block (see "What MM-12 added"); they
+  change what is bought and the stash count, not the picker's rules.
 
 ### What MM-7 added (the grocery list)
 
@@ -557,7 +558,8 @@ database.
 - **Deliberately not here:** pantry tracking (the household crosses items off by
   hand — AppPlan.md is explicit), bulk-buy split notes (MM-11 added them on the
   line's `meals`; see "What MM-11 added"), and a due kitchen
-  project's ingredients (MM-12). The ingredients table is polymorphic precisely so
+  project's ingredients (MM-12 added them, labelled "Mon prep: …"; see "What MM-12
+  added"). The ingredients table is polymorphic precisely so
   MM-12 can add a project's needs to the same merge; MM-7 reads the recipe side
   only, because deciding when a project is due is MM-12's job.
 
@@ -621,7 +623,7 @@ database.
 | Plan post | 7:00 pm the evening before each shopping day |
 | Daily dinner reminder | 3:00 pm |
 | Raw-split fridge life | 2 days |
-| Low freezer stash warning | 2 portions (used by MM-12) |
+| Low freezer stash warning | 2 portions: at or below it a freezer meal is flagged low and its project goes on the next prep block planned; 0 means never (MM-12) |
 | Favourites come back round after | about 21 days (`variety_lookback_days`; 0 means "don't care") |
 | The most time my partner has on her own | 15-min chaos (`partner_solo_effort_cap`) |
 | Freezer meals kept for her solo nights and 15-minute nights | yes (`freezer_meals_on_solo_or_chaos_nights_only`) |
@@ -801,10 +803,10 @@ convenience rather than the only way in. The screens are:
   in use through a `datalist`. Suggesting matters without constraining: "Dairy" and
   "dairy " would be two headings on the grocery list.
 
-- **Still out:** MM-12 tops the stash up when a project is done, and should skip a
-  retired freezer item — a project pointing at one is kept on purpose, so bringing the
-  item back brings the loop back with it, and the warning says the project will go on
-  restocking it until the household changes it. MM-8's plan page is where a locked
+- **Still out:** MM-12 tops the stash up when a project is done. *Settled in MM-12:* a
+  retired freezer item is still topped up, as this page's warning promises (the soup is
+  in the freezer), but it is never flagged low, so it never pulls its project forward;
+  see "What MM-12 added". MM-8's plan page is where a locked
   night gets unlocked, which is what the locked-night warning sends the household to.
 
 ## What MM-8 added (the plan page)
@@ -1151,10 +1153,9 @@ MM-11 and MM-12 add work to the same list, so **this is the decision they build 
 
 - **For MM-11 and MM-12.** New work on the list goes through `GroceryListBuilder` and
   the planner's list step, not into the dinner's transaction, and the failure
-  contract above then applies to it. **MM-12 has to revisit the bound:** a due
-  project's ingredients land in the same merged lines, and `worstLine()` counts recipe
-  and kid rows only. MM-12 should count project rows in it, or cap the projects that
-  can be due, and extend `AmountLimitsTest` to match.
+  contract above then applies to it. **MM-12 revisited the bound:** `worstLine()` now
+  counts every row of up to 40 projects (`AmountLimits::PROJECTS_MAX`, refused on the
+  project editor); see "What MM-12 added".
 
 - **`GroceryListBuilder` is no longer `final`,** so a test can stand in a list that
   cannot be made (`aListThatCannotBeMade()` in `tests/Pest.php`). The plan page takes
@@ -1928,8 +1929,9 @@ to. Demo: [`docs/demos/MM-14.md`](demos/MM-14.md).
   the screen staying awake have not been checked**; they are the household's.
 
 - **Deliberately not here:** marking a project done, a due project reaching the prep block
-  and the list, and the low-stash warning as a nudge (MM-12); the reminders as Slack posts
-  (MM-13); anything to tap. The dashboard writes nothing, and does not catch meal history
+  and the list, and the low-stash flag (MM-12 added them; the board's spot is now "On the
+  prep block", see "What MM-12 added"); the reminders as Slack posts (MM-13); anything to
+  tap. The dashboard writes nothing, and does not catch meal history
   up (MM-21 leaves that to planning).
 
 ## What MM-10 added (going live at home)
@@ -2303,3 +2305,259 @@ half goes into the first dinner and the raw half back in the fridge for the seco
   frozen variant, the relabel after a pack is tagged and its tick kept, `/plan`, the
   dashboard on both nights, the Slack post, `milly:plan` and `milly:groceries`, no
   hand-pick refused on account of a pack, and the dashboard's fixed query count.
+
+## What MM-12 added (kitchen projects on the prep block, and the freezer stash)
+
+The loop AppPlan.md asks for is closed: a recurring project comes due, goes on the next
+prep block, its ingredients go on the list for the shop that buys that block, the
+household taps "done" on `/plan`, and what it made goes into the freezer count. A
+freezer meal at or under the warning level is flagged and pulls its project forward.
+Demo: [`docs/demos/MM-12.md`](demos/MM-12.md).
+
+- **The rules are three plain classes in `app/Kitchen`, unit-tested with no database**
+  (`tests/Unit/Kitchen`):
+  - `ProjectCadence` — **when a project is due**: never done is due from the start;
+    otherwise every X days from `last_done_on`, counted in calendar dates; and a project
+    whose freezer meal is running low is due now, whatever the calendar says.
+    `reasonBy($date)` says why (`ProjectDueReason`: `never_done`, `due`, `stash_low`),
+    the calendar named before the stash.
+  - `PrepBlockPlacement` — **where the prep block falls**: `prepDateIn($window)`, the
+    night of a window on the prep weekday, and `nextBlockOnOrAfter($date)`, for a window
+    that holds none. No weekday in the code: it reads `prep_block` (MM-4).
+  - `BlockPlacements` — **which projects go on a plan's block** (*added in the MM-12
+    review*; the first version tested `blockFor()`/`dueIn()`, which nothing called, while
+    the real rule sat in the database class). `decide()` takes the block, today, the
+    projects' cadences, the plan's own rows and the other plans' unfinished ones, and
+    returns a `BlockChanges` (add, refresh, remove, take the block);
+    `KitchenProjects::placeOn()` only reads, calls it, and writes what it says.
+  - `DoneDay` — **which day "done" records, and when it is refused** (also the review; see
+    "Done" below).
+  - `StashLevel` — **the threshold**: low is at or below `low_freezer_stash_portions`,
+    never at 0, never for a retired freezer meal; and the restock arithmetic, which stops
+    at 99 (`StashLevel::MOST_PORTIONS`, the stash form's own limit, which now reads it).
+  `App\Kitchen\KitchenProjects` is the one door to the database, the way `MealPlanner`
+  and `GroceryListBuilder` are.
+
+- **The window that buys for a prep block is the one whose nights include its date —
+  exactly as a dinner on that date.** The ticket asked for a rule when a prep block sits
+  between two shops. MM-6 already settled it for dinners: a window is calendar dates, the
+  shop's time is not part of it, and a shop feeds the nights after it up to and including
+  the next shopping day. So the prep block is fed like that night's dinner,
+  `ShoppingCalendar::windowCovering($prepDate)`. With the starting settings (shops Sunday
+  and Wednesday, prep Monday) Sunday's shop buys Mon–Wed and Monday's prep block. A prep
+  block **on a shopping day** is bought by the shop before, like that night's dinner,
+  even when the shop that day is earlier than the block: a Wednesday 8 pm block is on
+  Sunday's list, not on the 5:30 pm Wednesday shop's. A window is at most seven nights,
+  so it holds at most one prep block; a window with none (Wednesday's, with the defaults)
+  buys for no project. This needed no household answer: it is MM-6's rule applied to one
+  more thing that happens on a date.
+
+- **A placement is stored, in `plan_projects`, not worked out on read.** The ticket asked
+  for the choice to be made and recorded; MM-11 worked its notes out on read. Here the
+  stored row wins, for three reasons:
+  - **"Done" would take the ingredients off the list.** Derived from `last_done_on`, a
+    project stops being due the moment it is marked done, so its lines would leave the
+    list the household had just shopped with, and MM-7's after-the-shop warning would fire
+    for a batch of soup they had just made. Stored, the row stays on the plan, done, and
+    the list does not move (`ProjectGroceriesTest`).
+  - **A low stash would make the list flap.** The stash moves whenever a night is
+    re-rolled or a count typed; derived, a project would come on and off the list with it,
+    after the shop as well as before.
+  - **AppPlan.md makes it part of the plan:** "once the meals and any due Kitchen
+    Projects for the window are set, the system outputs the combined ingredients". A plan
+    night copies its cook and time when it is made (MM-3); a plan copies its projects the
+    same way.
+  One row per project per plan (`unique (plan_id, kitchen_project_id)`), with the prep
+  date, the reason it was due (`ProjectDueReason`, a string cast to an enum), and
+  `done_on`. Deleting a plan or a project deletes its rows by foreign key.
+
+- **Placing happens in `planWindow()`'s own transaction, after the dinners.**
+  `KitchenProjects::placeOn($plan, $window)` runs last in the transaction, so a plan that
+  spends the stash down to the warning level puts the project that restocks it on its own
+  block. A dry run rolls the placements back with everything else, and
+  `previewWindowAndBlock()` hands them out first as plain `ProjectCard`s, so `milly:plan
+  --dry-run` prints them ("Their ingredients would be on the list").
+  It is part of the plan, not of the list, so MM-24's contract is unaffected: the list is
+  still made after the commit, and a list failure cannot take a placement with it. Run
+  again on a plan already out (`milly:plan`, which fills in a plan rather than replacing
+  it), `BlockPlacements` re-judges: a project that has come due since is added, one not due any more
+  comes off, **one already done stays**, and a block that has gone by is left as the
+  record of what was on it. **The plan holding the block wins it** when the shopping days
+  move (MM-6's rule for nights): an unfinished project on another plan's row for the same
+  date comes off that plan. **A project is on one upcoming block at a time**: one still
+  waiting on another plan's block, today or later, is not put on a second, so its
+  ingredients are not bought twice.
+
+  *So the household sees a change the next time a plan is made*, as MM-4 promised for the
+  week's cooks: a project added on `/kitchen`, a cadence edited, or a stash that drops low
+  after the plan is out reaches the next plan with a prep block (or `milly:plan` run
+  again). Nothing rewrites a plan already out behind the household's back. With the
+  default week the next plan with a prep block is made on Saturday evening (MM-9's post),
+  so a stash that runs low during the week is on Monday's block.
+
+- **The list: project needs join the same merge, and nothing new defines a key.**
+  `GroceryBasket::needs()` takes the plan's project needs after the dinners' and before
+  the kid backups, so a line a dinner also wants keeps the dinner's spelling and section
+  (MM-7). Each need is labelled with its block: `Carrots — 4 (Chili, Mon prep: Big batch
+  minestrone)`. Done or not, a placement's ingredients stay on the list: they were bought
+  for it. `KitchenProjects::needsFor()` is two queries (the placements, the ingredients).
+  Because the needs come from the placements, MM-7's `isStale()` sees an edited project
+  ingredient and `currentFor()` brings the list up to date, ticks kept.
+
+- **`AmountLimits::worstLine()` counts project rows, and the projects are capped at 40.**
+  MM-24 asked MM-12 to widen the bound or cap what can be due. Both, in the only way that
+  bounds it: `AmountLimits::PROJECTS_MAX = 40`, refused on the project editor ("You
+  already keep 40 kitchen projects…"), each with at most 80 ingredient rows like a recipe.
+  A project is on a plan at most once and a window holds at most one prep block, so the
+  worst line is 999,999.99 × (7 × 80 + 40 × 80 + 60) ≈ 3.8 × 10⁹, inside `decimal(12,2)`.
+  `AmountLimitsTest` and `AmountColumnWidthTest` still hold.
+
+- **"Done" is on `/plan`, under the nights, on each project on the window's prep block.**
+  It asks first, inline (the `/kitchen` removals' `x-confirm-panel`, not a browser
+  dialog), and the question says which day is recorded: *"Mark Big batch minestrone done
+  for the Mon 12 Jan prep block? It counts from that day. It adds 6 portions of Frozen
+  minestrone to the freezer count."* (or *"…done today, ahead of its Mon 12 Jan prep
+  block?"* before it) — because a mis-tap adds a whole batch and there is no undo; a wrong
+  count is fixed on `/kitchen` and a wrong date on the project editor.
+
+  **The day recorded is the block's, not the tap's (changed in the MM-12 review, B1).**
+  The first version recorded the day of the tap, and the next due date counts from it:
+  weekly hummus made on Monday night's block and tapped on Tuesday morning became due
+  next Tuesday, missed next Monday's block and landed a fortnight out, with nothing
+  saying why. `DoneDay` now records **the prep block's date when "done" is tapped on the
+  block's day or after it**, and **the day it was made when that is before the block**
+  (made early, it is due early, which can only bring the next block nearer). Of the two
+  options the review offered this one was chosen over "measure due against the block's
+  week", because it keeps `ProjectCadence` a plain "every X days from a date" and the
+  stored `last_done_on` a real date the household can read and edit. **"Done" is refused
+  before the shop that buys for the block** — the ingredients are not in the house, and
+  the next shop's block can be a week away, so it is a mis-tap; `/plan` shows "Done can be
+  marked once it is made, from the Sun 11 Jan shop on." instead of the button — **and once
+  the block's window is over** ("Set when it was last made on its page under Kitchen"),
+  since the page no longer shows it. Dates are the kitchen's (at 11:30 pm in Toronto it is
+  still today).
+
+  `KitchenProjects::markDone()` does it **in one transaction, on rows read under a lock**:
+  the project first, so which freezer meal it fills is read under its lock and inside the
+  transaction (*review*: the first version read it before), then that freezer meal (the
+  planner takes it before it writes a placement, so the two cannot deadlock), then the
+  placement; and adds `produces_portions` to `portions_left`, stopping at 99. **The second
+  of two phones** waits, reads `done_on` already set, and is refused in a sentence through
+  `App\Review\Refusal` (`ProjectException`): *"Nothing changed. Big batch minestrone was
+  already marked done on Mon 12 Jan, so its portions are in the freezer count once."* (for
+  a fridge project, just the first clause). A refusal is decided inside the transaction
+  and thrown after it. A placement whose project was deleted on the other phone is a
+  `ModelNotFoundException`, which `Refusal` already words.
+
+- **A retired freezer meal is still restocked by "done".** MM-15 left this half-open:
+  its "Still out" said MM-12 should skip a retired item, while the warning it shows on
+  removal says the project "will go on doing so until you change that project". The
+  warning is what the household was told, and it is also physically right: the soup is
+  in the freezer, and the count is what is there (MM-15 kept a retired item's count for
+  the same reason). So "done" adds the portions and says *"Frozen minestrone is out of
+  the stash, so nothing is planned around it until you bring it back."* What a retired
+  item does **not** do is run low: `StashLevel` never flags it, so it never pulls its
+  project forward.
+
+- **The picker, the hand-pick and the stash recency agree after a restock, with no new
+  code in them.** The picker reads `portions_left` fresh in `MealPool::fromVault()` on
+  every roll; MM-19's `chooseMeal()` reads it under a lock and `handPickChoicesFor()`
+  reads it on every poll; and a restock is a plain `portions_left` write under the same
+  row lock the planner spends under. MM-18's recency is read from the nights holding a
+  portion, which "done" does not touch, so **a batch made is not a portion eaten**: soup
+  spent last night still draws as eaten last night. `ProjectDoneTest` pins all four.
+
+- **The threshold is MM-4's `low_freezer_stash_portions`, not a new setting.** The ticket
+  asked for one "(default 2 portions)"; MM-4 had already added exactly that, seeded at 2,
+  on the Settings page since MM-4, and its "Starting settings" row says "used by MM-12".
+  Its hint was "Warn when the stash drops to this many portions. Zero means never warn",
+  so the rule follows the words: **at or below**, and **0 means never** — which
+  `FreezerItem::isRunningLow()` did not honour before (`0 <= 0` was low). It now goes
+  through `StashLevel`, so the dashboard's "low" agrees. The hint now says what the value
+  also does: *"Flag a freezer meal as low when it drops to this many portions, and put
+  the kitchen project that makes it on the next prep block that is planned. Zero means
+  never."* No new setting, so no seeder change.
+
+- **What `/plan` shows, and what a poll costs.** Under the nights: **Prep block** (the
+  block's date and time, each project with why it is on — "Never done before", "Due since
+  Fri 9 Jan", "On early: Frozen minestrone is running low" — what it makes, and Done or
+  "Done Mon 12 Jan"); a window with no block says when the next one is and which shop
+  buys it. Then **Freezer stash**: every freezer meal in the vault, its count, "Low", and
+  either the project that will restock it or "no kitchen project makes it". The page is
+  now drawn inside `HouseholdSettings::readingOnce()` (MM-14's tool), and the time zone the
+  view printed is read inside it too, so **a poll is 17 statements, down from 49** (35 of
+  them were one-setting reads). The kitchen half is at most 7, the same with one project
+  and with sixteen (`PlanPageProjectsTest`).
+
+- **The dashboard's MM-12 spot is filled, still with nothing to tap.** "Projects due"
+  became **"On the prep block"**: the projects the plan put on the next prep block, done
+  ones included; before that block's shop is planned, what planning it will put there
+  (the same rule, over the projects as they stand) and *"On the list once the Sun 11 Jan
+  shop is planned."* Whether that shop is planned is read off the nights the board has
+  already loaded, and the projects and their placements are one joined query, so the
+  board is still at most 10 queries a refresh (`KitchenDashboardTest`).
+
+- **`milly:plan` says what went on the block:** *"Prep block Mon 12 Jan: Big batch
+  minestrone (Due Mon 12 Jan), Hummus (Never done before). Their ingredients are on the
+  list."* — and `--dry-run` what would ("…would be on the list"). `milly:groceries`, `--text` and MM-9's post carry the ingredients with no change
+  of their own, because they render the list.
+
+- **Removing a project takes its placements with it, history included, and says so.**
+  Something on a plan now points at a project, by a cascading foreign key, so a done
+  placement on a past plan — the record of when it was made — goes too. The review asked
+  for either a refusal (as recipes are refused) or a plain warning; **the warning was
+  chosen**, because projects have no "retire", so a refusal would mean a project made once
+  could never be removed. The `/kitchen` removal now says *"It comes off the prep block on
+  Mon 12 Jan, and its ingredients off that shop's list."* for a plan still running, and
+  *"The record that it was made on Mon 5 Jan goes with it. The portions it made stay
+  counted."* (`KitchenPageTest`).
+
+- **`/plan` wording (review):** the prep block reads *"Mon 12 Jan, 8:00–9:00 pm, bought for
+  on the Sun 11 Jan shop, like that night's dinner."*, so a block on a shopping day shows
+  which shop buys it. A time range that crosses noon is written *"10:00 am–1:00 pm"*
+  (`NextBlocks::timeRange()`, which the dashboard uses too). A window with no block says
+  when the next one is **counted from the window on screen**, not from now, so the next
+  shop's tab never names a block that falls in the window being cooked out of.
+
+- **Known and accepted, not fixed here:**
+  - **"Done" has no undo.** A mis-tap is guarded by the confirmation; past it, the count
+    is corrected on `/kitchen` and the date on the project editor. An undo would have to
+    take portions back that the picker may already have planned.
+  - **The stash form still refuses a count over 99**, and "done" stops there, so a very
+    large freezer is under-counted rather than unsavable. 99 is MM-15's bound.
+  - **A missed prep block in a one-shop-a-week household** (where each window holds a
+    block) can wait a week: the next plan was made while the missed block was still
+    upcoming, so "one block at a time" kept the project off it. With shops twice a week
+    the next block's plan is made after the missed one.
+  - **The low-stash flag is on the pages, not in Slack.** Nothing *pushes* "the soup is
+    low" to anyone; MM-13 owns the posts.
+  - **Not seen on a phone or the tablet**: the walk was in a desktop browser.
+  - **The dashboard's "before its shop is planned" list** is the cadence rule over the
+    projects as they stand (`ProjectCadence::reasonBy()`), not the whole of
+    `BlockPlacements`: it does not know about a project waiting on another plan's block,
+    which only arises when two upcoming windows each hold a block.
+
+- **What is proved, and where.** `tests/Unit/Kitchen/ProjectCadenceTest.php` (when a
+  project is due: cadence, never done, low stash, the reason's order, a clock change),
+  `BlockPlacementsTest.php` (placing it: due by the block, a done one kept, an undone one
+  re-judged, one upcoming block at a time, taking the block from another plan, a block or
+  a plan gone by, a window with no block), `PrepBlockPlacementTest.php` (where the block
+  falls, the window that buys it — a shopping-day block included — and the next block
+  after a window), `DoneDayTest.php` (the day recorded, and the two refusals), `StashLevelTest.php` (the threshold:
+  at or below, 0 never, retired never, the restock cap), `ProjectCardTest.php` (the
+  wording). `tests/Unit/Grocery/GroceryBasketTest.php` (project needs after the dinners,
+  merged by MM-7's key, labelled), `AmountLimitsTest.php` (the widened bound),
+  `tests/Unit/Review/RefusalTest.php` (the done-twice sentence).
+  `tests/Feature/Kitchen/PrepBlockPlacementsTest.php` (the planner placing, re-judging,
+  keeping a done one, one block at a time, the dry run, `milly:plan`),
+  `ProjectGroceriesTest.php` (the list, `milly:groceries` and `--text`, a done project's
+  lines staying with no stamp, a tick through a re-roll, a removed project),
+  `ProjectDoneTest.php` (the date, the stash, done twice, the interleaved race with the
+  locking reads captured, nothing read before the locks, a retired item, the cap, the
+  picker, the hand-pick and the recency agreeing, and B1: done the morning after puts it
+  on the very next block; done before the shop and after the window refused). `tests/Feature/PlanPageProjectsTest.php` (the page, the confirm, two
+  phones, the refusals, the stash counts and flag, the poll's queries),
+  `KitchenDashboardTest.php` (the spot, before and after the plan, the zero threshold,
+  the query bound, a block across noon), `KitchenPageTest.php` (removal says the history
+  goes), `ProjectEditorTest.php` (the 41st project refused),
+  `SettingsPageTest.php` (the hint).

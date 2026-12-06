@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Kitchen\StashLevel;
 use App\Livewire\Concerns\EditsRows;
 use App\Models\FreezerItem;
 use App\Models\KitchenProject;
@@ -53,7 +54,7 @@ class Kitchen extends Component
      */
     private const MAX_THAW_HOURS = AheadOfDinner::LONGEST_LEAD_HOURS;
 
-    private const MAX_PORTIONS = 99;
+    private const MAX_PORTIONS = StashLevel::MOST_PORTIONS;
 
     public function mount(): void
     {
@@ -260,10 +261,12 @@ class Kitchen extends Component
     /**
      * Remove a project.
      *
-     * A plain delete: nothing on a plan points at a project, and its ingredients
-     * go with it in a model event (they are polymorphic, so MySQL cannot cascade
-     * them). What it produced in the past stays in the freezer — the portions are
-     * counted on the stash item, not here.
+     * A plain delete: its ingredients go with it in a model event (they are
+     * polymorphic, so MySQL cannot cascade them), and its places on the prep
+     * blocks of plans go with it by the foreign key (MM-12) — the record of when
+     * it was made included, which the warning says — so the next read of those
+     * plans' lists takes its ingredients off. What it produced in the past stays in
+     * the freezer: the portions are counted on the stash item, not here.
      */
     public function removeProject(int $project): void
     {
@@ -308,12 +311,50 @@ class Kitchen extends Component
             );
         }
 
+        $today = CalendarDate::today(HouseholdSettings::timeZone())->toDateString();
+        $placements = $project->placements()->with('plan')->orderBy('prep_date')->get();
+
+        // On a plan still running: its ingredients leave that list, done or not.
+        $current = $placements->first(fn ($row) => $row->plan->last_night->toDateString() >= $today);
+
+        if ($current !== null) {
+            $warnings[] = sprintf(
+                'It comes off the prep block on %s, and its ingredients off that shop’s list.',
+                $current->prep_date->format('D j M'),
+            );
+        }
+
+        // The record of when it was made goes too, by the foreign key: said plainly
+        // rather than refused, because a project cannot be retired, and refusing
+        // would mean a project once made could never be removed (MM-12 review).
+        $made = $placements->filter(fn ($row) => $row->isDone())->pluck('done_on');
+
+        if ($made->isNotEmpty()) {
+            $warnings[] = sprintf(
+                'The record that it was made on %s goes with it. The portions it made stay counted.',
+                self::datesOf($made->all()),
+            );
+        }
+
         if ($project->produces_freezer_item_id !== null) {
             $warnings[] = 'Nothing will top up '.($project->producesFreezerItem?->name ?? 'the freezer meal it made')
                 .' any more. What is already in the freezer is still counted.';
         }
 
         return $warnings;
+    }
+
+    /**
+     * "Mon 5 Jan", "Mon 5 Jan and Mon 12 Jan", "Mon 5 Jan, Mon 12 Jan and Mon 19 Jan".
+     *
+     * @param  array<int, \DateTimeInterface>  $dates
+     */
+    private static function datesOf(array $dates): string
+    {
+        $words = array_map(fn (\DateTimeInterface $date) => $date->format('D j M'), $dates);
+        $last = array_pop($words);
+
+        return $words === [] ? (string) $last : implode(', ', $words).' and '.$last;
     }
 
     /**

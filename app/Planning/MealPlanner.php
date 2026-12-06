@@ -6,6 +6,8 @@ use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\NightSelection;
 use App\Grocery\GroceryListBuilder;
+use App\Kitchen\KitchenProjects;
+use App\Kitchen\ProjectCard;
 use App\Models\FreezerItem;
 use App\Models\MealHistoryEntry;
 use App\Models\Plan;
@@ -67,6 +69,7 @@ final class MealPlanner
         private readonly ?WeeklyCookSchedule $schedule = null,
         private readonly ?WindowPicker $picker = null,
         private readonly ?GroceryListBuilder $groceries = null,
+        private readonly ?KitchenProjects $kitchen = null,
     ) {}
 
     // -----------------------------------------------------------------
@@ -136,6 +139,12 @@ final class MealPlanner
      * "Still open" includes a night nothing fitted (PlanNight::needsPicking()):
      * its stored reason is advice, and taking the advice has to be enough.
      *
+     * The kitchen projects due by the window's prep block are put on it in the
+     * same transaction (MM-12, KitchenProjects::placeOn()): "once the meals and any
+     * due Kitchen Projects for the window are set" (AppPlan.md), the list is made.
+     * Called again for a plan already out, it adds a project that has come due
+     * since and takes off one that is not due any more; one already done stays.
+     *
      * Meal history is caught up first: variety is measured against what we
      * actually ate, and nothing else in the app does that yet. It is caught up
      * inside the plan's own transaction (MM-21), so a plan that fails to save
@@ -156,7 +165,13 @@ final class MealPlanner
             $this->syncNightsWith($plan, $window);
             $this->fillNights($plan, $seed, $replan);
 
-            return [$plan, $gaveNightsUp];
+            // The due kitchen projects go on the window's prep block as part of
+            // the plan (MM-12), after the dinners, so a plan that spends the stash
+            // down to the warning level puts the project that restocks it on its
+            // own block. A plan that gave its block up needs its list made again.
+            $gaveBlockUp = $this->kitchen()->placeOn($plan, $window);
+
+            return [$plan, [...$gaveNightsUp, ...$gaveBlockUp]];
         });
 
         $this->keepGroceriesInStep($plan, ...$gaveNightsUp);
@@ -177,10 +192,24 @@ final class MealPlanner
      */
     public function previewWindow(?ShoppingWindow $window = null, ?int $seed = null, bool $replan = false): array
     {
+        return $this->previewWindowAndBlock($window, $seed, $replan)[0];
+    }
+
+    /**
+     * The same preview, with the kitchen projects the plan would put on its prep
+     * block (MM-12), so a dry run can show them too. Both are plain values, so
+     * they outlive the rollback.
+     *
+     * @return array{0: array<int, Pick>, 1: array<int, ProjectCard>}
+     */
+    public function previewWindowAndBlock(?ShoppingWindow $window = null, ?int $seed = null, bool $replan = false): array
+    {
         DB::beginTransaction();
 
         try {
-            return $this->picksFor($this->planWindow($window, $seed, $replan));
+            $plan = $this->planWindow($window, $seed, $replan);
+
+            return [$this->picksFor($plan), $this->kitchen()->onPlan($plan)->all()];
         } finally {
             DB::rollBack();
         }
@@ -719,6 +748,15 @@ final class MealPlanner
     public function nightPicker(): NightPicker
     {
         return $this->picker()->nightPicker();
+    }
+
+    /**
+     * The kitchen projects and the stash (MM-12): what goes on a window's prep
+     * block when it is planned.
+     */
+    public function kitchen(): KitchenProjects
+    {
+        return $this->kitchen ?? new KitchenProjects;
     }
 
     /**

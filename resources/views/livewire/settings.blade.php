@@ -271,7 +271,7 @@
                     max="99"
                     step="1"
                     :value="$lowFreezerStashPortions"
-                    hint="Warn when the 80%-prepped stash drops to this many portions. Zero means never warn."
+                    hint="Flag a freezer meal as low when it drops to this many portions, and put the kitchen project that makes it on the next prep block that is planned. Zero means never."
                 />
             </div>
         </x-settings-section>

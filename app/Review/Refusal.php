@@ -2,6 +2,7 @@
 
 namespace App\Review;
 
+use App\Kitchen\ProjectException;
 use App\Planning\Exceptions\PlanningException;
 use App\Support\DatabaseErrors;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -39,7 +40,8 @@ final class Refusal
     public static function of(Throwable $failure): ?string
     {
         return match (true) {
-            $failure instanceof PlanningException => 'Nothing changed. '.$failure->getMessage(),
+            $failure instanceof PlanningException,
+            $failure instanceof ProjectException => 'Nothing changed. '.$failure->getMessage(),
             $failure instanceof ModelNotFoundException => 'Nothing changed. Something on this page is not '
                 .'there any more — this is the plan as it stands.',
             self::isLockConflict($failure) => 'Nothing changed. Both phones were changing the plan at the '

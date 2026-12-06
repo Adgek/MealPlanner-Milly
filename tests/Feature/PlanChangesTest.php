@@ -432,14 +432,17 @@ it('leaves a freezer meal with no portions out of the Choose list', function () 
     // It cannot be chosen, so it is not offered: the list is the page asking
     // before it offers a choice, not after a tap.
     $chili = aMeal('Chili', 'Ground beef');
-    FreezerItem::factory()->empty()->create(['name' => 'Frozen minestrone']);
+    $empty = FreezerItem::factory()->empty()->create(['name' => 'Frozen minestrone']);
     FreezerItem::factory()->portions(2)->create(['name' => 'Frozen chili']);
     $plan = aPlannedWindowOf($chili);
 
+    // Not as an option. (It is still named in the freezer stash counts further
+    // down the page, MM-12, as "none left".)
     Livewire::test(Plan::class)
         ->call('change', theNight($plan, 1)->id)
         ->assertSee('Frozen chili — 2 portions left')
-        ->assertDontSee('Frozen minestrone');
+        ->assertDontSee('value="freezer:'.$empty->id.'"', escape: false)
+        ->assertDontSee('Frozen minestrone —');
 });
 
 /*

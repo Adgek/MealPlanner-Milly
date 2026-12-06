@@ -44,14 +44,30 @@ final class AmountLimits
     public const KID_FOOD_ROWS_MAX = 60;
 
     /**
+     * Kitchen projects the household may keep, as the project editor allows
+     * (MM-12). A due project's ingredients join the window's merged lines, so
+     * without a ceiling here the worst line would have none. Each project is on a
+     * window's prep block at most once (`plan_projects` is unique per plan and
+     * project), with at most INGREDIENT_ROWS_MAX rows, like a recipe.
+     */
+    public const PROJECTS_MAX = 40;
+
+    /**
      * The largest single line a window can produce: every ingredient row of every
-     * night's recipe for one thing, plus every kid backup food, each at the
-     * largest amount it can hold. Recipes contribute only on a night that has one,
-     * so NIGHTS_MAX recipes is the ceiling however often one is repeated.
+     * night's recipe for one thing, plus every row of every kitchen project on the
+     * window's prep block (MM-12), plus every kid backup food, each at the largest
+     * amount it can hold. Recipes contribute only on a night that has one, so
+     * NIGHTS_MAX recipes is the ceiling however often one is repeated; a window
+     * holds at most one prep block, and a project is on it at most once.
+     *
+     * About 3.8 × 10⁹, inside decimal(12,2).
      */
     public static function worstLine(): float
     {
-        return self::ENTERED_MAX
-            * (self::NIGHTS_MAX * self::INGREDIENT_ROWS_MAX + self::KID_FOOD_ROWS_MAX);
+        return self::ENTERED_MAX * (
+            self::NIGHTS_MAX * self::INGREDIENT_ROWS_MAX
+            + self::PROJECTS_MAX * self::INGREDIENT_ROWS_MAX
+            + self::KID_FOOD_ROWS_MAX
+        );
     }
 }

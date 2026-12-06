@@ -50,10 +50,20 @@ final class GroceryBasket
      *                                                                 split can never make a line bigger than AmountLimits::worstLine() allows.
      * @param  array<int, IngredientNeed>  $alwaysNeeded
      * @param  array<int, RawSplit>  $splits  the window's raw splits (MealPlanner::splitsFor())
+     * @param  array<int, IngredientNeed>  $projectNeeds  the ingredients of the kitchen projects on the window's
+     *                                                    prep block (MM-12), already labelled with projectLabel().
+     *                                                    They go after the dinners, so a line a dinner also wants
+     *                                                    keeps the dinner's spelling and section, and before the
+     *                                                    kid backups. They merge by the same key as everything else.
      * @return array<int, IngredientNeed>
      */
-    public static function needs(array $picks, array $needsByRecipe, array $alwaysNeeded = [], array $splits = []): array
-    {
+    public static function needs(
+        array $picks,
+        array $needsByRecipe,
+        array $alwaysNeeded = [],
+        array $splits = [],
+        array $projectNeeds = [],
+    ): array {
         $needs = [];
 
         foreach ($picks as $pick) {
@@ -68,7 +78,17 @@ final class GroceryBasket
             }
         }
 
-        return [...$needs, ...array_values($alwaysNeeded)];
+        return [...$needs, ...array_values($projectNeeds), ...array_values($alwaysNeeded)];
+    }
+
+    /**
+     * What a kitchen project's needs say they are for on the list (MM-12):
+     * "Mon prep: Big batch minestrone", so a line reads "Carrots — 4 (Chili, Mon
+     * prep: Big batch minestrone)" and nobody wonders which dinner wants it.
+     */
+    public static function projectLabel(string $project, \DateTimeInterface $prepDate): string
+    {
+        return $prepDate->format('D').' prep: '.$project;
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Console\Commands\Concerns\ReadsShoppingDate;
 use App\Enums\NightSelection;
+use App\Kitchen\ProjectCard;
 use App\Planning\MealPlanner;
 use App\Planning\NightRuns;
 use App\Planning\Pick;
@@ -42,9 +43,9 @@ class PlanWindowCommand extends Command
             $window = $this->window($planner);
 
             $plan = $dryRun ? null : $planner->planWindow($window, $seed, $replan);
-            $picks = $dryRun
-                ? $planner->previewWindow($window, $seed, $replan)
-                : $planner->picksFor($plan);
+            [$picks, $projects] = $dryRun
+                ? $planner->previewWindowAndBlock($window, $seed, $replan)
+                : [$planner->picksFor($plan), $planner->kitchen()->onPlan($plan)->all()];
         } catch (Throwable $exception) {
             $this->components->error($exception->getMessage());
 
@@ -59,6 +60,8 @@ class PlanWindowCommand extends Command
         // The dinners are saved even when the list is not (MM-24): say so, rather
         // than printing "Planned" as though the shop were ready.
         $listBehind = $plan !== null && $planner->groceries()->isStale($plan);
+
+        $this->prepBlock($projects, $dryRun);
 
         $this->footer($picks, $dryRun, $listBehind);
 
@@ -131,6 +134,31 @@ class PlanWindowCommand extends Command
             },
             $pick->explain(HouseholdSettings::cookLabel(...)),
         ]));
+    }
+
+    /**
+     * The kitchen projects the plan put on its prep block (MM-12), in the plan
+     * page's words — or, on a dry run, would have: the preview rolls them back
+     * with everything else, but hands them back as plain values first.
+     *
+     * @param  array<int, ProjectCard>  $projects
+     */
+    private function prepBlock(array $projects, bool $dryRun): void
+    {
+        if ($projects === []) {
+            return;
+        }
+
+        $this->newLine();
+        $this->line(sprintf(
+            '  Prep block %s: %s. Their ingredients %s on the list.',
+            $projects[0]->prepDate->format('D j M'),
+            implode(', ', array_map(
+                fn (ProjectCard $project) => $project->name.' ('.$project->status().')',
+                $projects,
+            )),
+            $dryRun ? 'would be' : 'are',
+        ));
     }
 
     /**

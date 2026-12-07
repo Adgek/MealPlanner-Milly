@@ -1,0 +1,20 @@
+{
+    "format": "milly-recipe/1",
+    "name": "Smash Burgers",
+    "source": "YouTube: https://www.youtube.com/watch?v=EXAMPLE",
+    "cookable_by": null,
+    "effort_tier": "15_min_chaos",
+    "kid_off_ramp": null,
+    "waiting_on_household": ["cookable_by", "kid_off_ramp"],
+    "bulk_packs": ["ground beef"],
+    "ingredients": [
+        { "name": "Ground beef", "amount": 1, "unit": "lb", "store_section": "Meat", "pantry_basic": false, "amount_guessed": true },
+        { "name": "Burger buns", "amount": 4, "unit": "count", "store_section": "Bakery", "pantry_basic": false },
+        { "name": "Cheddar", "amount": 4, "unit": "slice", "store_section": "Dairy", "pantry_basic": false },
+        { "name": "Onion", "amount": 1, "unit": "count", "store_section": "produce", "pantry_basic": false },
+        { "name": "Pickles", "amount": 1, "unit": "jar", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Mustard", "amount": 1, "unit": "tbsp", "store_section": "Pantry", "pantry_basic": true, "amount_guessed": true },
+        { "name": "Salt", "amount": null, "unit": null, "store_section": null, "pantry_basic": true }
+    ],
+    "prep_steps": []
+}

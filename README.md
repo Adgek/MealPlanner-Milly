@@ -33,6 +33,15 @@ Working today:
   ingredients, their upstream prep and their bulk packs; **Kitchen** (`/kitchen`) for
   the recurring projects and the freezer stash; **Kid foods** (`/kid-foods`) for the
   backup inventory. Each list page is also where something gets retired or removed.
+- **Loading your own recipes from a file** (MM-29): on **Recipes**, **Upload a recipe
+  file** takes one `.json` recipe file and saves it whole, or lists every problem by
+  its field and saves nothing. A name already in the vault asks first: replace that
+  recipe (its history and planned nights stay) or save this one under another name.
+  When the file leaves who cooks it (or the effort, or the kid off-ramp) to you, or
+  guessed an amount, the recipe opens in the editor with those marked, and the picker
+  leaves it out until you save it there. The format, and instructions to paste into a
+  Claude project so it writes these files for you, are at `/recipes/file-format`
+  ([`docs/recipe-file-format.md`](docs/recipe-file-format.md)).
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
   they have, narrowing a solo night (and printing the time it narrowed it to), holding
@@ -95,9 +104,9 @@ Working today:
   week's without sending anything. Not yet tried in a real channel: see
   [Slack](#the-daily-reminders-slack).
 
-Not here yet: loading the household's own recipes. That comes as a recipe file uploaded
-on `/recipes` (MM-29), written by a recipe agent in Claude (MM-32). Until then, add
-recipes by hand at `/recipes/new`.
+Not here yet: the packaged recipe agent (MM-32), which turns a YouTube video as well
+as a web page into a recipe file. Until then, the instructions on `/recipes/file-format`
+pasted into a Claude project do the web-page half.
 
 [`docs/use-cases.md`](docs/use-cases.md) is the full map — diagram by diagram, with
 the route or command behind every "built", and the gaps nobody owns at the bottom.
@@ -165,6 +174,7 @@ Everything runs inside the containers. `make <target>` is a wrapper — the plai
 | a shell in the app container | `make shell` | `docker compose exec app bash` |
 | a MySQL prompt | `make db` | `docker compose exec db mysql …` |
 | rebuild assets on change | `make watch` | `docker compose exec app npm run watch` |
+| regenerate the recipe file schema | `make recipe-schema` | `docker compose exec app php artisan milly:recipe-schema` |
 
 `make test`, `make lint` and `make build` use `docker compose exec`, so start the
 stack first (`make up`). Inside the container the same checks are available as

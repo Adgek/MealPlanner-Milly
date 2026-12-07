@@ -7,11 +7,12 @@ use App\Enums\EffortTier;
 use App\Livewire\Concerns\EditsIngredients;
 use App\Models\BulkIngredient;
 use App\Models\Recipe;
-use App\Reminders\AheadOfDinner;
 use App\Settings\HouseholdSettings;
+use App\Vault\RecipeRules;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -47,6 +48,22 @@ class RecipeEditor extends Component
     public string $kidOffRamp = '';
 
     /**
+     * Where the recipe came from: a web address, "YouTube: …", a cookbook.
+     * Filled in by a recipe file (MM-29), and editable like the rest.
+     */
+    public string $source = '';
+
+    /**
+     * What a recipe file left for the household to look at (MM-29): field names,
+     * and "amounts" for guessed amounts. Shown, not posted back: saving the
+     * recipe here is the check, and clears it.
+     *
+     * @var array<int, string>
+     */
+    #[Locked]
+    public array $toCheck = [];
+
+    /**
      * The bulk packs this recipe draws on, as ids. Strings on the way in, which
      * is what a checkbox posts.
      *
@@ -67,11 +84,10 @@ class RecipeEditor extends Component
     public bool $retired = false;
 
     /**
-     * How long a prep step may be scheduled ahead of dinner: a week. Long enough
-     * for a sourdough starter, short enough that 2400 is a typo rather than a
-     * reminder that fires next month.
+     * What brought the household here, when it was something they should read:
+     * the recipe-file upload's sentence (MM-29) arrives as a flash.
      */
-    private const MAX_LEAD_TIME_HOURS = AheadOfDinner::LONGEST_LEAD_HOURS;
+    public ?string $status = null;
 
     /**
      * Fill the form from the recipe, or offer an empty one.
@@ -81,6 +97,8 @@ class RecipeEditor extends Component
      */
     public function mount(?Recipe $recipe = null): void
     {
+        $this->status = session('status');
+
         if ($recipe === null || ! $recipe->exists) {
             $this->cookableBy = CookableBy::Both->value;
             $this->effortTier = EffortTier::Workhorse30->value;
@@ -96,6 +114,8 @@ class RecipeEditor extends Component
         $this->cookableBy = $recipe->cookable_by->value;
         $this->effortTier = $recipe->effort_tier->value;
         $this->kidOffRamp = (string) $recipe->kid_off_ramp;
+        $this->source = (string) $recipe->source;
+        $this->toCheck = $recipe->to_check ?? [];
         $this->retired = $recipe->isRetired();
         $this->bulkIngredientIds = $recipe->bulkIngredients->modelKeys();
 
@@ -117,11 +137,12 @@ class RecipeEditor extends Component
         return [
             // Unique, because the import in MM-5 keys on the name and two
             // "Chili"s on the plan page would be unreadable anyway.
-            'name' => ['required', 'string', 'max:120', Rule::unique('recipes', 'name')->ignore($this->recipeId)],
+            'name' => ['required', 'string', 'max:'.RecipeRules::NAME_MAX, Rule::unique('recipes', 'name')->ignore($this->recipeId)],
 
             'cookableBy' => ['required', Rule::in(array_column(CookableBy::cases(), 'value'))],
             'effortTier' => ['required', Rule::in(array_column(EffortTier::cases(), 'value'))],
-            'kidOffRamp' => ['nullable', 'string', 'max:1000'],
+            'kidOffRamp' => ['nullable', 'string', 'max:'.RecipeRules::KID_OFF_RAMP_MAX],
+            'source' => ['nullable', 'string', 'max:'.RecipeRules::SOURCE_MAX],
 
             'bulkIngredientIds' => ['array'],
             'bulkIngredientIds.*' => [Rule::exists('bulk_ingredients', 'id')],
@@ -137,9 +158,9 @@ class RecipeEditor extends Component
             // nothing bought.
             'ingredients' => ['required', ...$this->ingredientRules()['ingredients']],
 
-            'prepSteps' => ['array', 'max:20'],
-            'prepSteps.*.description' => ['required', 'string', 'max:255'],
-            'prepSteps.*.lead_time_hours' => ['required', 'integer', 'min:0', 'max:'.self::MAX_LEAD_TIME_HOURS],
+            'prepSteps' => ['array', 'max:'.RecipeRules::PREP_STEPS_MAX],
+            'prepSteps.*.description' => ['required', 'string', 'max:'.RecipeRules::PREP_STEP_MAX],
+            'prepSteps.*.lead_time_hours' => ['required', 'integer', 'min:0', 'max:'.RecipeRules::LEAD_TIME_HOURS_MAX],
         ];
     }
 
@@ -156,6 +177,7 @@ class RecipeEditor extends Component
             'cookableBy.*' => 'Say who is willing to cook it.',
             'effortTier.*' => 'Say how much cooking it is.',
             'kidOffRamp.max' => 'Keep the kid off-ramp to 1000 characters or fewer.',
+            'source.max' => 'Keep where it is from to '.RecipeRules::SOURCE_MAX.' characters or fewer.',
 
             'bulkIngredientIds.*.exists' => 'One of those bulk ingredients no longer exists. Untick it and save again.',
 
@@ -190,6 +212,11 @@ class RecipeEditor extends Component
                 'cookable_by' => $this->cookableBy,
                 'effort_tier' => $this->effortTier,
                 'kid_off_ramp' => $this->kidOffRamp === '' ? null : $this->kidOffRamp,
+                'source' => $this->source === '' ? null : $this->source,
+                // Saving here is the household's check of anything a recipe
+                // file left to them (MM-29), so the picker may now choose it.
+                // The rows' guessed marks go with the rewrite below.
+                'to_check' => null,
             ])->save();
 
             $recipe->bulkIngredients()->sync(array_map('intval', $this->bulkIngredientIds));
@@ -203,6 +230,14 @@ class RecipeEditor extends Component
         session()->flash('status', $recipe->name.' is saved.');
 
         $this->redirect(route('recipes'), navigate: true);
+    }
+
+    /**
+     * Whether a recipe file left this field for the household (MM-29).
+     */
+    public function waitsForYou(string $field): bool
+    {
+        return in_array($field, $this->toCheck, true);
     }
 
     public function addPrepStep(): void
@@ -289,6 +324,7 @@ class RecipeEditor extends Component
     {
         $this->name = trim($this->name);
         $this->kidOffRamp = trim($this->kidOffRamp);
+        $this->source = trim($this->source);
 
         $this->tidyIngredients();
 

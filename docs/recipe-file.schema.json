@@ -1,0 +1,296 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Milly recipe file (milly-recipe/1)",
+    "description": "One recipe for the household meal planner. Written by the recipe agent, uploaded on /recipes. Generated from the app (php artisan milly:recipe-schema); do not edit by hand. The upload also refuses: an amount with more than two decimal places, the same ingredient in the same unit twice, and the same bulk pack twice (case and accents ignored).",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "format",
+        "name",
+        "ingredients"
+    ],
+    "properties": {
+        "format": {
+            "description": "Always milly-recipe/1.",
+            "const": "milly-recipe/1"
+        },
+        "name": {
+            "description": "What the household calls the dinner. Unique in the vault: a name already there asks to replace it.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "\\S"
+        },
+        "source": {
+            "description": "Where the recipe came from: the page's URL, \"YouTube: <url>\", or a note like \"Grandma's card\".",
+            "type": [
+                "string",
+                "null"
+            ],
+            "maxLength": 500
+        },
+        "cookable_by": {
+            "description": "Who is willing to cook it: \"me\", \"partner\", \"both\". \"me\" and \"partner\" are the two cooks named in the app's Settings, in that order. Null only when listed in waiting_on_household.",
+            "enum": [
+                "me",
+                "partner",
+                "both",
+                null
+            ]
+        },
+        "effort_tier": {
+            "description": "How much cooking it is: \"15_min_chaos\", \"30_min_workhorse\", \"60_min_project\". Null only when listed in waiting_on_household.",
+            "enum": [
+                "15_min_chaos",
+                "30_min_workhorse",
+                "60_min_project",
+                null
+            ]
+        },
+        "kid_off_ramp": {
+            "description": "How to adapt it for the kids: what to pull out early, what to leave off.",
+            "type": [
+                "string",
+                "null"
+            ],
+            "maxLength": 1000
+        },
+        "waiting_on_household": {
+            "description": "Fields only the household can answer. The recipe is saved, these are flagged in the editor, and it is not planned until the household has saved it there. A value given anyway is kept as a suggestion.",
+            "type": "array",
+            "items": {
+                "enum": [
+                    "cookable_by",
+                    "effort_tier",
+                    "kid_off_ramp"
+                ]
+            },
+            "uniqueItems": true
+        },
+        "bulk_packs": {
+            "description": "Shared ingredients bought in bulk and split between two dinners, by name (e.g. \"Ground beef\"). Matched to the household's packs ignoring case; a new name makes a new pack.",
+            "type": "array",
+            "maxItems": 60,
+            "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "\\S"
+            }
+        },
+        "ingredients": {
+            "description": "What to buy, or check for. At least one: a cupboard-only dinner lists its ingredients with pantry_basic true.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 80,
+            "items": {
+                "$ref": "#/$defs/ingredient"
+            }
+        },
+        "prep_steps": {
+            "description": "What has to happen before the night of, in order. Steps done while cooking are not prep steps.",
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+                "$ref": "#/$defs/prep_step"
+            }
+        }
+    },
+    "allOf": [
+        {
+            "if": {
+                "not": {
+                    "required": [
+                        "waiting_on_household"
+                    ],
+                    "properties": {
+                        "waiting_on_household": {
+                            "contains": {
+                                "const": "cookable_by"
+                            }
+                        }
+                    }
+                }
+            },
+            "then": {
+                "required": [
+                    "cookable_by"
+                ],
+                "properties": {
+                    "cookable_by": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        {
+            "if": {
+                "not": {
+                    "required": [
+                        "waiting_on_household"
+                    ],
+                    "properties": {
+                        "waiting_on_household": {
+                            "contains": {
+                                "const": "effort_tier"
+                            }
+                        }
+                    }
+                }
+            },
+            "then": {
+                "required": [
+                    "effort_tier"
+                ],
+                "properties": {
+                    "effort_tier": {
+                        "type": "string"
+                    }
+                }
+            }
+        }
+    ],
+    "$defs": {
+        "ingredient": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "name",
+                "amount",
+                "unit",
+                "store_section",
+                "pantry_basic"
+            ],
+            "properties": {
+                "name": {
+                    "description": "The ingredient as it goes on the grocery list, e.g. \"Ground beef\".",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "pattern": "\\S"
+                },
+                "amount": {
+                    "description": "A number with at most two decimal places, or null for something nobody measures (then unit is null too).",
+                    "type": [
+                        "number",
+                        "null"
+                    ],
+                    "minimum": 0.01,
+                    "maximum": 999999.99
+                },
+                "unit": {
+                    "description": "One of the listed units, spelled exactly. Null exactly when amount is null. Use \"count\" for things you count.",
+                    "enum": [
+                        "g",
+                        "kg",
+                        "oz",
+                        "lb",
+                        "ml",
+                        "l",
+                        "tsp",
+                        "tbsp",
+                        "cup",
+                        "count",
+                        "clove",
+                        "slice",
+                        "bunch",
+                        "head",
+                        "stalk",
+                        "can",
+                        "jar",
+                        "bottle",
+                        "tub",
+                        "packet",
+                        "bag",
+                        "box",
+                        "loaf",
+                        null
+                    ]
+                },
+                "store_section": {
+                    "description": "The aisle, e.g. \"Produce\", \"Meat\", \"Dairy\", \"Pantry\", \"Dry goods\", \"Frozen\", \"Bakery\". Null if unsure.",
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "maxLength": 60
+                },
+                "pantry_basic": {
+                    "description": "True for something the household probably already has (salt, oil, rice); it goes under \"Check you have\".",
+                    "type": "boolean"
+                },
+                "amount_guessed": {
+                    "description": "True when the amount is a guess (a video that never says how much). Flagged for the household to check.",
+                    "type": "boolean"
+                }
+            },
+            "allOf": [
+                {
+                    "if": {
+                        "properties": {
+                            "amount": {
+                                "type": "null"
+                            }
+                        }
+                    },
+                    "then": {
+                        "properties": {
+                            "unit": {
+                                "type": "null"
+                            }
+                        }
+                    },
+                    "else": {
+                        "properties": {
+                            "unit": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                },
+                {
+                    "if": {
+                        "properties": {
+                            "amount_guessed": {
+                                "const": true
+                            }
+                        },
+                        "required": [
+                            "amount_guessed"
+                        ]
+                    },
+                    "then": {
+                        "properties": {
+                            "amount": {
+                                "type": "number"
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "prep_step": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "description",
+                "hours_ahead"
+            ],
+            "properties": {
+                "description": {
+                    "description": "What to do, e.g. \"Soak the beans\".",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255,
+                    "pattern": "\\S"
+                },
+                "hours_ahead": {
+                    "description": "How many hours before dinner it starts: 0 for the night of, 24 for the night before.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 168
+                }
+            }
+        }
+    }
+}

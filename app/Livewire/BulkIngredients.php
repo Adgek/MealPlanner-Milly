@@ -6,6 +6,7 @@ use App\Livewire\Concerns\EditsRows;
 use App\Models\BulkIngredient;
 use App\Planning\BulkPack;
 use App\Settings\HouseholdSettings;
+use App\Vault\RecipeRules;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -50,13 +51,13 @@ class BulkIngredients extends Component
      */
     protected function rules(): array
     {
-        $rules = ['rows' => ['array', 'max:60']];
+        $rules = ['rows' => ['array', 'max:'.RecipeRules::BULK_PACKS_MAX]];
 
         foreach ($this->rows as $index => $row) {
             $rules["rows.{$index}.name"] = [
                 'required',
                 'string',
-                'max:120',
+                'max:'.RecipeRules::BULK_PACK_NAME_MAX,
                 Rule::unique('bulk_ingredients', 'name')->ignore($row['id'] ?? null),
                 $this->notListedTwice(),
             ];

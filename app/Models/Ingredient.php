@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  *
  * @property string $name
  * @property float|null $quantity
+ * @property bool $quantity_guessed
  * @property string|null $unit
  * @property string|null $store_section
  * @property bool $pantry_basic
@@ -26,6 +27,7 @@ class Ingredient extends Model
     protected $fillable = [
         'name',
         'quantity',
+        'quantity_guessed',
         'unit',
         'store_section',
         'pantry_basic',
@@ -38,6 +40,9 @@ class Ingredient extends Model
             // the grocery list adds these up ("1 lb + 1 lb" -> "2 lb").
             'quantity' => 'float',
             'pantry_basic' => 'boolean',
+            // The recipe agent's guess, flagged in the editor until the
+            // household saves the recipe there (MM-29).
+            'quantity_guessed' => 'boolean',
         ];
     }
 

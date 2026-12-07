@@ -2,10 +2,10 @@
 
 namespace App\Livewire\Concerns;
 
-use App\Grocery\AmountLimits;
 use App\Models\Ingredient;
 use App\Models\KitchenProject;
 use App\Models\Recipe;
+use App\Vault\RecipeRules;
 use Closure;
 
 /**
@@ -24,7 +24,10 @@ trait EditsIngredients
      * Amounts are held as strings: a cleared number field arrives as "" and has
      * to stay empty rather than quietly becoming 0.
      *
-     * @var array<int, array{name: string, quantity: string, unit: string, store_section: string, pantry_basic: bool}>
+     * `quantity_guessed` marks an amount a recipe file guessed (MM-29); it is
+     * shown, and cleared by saving.
+     *
+     * @var array<int, array{name: string, quantity: string, unit: string, store_section: string, pantry_basic: bool, quantity_guessed?: bool}>
      */
     public array $ingredients = [];
 
@@ -75,6 +78,8 @@ trait EditsIngredients
                 'unit' => (string) $ingredient->unit,
                 'store_section' => (string) $ingredient->store_section,
                 'pantry_basic' => $ingredient->pantry_basic,
+                // Shown beside the amount until the recipe is saved (MM-29).
+                'quantity_guessed' => $ingredient->quantity_guessed,
             ])
             ->all();
     }
@@ -108,15 +113,15 @@ trait EditsIngredients
     protected function ingredientRules(): array
     {
         return [
-            'ingredients' => ['array', 'max:'.AmountLimits::INGREDIENT_ROWS_MAX],
-            'ingredients.*.name' => ['required', 'string', 'max:120', $this->notAlreadyOnThisList()],
+            'ingredients' => ['array', 'max:'.RecipeRules::INGREDIENT_ROWS_MAX],
+            'ingredients.*.name' => ['required', 'string', 'max:'.RecipeRules::INGREDIENT_NAME_MAX, $this->notAlreadyOnThisList()],
             // Two decimal places, because that is what the column stores: a third
             // would be rounded away without anybody being told. More than zero,
             // because 0.01 is the smallest amount there is and a zero would put a
             // line on the grocery list telling the household to buy none of it.
-            'ingredients.*.quantity' => ['nullable', 'numeric', 'min:0.01', 'max:'.AmountLimits::ENTERED_MAX, 'decimal:0,2'],
-            'ingredients.*.unit' => ['nullable', 'string', 'max:40'],
-            'ingredients.*.store_section' => ['nullable', 'string', 'max:60'],
+            'ingredients.*.quantity' => ['nullable', 'numeric', 'min:'.RecipeRules::AMOUNT_MIN, 'max:'.RecipeRules::AMOUNT_MAX, 'decimal:0,'.RecipeRules::AMOUNT_DECIMALS],
+            'ingredients.*.unit' => ['nullable', 'string', 'max:'.RecipeRules::UNIT_MAX],
+            'ingredients.*.store_section' => ['nullable', 'string', 'max:'.RecipeRules::STORE_SECTION_MAX],
             'ingredients.*.pantry_basic' => ['boolean'],
         ];
     }
@@ -156,6 +161,9 @@ trait EditsIngredients
                 'unit' => trim((string) ($row['unit'] ?? '')),
                 'store_section' => trim((string) ($row['store_section'] ?? '')),
                 'pantry_basic' => (bool) ($row['pantry_basic'] ?? false),
+                // Kept through a refused save so the mark stays on screen; never
+                // written back, since saving is the check (MM-29).
+                'quantity_guessed' => (bool) ($row['quantity_guessed'] ?? false),
             ], $this->ingredients),
             fn (array $row): bool => $row['name'] !== ''
                 || $row['quantity'] !== ''
@@ -198,8 +206,7 @@ trait EditsIngredients
      */
     private function ingredientKey(array $row): string
     {
-        return mb_strtolower(trim((string) ($row['name'] ?? '')))
-            .'|'.mb_strtolower(trim((string) ($row['unit'] ?? '')));
+        return RecipeRules::ingredientKey($row['name'] ?? '', $row['unit'] ?? '');
     }
 
     /**

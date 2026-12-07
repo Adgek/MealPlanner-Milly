@@ -7,6 +7,7 @@ use App\Enums\EffortTier;
 use App\Models\Concerns\Retirable;
 use Carbon\CarbonImmutable;
 use Database\Factories\RecipeFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -23,6 +24,8 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
  * @property CookableBy $cookable_by
  * @property EffortTier $effort_tier
  * @property string|null $kid_off_ramp
+ * @property string|null $source
+ * @property array<int, string>|null $to_check
  * @property CarbonImmutable|null $retired_at
  *
  * @method static RecipeFactory factory($count = null, $state = [])
@@ -39,6 +42,8 @@ class Recipe extends Model
         'cookable_by',
         'effort_tier',
         'kid_off_ramp',
+        'source',
+        'to_check',
     ];
 
     protected function casts(): array
@@ -46,6 +51,10 @@ class Recipe extends Model
         return [
             'cookable_by' => CookableBy::class,
             'effort_tier' => EffortTier::class,
+            // What the household still has to look at after a recipe file
+            // (MM-29): field names, and "amounts" for a guessed amount. Null when
+            // there is nothing, which is what the picker asks.
+            'to_check' => 'array',
             // An instant: when somebody pressed "remove". Stored UTC.
             'retired_at' => 'immutable_datetime',
         ];
@@ -70,6 +79,25 @@ class Recipe extends Model
         static::deleting(function (self $recipe): void {
             $recipe->ingredients()->delete();
         });
+    }
+
+    /**
+     * Whether a recipe file left something for the household to look at, so the
+     * picker leaves it alone until they have saved it in the editor (MM-29).
+     */
+    public function isWaitingToBeChecked(): bool
+    {
+        return $this->to_check !== null && $this->to_check !== [];
+    }
+
+    /**
+     * Recipes with nothing left to check: the ones the picker may draw (MM-29).
+     *
+     * @param  Builder<static>  $query
+     */
+    public function scopeChecked(Builder $query): void
+    {
+        $query->whereNull('to_check');
     }
 
     /**

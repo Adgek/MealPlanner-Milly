@@ -12,7 +12,15 @@
     />
 
     <form wire:submit="save" class="space-y-6 pb-4">
-        <x-form.notices />
+        <x-form.notices :saved="filled($status) && ! $errors->any()" :message="$status" :heading="null" />
+
+        @if ($toCheck !== [])
+            <div role="status" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <span class="font-medium">The recipe file left these for you:</span>
+                {{ \App\Vault\RecipeFile\RecipeFileSaved::fieldList($toCheck) }}. They are marked below.
+                Fill them in and save: until then the picker leaves this recipe out. Saving counts as checked.
+            </div>
+        @endif
 
         @if ($retired)
             <div role="status" class="rounded-lg border border-stone-300 bg-stone-50 px-4 py-3 text-sm text-stone-700">
@@ -35,29 +43,54 @@
             />
 
             <div class="grid gap-4 sm:grid-cols-2">
-                <x-form.select
-                    field="cookableBy"
-                    label="Who can cook it"
-                    :options="$this->cookableByOptions()"
-                    :selected="$cookableBy"
-                    hint="A recipe tagged for one person is never handed to the other on a solo night."
-                />
+                <div>
+                    <x-form.select
+                        field="cookableBy"
+                        label="Who can cook it"
+                        :options="$this->cookableByOptions()"
+                        :selected="$cookableBy"
+                        hint="A recipe tagged for one person is never handed to the other on a solo night."
+                    />
+                    @if ($this->waitsForYou('cookable_by'))
+                        <p class="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">Who can cook it — the file could not know this.</p>
+                    @endif
+                </div>
 
-                <x-form.select
-                    field="effortTier"
-                    label="How much cooking"
-                    :options="$this->effortTierOptions()"
-                    :selected="$effortTier"
-                    hint="Matched against how much time the night has. A 15-minute meal is fine on a long night; the reverse is not."
-                />
+                <div>
+                    <x-form.select
+                        field="effortTier"
+                        label="How much cooking"
+                        :options="$this->effortTierOptions()"
+                        :selected="$effortTier"
+                        hint="Matched against how much time the night has. A 15-minute meal is fine on a long night; the reverse is not."
+                    />
+                    @if ($this->waitsForYou('effort_tier'))
+                        <p class="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">How much cooking — the file could not know this.</p>
+                    @endif
+                </div>
             </div>
 
-            <x-form.textarea
-                field="kidOffRamp"
-                label="Kid off-ramp"
-                rows="3"
-                hint="How to adapt it for the kids: what to pull out early, what to leave off. Shown with the dinner reminder."
-            >{{ $kidOffRamp }}</x-form.textarea>
+            <div>
+                <x-form.textarea
+                    field="kidOffRamp"
+                    label="Kid off-ramp"
+                    rows="3"
+                    hint="How to adapt it for the kids: what to pull out early, what to leave off. Shown with the dinner reminder."
+                >{{ $kidOffRamp }}</x-form.textarea>
+                @if ($this->waitsForYou('kid_off_ramp'))
+                    <p class="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">Kid off-ramp — the file could not know this.</p>
+                @endif
+            </div>
+
+            <x-form.input
+                field="source"
+                label="Where it is from"
+                :value="$source"
+                autocomplete="off"
+                maxlength="{{ \App\Vault\RecipeRules::SOURCE_MAX }}"
+                placeholder="https://… or YouTube: …"
+                hint="Optional. A recipe file fills this in; it is here so you can find the original again."
+            />
         </x-settings-section>
 
         <x-settings-section

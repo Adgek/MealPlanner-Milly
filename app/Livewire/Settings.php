@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
+use App\Enums\NightSelection;
 use App\Enums\Weekday;
 use App\Grocery\GrocerySectionOrder;
 use App\Grocery\IngredientNeed;
@@ -12,16 +13,27 @@ use App\Grocery\StoreWalk;
 use App\Models\CookScheduleNight;
 use App\Models\Ingredient;
 use App\Models\KidBackupFood;
+use App\Models\PlanNight;
+use App\Models\Recipe;
 use App\Planning\BulkPack;
+use App\Planning\CalendarDate;
+use App\Planning\PlanningRules;
 use App\Reminders\AheadOfDinner;
 use App\Settings\HouseholdSettings;
 use App\Settings\TimeOfDay;
+use App\Slack\Exceptions\PlanNotPosted;
+use App\Slack\Exceptions\PlanPostUnconfirmed;
+use App\Slack\Exceptions\SlackNotConfigured;
+use App\Slack\SlackBot;
+use App\Slack\SlackChannel;
+use App\Slack\SlackConnection;
 use Closure;
 use DateTimeZone;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -109,6 +121,13 @@ class Settings extends Component
     public string $varietyLookbackDays = '';
 
     /**
+     * How many times as likely a dinner that splits a bulk pack is (MM-11's
+     * preference, a setting since MM-27). A string for the same reason as the
+     * numbers above.
+     */
+    public string $rawSplitPreference = '';
+
+    /**
      * The most time my partner has when she cooks alone, as an EffortTier value.
      */
     public string $partnerSoloEffortCap = '';
@@ -141,6 +160,34 @@ class Settings extends Component
      * all" could not fit. Cleared by the next edit.
      */
     public ?string $walkNote = null;
+
+    /**
+     * The Slack channel saved here (MM-31), as tidied by SlackChannel. Empty means
+     * the one in .env, which the field shows as its placeholder; it stays empty on
+     * save, so it keeps following .env (MM-31 review, B2).
+     */
+    public string $slackChannel = '';
+
+    /**
+     * Whether Slack is working, as SlackConnection::toArray(). Null until it is
+     * known: a token that cannot work is said on opening, with no call; a token
+     * that might is checked by Slack once the page has drawn (wire:init), so the
+     * page never waits on Slack.
+     *
+     * Locked: only Slack's answer, on the server, may say Slack is connected.
+     *
+     * @var array<string, mixed>|null
+     */
+    #[Locked]
+    public ?array $slackStatus = null;
+
+    /**
+     * What the last test post did: ['ok' => bool, 'message' => string].
+     *
+     * @var array{ok: bool, message: string}|null
+     */
+    #[Locked]
+    public ?array $slackTestPost = null;
 
     /**
      * Whether the last action saved. Drives the confirmation banner, and is
@@ -192,9 +239,12 @@ class Settings extends Component
         $this->lowFreezerStashPortions = (string) HouseholdSettings::lowFreezerStashPortions();
         $this->defaultThawLeadTimeHours = (string) HouseholdSettings::defaultThawLeadTimeHours();
         $this->varietyLookbackDays = (string) HouseholdSettings::varietyLookbackDays();
+        $this->rawSplitPreference = (string) HouseholdSettings::rawSplitPreference();
         $this->partnerSoloEffortCap = HouseholdSettings::partnerSoloEffortCap()->value;
         $this->freezerMealsOnSoloOrChaosNightsOnly = HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly();
         $this->storeSectionOrder = HouseholdSettings::storeSectionOrder();
+        $this->slackChannel = HouseholdSettings::savedSlackChannel();
+        $this->slackStatus = SlackBot::setUpProblem()?->toArray();
     }
 
     /**
@@ -208,6 +258,10 @@ class Settings extends Component
 
         if ($property === 'storeSectionOrder' || str_starts_with($property, 'storeSectionOrder.')) {
             $this->storeSectionOrder = StoreWalk::rows($this->storeSectionOrder);
+        }
+
+        if ($property === 'slackChannel') {
+            $this->slackTestPost = null;
         }
     }
 
@@ -265,6 +319,17 @@ class Settings extends Component
             // months the dial stops meaning anything for a weekly vault: every
             // recipe would still be "recent" by the time it came round again.
             'varietyLookbackDays' => ['required', 'integer', 'min:0', 'max:90'],
+
+            // A multiple of a dinner's tickets (MM-27). 1 is no preference, and
+            // there is nothing lower: 0 would make a pair less likely than any
+            // other dinner, which nobody asked for. Past 50 a pair is all but
+            // certain whenever one fits.
+            'rawSplitPreference' => [
+                'required',
+                'integer',
+                'min:'.PlanningRules::LEAST_RAW_SPLIT_PREFERENCE,
+                'max:'.PlanningRules::MOST_RAW_SPLIT_PREFERENCE,
+            ],
             'partnerSoloEffortCap' => ['required', Rule::in($this->valuesOf(EffortTier::class))],
             // Required, so a posted null is refused rather than read as yes.
             'freezerMealsOnSoloOrChaosNightsOnly' => ['required', 'boolean'],
@@ -273,7 +338,13 @@ class Settings extends Component
             // real one. StoreWalk::MOST_SECTIONS (40) is more aisles than any
             // store the household walks.
             'storeSectionOrder' => ['array', 'max:'.StoreWalk::MOST_SECTIONS],
-            'storeSectionOrder.*' => ['string', 'max:60', $this->walkedOnce()],
+            // Every row is a string by now (StoreWalk::rows() on each update), so
+            // a `string` rule here could never fail; MM-27 took it out.
+            'storeSectionOrder.*' => ['max:60', $this->walkedOnce()],
+
+            // Empty is allowed: it means the channel in .env (MM-31). Like the walk's
+            // rows, the property is a string, so only its shape is checked.
+            'slackChannel' => [$this->aSlackChannel()],
         ];
     }
 
@@ -343,13 +414,17 @@ class Settings extends Component
             'varietyLookbackDays.min' => 'That cannot be negative. Use 0 to stop caring how recently a dinner was cooked.',
             'varietyLookbackDays.max' => 'Past three months nothing is recent any more. Use 90 days or fewer.',
 
+            'rawSplitPreference.required' => 'Say how strongly to prefer dinners that share a bulk pack. Use 1 for no preference.',
+            'rawSplitPreference.integer' => 'Give it as a whole number of times.',
+            'rawSplitPreference.min' => '1 means no preference; there is nothing lower. Use 1 to stop preferring a pair.',
+            'rawSplitPreference.max' => 'Past '.PlanningRules::MOST_RAW_SPLIT_PREFERENCE.' a pair is all but certain anyway. Use '.PlanningRules::MOST_RAW_SPLIT_PREFERENCE.' or fewer.',
+
             'partnerSoloEffortCap.*' => 'Pick how much time '.$this->partnerName().' has on her own.',
 
             'freezerMealsOnSoloOrChaosNightsOnly.*' => 'Say whether the freezer is kept for solo and 15-minute nights.',
 
             'storeSectionOrder.array' => 'The walk round the store is a list of sections.',
             'storeSectionOrder.max' => 'That is more sections than a store has. Keep it to '.StoreWalk::MOST_SECTIONS.'.',
-            'storeSectionOrder.*.string' => 'Give every section a name.',
             'storeSectionOrder.*.max' => 'Keep a section’s name to 60 characters or fewer.',
         ];
     }
@@ -367,6 +442,8 @@ class Settings extends Component
 
         $this->tidyInput();
         $this->validate();
+
+        $channelBefore = HouseholdSettings::slackChannel();
 
         DB::transaction(function (): void {
             HouseholdSettings::set(HouseholdSettings::KEY_COOK_NAMES, [
@@ -398,15 +475,19 @@ class Settings extends Component
             HouseholdSettings::set(HouseholdSettings::KEY_LOW_FREEZER_STASH_PORTIONS, (int) $this->lowFreezerStashPortions);
             HouseholdSettings::set(HouseholdSettings::KEY_DEFAULT_THAW_LEAD_TIME_HOURS, (int) $this->defaultThawLeadTimeHours);
             HouseholdSettings::set(HouseholdSettings::KEY_VARIETY_LOOKBACK_DAYS, (int) $this->varietyLookbackDays);
+            HouseholdSettings::set(HouseholdSettings::KEY_RAW_SPLIT_PREFERENCE, (int) $this->rawSplitPreference);
             HouseholdSettings::set(HouseholdSettings::KEY_PARTNER_SOLO_EFFORT_CAP, $this->partnerSoloEffortCap);
             HouseholdSettings::set(
                 HouseholdSettings::KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY,
                 (bool) $this->freezerMealsOnSoloOrChaosNightsOnly,
             );
             HouseholdSettings::set(HouseholdSettings::KEY_STORE_SECTION_ORDER, array_values($this->storeSectionOrder));
+            HouseholdSettings::set(HouseholdSettings::KEY_SLACK_CHANNEL, $this->slackChannel);
 
             $this->saveTheWeek();
         });
+
+        $this->staleSlackStatusFor($channelBefore);
 
         $this->saved = true;
     }
@@ -538,13 +619,20 @@ class Settings extends Component
 
     /**
      * Every section the grocery list can show, as the household's recipes and
-     * projects spell them: what they would otherwise have to remember. Kid
-     * backup is the section the off-ramp foods go under (MM-7), and they are on
-     * every list.
+     * kitchen projects spell them (MM-12 put a project's ingredients on the
+     * list): what they would otherwise have to remember. Kid backup is the
+     * section the off-ramp foods go under (MM-7), and they are on every list.
      *
      * A pantry basic is listed under "Check you have" at the end, whatever its
      * section says, so a section only pantry basics use is never walked to and
-     * is not offered.
+     * is not offered. Nor is one only a retired recipe uses, unless a night still to
+     * come holds that recipe (a lock keeps a retired dinner, MM-15): otherwise it is
+     * never planned again, so its aisle never reaches a list (MM-27 and its review).
+     *
+     * Distinct byte for byte, not under the column's collation: MySQL's
+     * `utf8mb4_unicode_ci` calls "Épicerie" and "Epicerie" one value, and the list
+     * (MergeKey) calls them two headings. GrocerySectionOrder::unnamed() then
+     * folds them the list's way (MM-27).
      *
      * @return array<int, string>
      */
@@ -555,7 +643,15 @@ class Settings extends Component
             ->where('pantry_basic', false)
             ->whereNotNull('store_section')
             ->where('store_section', '!=', '')
-            ->distinct()
+            ->where(fn ($query) => $query
+                ->where('ingredientable_type', '!=', (new Recipe)->getMorphClass())
+                ->orWhereIn('ingredientable_id', Recipe::query()->inTheVault()->select('id'))
+                ->orWhereIn('ingredientable_id', PlanNight::query()
+                    ->where('date', '>=', CalendarDate::today(HouseholdSettings::timeZone())->toDateString())
+                    ->where('selection', NightSelection::Recipe)
+                    ->whereNotNull('recipe_id')
+                    ->select('recipe_id')))
+            ->selectRaw('distinct store_section collate utf8mb4_bin as store_section')
             ->pluck('store_section')
             ->all();
 
@@ -593,7 +689,7 @@ class Settings extends Component
     }
 
     /**
-     * The picker's three dials as one line, in the household's words, read off
+     * The picker's four dials as one line, in the household's words, read off
      * the form so it changes as they type.
      */
     public function pickerSummary(): string
@@ -618,6 +714,14 @@ class Settings extends Component
         $parts[] = filter_var($this->freezerMealsOnSoloOrChaosNightsOnly, FILTER_VALIDATE_BOOL)
             ? 'Freezer meals are kept for '.$partner.'’s solo nights and 15-minute nights'
             : 'A freezer meal can come up on any night';
+
+        $preference = filter_var($this->rawSplitPreference, FILTER_VALIDATE_INT);
+
+        if ($preference !== false && $preference >= PlanningRules::LEAST_RAW_SPLIT_PREFERENCE) {
+            $parts[] = $preference === 1
+                ? 'A dinner that shares a bulk pack draws like any other'
+                : 'A dinner that shares a bulk pack with another is '.$preference.' times as likely';
+        }
 
         return implode(' · ', $parts);
     }
@@ -733,6 +837,141 @@ class Settings extends Component
         return implode(' · ', array_column($trips, 'trip'));
     }
 
+    /**
+     * Ask Slack whether the token works and the bot is in the channel (MM-31).
+     * Runs once the page has drawn, and again from "Check connection". A token
+     * that cannot work is not sent anywhere.
+     */
+    public function checkSlack(SlackBot $slack): void
+    {
+        $this->slackStatus = $slack->check()->toArray();
+    }
+
+    /**
+     * Post a short message to the channel the plan goes to, through SlackBot like
+     * every post, and say what happened (MM-31).
+     *
+     * It goes to the saved channel, because that is the one being tested. One
+     * typed and not saved yet waits for Save rather than being tried on the side.
+     */
+    public function sendSlackTestPost(SlackBot $slack): void
+    {
+        $this->slackTestPost = null;
+
+        $notSetUp = SlackBot::setUpProblem();
+
+        if ($notSetUp !== null) {
+            $this->slackTestPost = ['ok' => false, 'message' => 'No test post was sent. '.$notSetUp->headline];
+
+            return;
+        }
+
+        $typed = SlackChannel::tidy($this->slackChannel);
+        $saved = HouseholdSettings::slackChannel();
+
+        if (($typed === '' ? HouseholdSettings::slackChannelFromEnv() : $typed) !== $saved) {
+            $this->slackTestPost = [
+                'ok' => false,
+                'message' => 'Save the settings first. The test post goes where the plan goes, and that is '
+                    .($saved === '' ? 'nowhere yet' : $saved).' until the new channel is saved.',
+            ];
+
+            return;
+        }
+
+        try {
+            $slack->testPost(
+                'This is a test post from MealPlanner Milly’s Settings page. '
+                .'The plan comes to this channel the evening before each shop, and the reminders through the day.'
+            );
+        } catch (SlackNotConfigured|PlanNotPosted|PlanPostUnconfirmed $failure) {
+            $this->slackTestPost = ['ok' => false, 'message' => $failure->getMessage()];
+
+            return;
+        }
+
+        $this->slackTestPost = [
+            'ok' => true,
+            'message' => 'Sent. Look in '.$saved.' for the test post: if it is there, the plan and the reminders will land there too.',
+        ];
+    }
+
+    /**
+     * What the status said about the bot and the channel was about the old one, once
+     * another is saved. Say so rather than calling Slack from Save, which must work
+     * with Slack down.
+     */
+    private function staleSlackStatusFor(string $channelBefore): void
+    {
+        $channel = HouseholdSettings::slackChannel();
+        $status = $this->slackConnection();
+
+        if ($channel === $channelBefore || $status === null || ! $status->connected()) {
+            return;
+        }
+
+        $this->slackStatus = $status->withChannel(null, $channel === ''
+            ? 'No channel is set now: name it below.'
+            : 'The channel is now '.$channel.'. Press Check connection to see whether the bot is in it.')->toArray();
+    }
+
+    /**
+     * The status, as the page draws it, or null before Slack has answered.
+     */
+    public function slackConnection(): ?SlackConnection
+    {
+        return $this->slackStatus === null ? null : SlackConnection::fromArray($this->slackStatus);
+    }
+
+    /**
+     * What the channel field is, and what clearing it does: the .env channel is the
+     * fallback only (MM-31).
+     */
+    public function slackChannelHint(): string
+    {
+        $fromEnv = HouseholdSettings::slackChannelFromEnv();
+
+        return 'Where the plan and the reminders go: the name as Slack shows it, like #meal-plan, or the channel’s ID. '
+            .'The bot has to be in it: in Slack, open the channel and type /invite @ and the bot’s name. '
+            .'Left empty, they go to SLACK_BOT_USER_DEFAULT_CHANNEL in .env, '
+            .($fromEnv !== ''
+                ? 'which is '.$fromEnv.'.'
+                : 'which is empty. (Quote it there, as in "#meal-plan": an unquoted # starts a comment in .env.)');
+    }
+
+    /**
+     * The field's placeholder: the .env channel it falls back to, or an example.
+     */
+    public function slackChannelPlaceholder(): string
+    {
+        return HouseholdSettings::slackChannelFromEnv() ?: '#meal-plan';
+    }
+
+    /**
+     * When Slack hears from the app, read off the form so it follows the times as
+     * they are typed. A pointer to "When things happen", not a second copy of it.
+     */
+    public function slackTimings(): string
+    {
+        $parts = [];
+
+        if (TimeOfDay::isValid($this->planPostTime)) {
+            $parts[] = 'the plan at '.TimeOfDay::label($this->planPostTime).' the evening before each shop';
+        }
+
+        if (TimeOfDay::isValid($this->prepReminderTime)) {
+            $parts[] = 'what to start ahead at '.TimeOfDay::label($this->prepReminderTime);
+        }
+
+        if (TimeOfDay::isValid($this->dailyDinnerReminderTime)) {
+            $parts[] = 'tonight’s dinner at '.TimeOfDay::label($this->dailyDinnerReminderTime);
+        }
+
+        $parts[] = 'and the shop and the prep block at their own times';
+
+        return ucfirst(implode(', ', $parts)).'.';
+    }
+
     public function render(): View
     {
         return view('livewire.settings');
@@ -790,8 +1029,11 @@ class Settings extends Component
         $this->lowFreezerStashPortions = trim($this->lowFreezerStashPortions);
         $this->defaultThawLeadTimeHours = trim($this->defaultThawLeadTimeHours);
         $this->varietyLookbackDays = trim($this->varietyLookbackDays);
+        $this->rawSplitPreference = trim($this->rawSplitPreference);
 
         $this->storeSectionOrder = StoreWalk::tidy(StoreWalk::rows($this->storeSectionOrder));
+
+        $this->slackChannel = SlackChannel::tidy($this->slackChannel);
     }
 
     /**
@@ -837,8 +1079,30 @@ class Settings extends Component
         return function (string $attribute, mixed $value, Closure $fail): void {
             $index = (int) substr($attribute, strrpos($attribute, '.') + 1);
 
+            // The pantry basics' heading is always last (MM-7), so naming it on the
+            // walk would change nothing (MM-27).
+            if (StoreWalk::hasAFixedPlace((string) $value)) {
+                $fail('“'.$value.'” is always last on the list: it is what to look for at home, not an aisle.');
+
+                return;
+            }
+
             if (array_key_exists($index, StoreWalk::repeats($this->storeSectionOrder))) {
                 $fail('“'.$value.'” is already on your walk. Keep it once.');
+            }
+        };
+    }
+
+    /**
+     * A channel Slack could have (MM-31): one word, or a channel id.
+     */
+    private function aSlackChannel(): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail): void {
+            $problem = SlackChannel::problemWith(SlackChannel::tidy(is_string($value) ? $value : ''));
+
+            if ($problem !== null) {
+                $fail($problem);
             }
         };
     }

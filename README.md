@@ -27,8 +27,14 @@ Working today:
   block, dinner time, the plan-post, dinner-reminder and prep-reminder times, the time zone, the raw-split fridge
   life, the low-stash warning and the thaw time a new freezer meal starts with (MM-25) — and how the picker leans (MM-22): how soon a
   favourite comes back round, how much time she has on her own, whether the freezer
-  is kept for her solo nights and 15-minute nights, and the household's walk round
+  is kept for her solo nights and 15-minute nights, how strongly two dinners that share a
+  bulk pack are preferred (MM-27; 1 means not at all), and the household's walk round
   the store, which the grocery list follows.
+- **Slack, from Settings** (MM-31): Settings → Slack says whether the bot is connected
+  (*"Connected as milly to the Krebs Kitchen workspace"*, or *"Token rejected"* /
+  *"Slack unreachable"* / which `.env` line to add), lets you change the channel the plan
+  and reminders go to, and sends a test post. The bot token stays in `.env` and is never
+  shown. Not yet tried with the household's real token and channel.
 - **The vault and the inventories**: **Recipes** (`/recipes`) for the recipes, their
   ingredients, their upstream prep and their bulk packs; **Kitchen** (`/kitchen`) for
   the recurring projects and the freezer stash; **Kid foods** (`/kid-foods`) for the
@@ -84,7 +90,9 @@ Working today:
   tomorrow ("Soak the beans — start by 6:00 pm, for Chili tomorrow"); the next shop and
   prep block; the projects on that prep block, done or not, and the freezer stash. Nothing to tap and nothing
   to sign in to: it redraws itself every 30 seconds, rolls over to the new day at
-  midnight, and reloads itself if the app was down. Open it on the tablet in the
+  midnight, and reloads itself if the app was down — and says "Last updated …" when it
+  has not been able to reach the app for a while (MM-27). The frozen half of a split pack
+  shows the day before, under prep, to move to the fridge. Open it on the tablet in the
   browser's full-screen or kiosk mode with the screen set to stay awake. Not yet tried on
   the real tablet.
 - **Running it at home** (MM-10): a home deploy that is on the home wifi only and comes
@@ -95,8 +103,9 @@ Working today:
   Choosing the machine, giving it its address, the alert service and where the backups
   go are the household's: see [Running it at home](#running-it-at-home).
 - **The daily reminders in Slack** (MM-13): every morning at 8:00, what has to be
-  started ahead ("Soak the beans — Start by 6:00 pm today · for Chili tomorrow", and the
-  freezer meal to move to the fridge for tomorrow's dinner); at the shop's time, which
+  started ahead ("Soak the beans — Start by 6:00 pm today · for Chili tomorrow", the
+  freezer meal to move to the fridge for tomorrow's dinner, and the frozen half of a split
+  bulk pack, MM-27); at the shop's time, which
   nights the list buys for and the kitchen projects on it; at the prep block, what is on
   it and which freezer meals are running low; and at 3:00 pm, tonight's dinner, who is
   cooking and the kid off-ramp. The times are on the Settings page. Each goes out once,
@@ -207,12 +216,21 @@ nothing was sent, and the next minute tries again.
    `chat:write` bot scope. Install it to the workspace and copy the **Bot User OAuth
    Token**, which starts with `xoxb-`.
 2. In Slack, invite the bot to the household channel: `/invite @` followed by the bot's name.
-3. In `.env`, paste the token into `SLACK_BOT_USER_OAUTH_TOKEN`, and name the channel in
-   `SLACK_BOT_USER_DEFAULT_CHANNEL`. **Quote the channel**, as in `"#meal-plan"`: an
-   unquoted `#` starts a comment in `.env`, and the channel would be read as empty.
+3. In `.env`, paste the token into `SLACK_BOT_USER_OAUTH_TOKEN`. The token stays there:
+   no page shows or edits it.
+4. Open **Settings → Slack** (`/settings#slack`). It says *"Connected as … to the …
+   workspace"*, or what is wrong and how to fix it. Name the channel there and **Save
+   settings**, then **Send a test post** and look for it in the channel.
 
 Laravel reads `.env` on each run, so nothing needs restarting. Until the token is real,
-every command that would post says so in one sentence and sends nothing.
+every command that would post says so in one sentence and sends nothing, and the Settings
+page says which `.env` line to add.
+
+The channel in `.env`, `SLACK_BOT_USER_DEFAULT_CHANNEL`, is only the fallback (MM-31):
+while the Channel field on the Settings page is empty, the posts go there, and the field
+shows it greyed out. A channel typed into the field and saved wins from then on; empty the
+field and save to follow `.env` again. If you use it, **quote it**, as in `"#meal-plan"`:
+an unquoted `#` starts a comment in `.env`, and the channel would be read as empty.
 
 **Trying it.** `--dry-run` prints the post exactly as it would be sent, and needs no token.
 `--now` sends the next window's plan at once, and `--shopping-date=YYYY-MM-DD` sends the
@@ -466,8 +484,9 @@ backup.
 The secrets live in `.env` and nowhere else: never commit it, and don't paste it into a
 chat.
 
-- **The Slack bot token, the channel, the ping URLs:** edit `.env`. They are read on
-  every run, so nothing needs restarting.
+- **The Slack bot token, the ping URLs:** edit `.env`. They are read on every run, so
+  nothing needs restarting. Settings → Slack → **Check connection** says whether the new
+  token works. (The Slack channel is on the Settings page since MM-31.)
 - **A database password.** MySQL reads `DB_PASSWORD` and `DB_ROOT_PASSWORD` only when its
   volume is new, so editing `.env` alone locks the app out. Change it in MySQL first; the
   script asks for the new one twice, so it is never in your shell history:

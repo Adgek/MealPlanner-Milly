@@ -42,18 +42,41 @@ final class WindowPicker
      *                                                bulk pack inside its fridge life
      *                                                (MM-11); left out, every night is
      *                                                drawn on its own, as MM-6 did
+     * @param  array<int, PlannedMeal>  $keptMeals  the kept nights' recipes as the nights
+     *                                              hold them, packs included (MM-27). A
+     *                                              locked night can hold a recipe the
+     *                                              household has since retired, which the
+     *                                              pool no longer knows; its beef is still
+     *                                              bought, so the draw has to pair with
+     *                                              it. A kept recipe not given here is
+     *                                              looked up in the pool, as before
      * @return array<int, Pick> one per night given, in date order
      */
-    public function pick(array $briefs, MealPool $pool, SeededRandom $random, array $keep = [], ?DateTimeInterface $shoppingDate = null): array
-    {
+    public function pick(
+        array $briefs,
+        MealPool $pool,
+        SeededRandom $random,
+        array $keep = [],
+        ?DateTimeInterface $shoppingDate = null,
+        array $keptMeals = [],
+    ): array {
         $window = $shoppingDate === null ? null : new WindowMeals($shoppingDate);
+        $kept = [];
 
-        foreach ($keep as $kept) {
-            if (($key = $kept->mealKey()) !== null) {
+        foreach ($keptMeals as $meal) {
+            $kept[$meal->date->toDateString().' '.$meal->recipe->id] = $meal;
+        }
+
+        foreach ($keep as $pick) {
+            if (($key = $pick->mealKey()) !== null) {
                 $pool->markUsed($key);
             }
 
-            $window = $this->withMeal($window, $pool, $kept);
+            $meal = $pick->recipeId === null ? null : ($kept[$pick->night->date->toDateString().' '.$pick->recipeId] ?? null);
+
+            $window = $window !== null && $meal !== null
+                ? $window->with($meal)
+                : $this->withMeal($window, $pool, $pick);
         }
 
         $picks = [];
@@ -69,8 +92,9 @@ final class WindowPicker
 
     /**
      * The window with one more night's recipe on it, so the nights after it can
-     * pair with it. A freezer meal, a night off and a recipe no longer in the vault
-     * carry no packs the pool knows of, and add nothing.
+     * pair with it. A freezer meal and a night off carry no packs, and add nothing;
+     * nor does a recipe the pool does not know, which is why a kept night's recipe
+     * is handed in as $keptMeals instead.
      */
     private function withMeal(?WindowMeals $window, MealPool $pool, Pick $pick): ?WindowMeals
     {

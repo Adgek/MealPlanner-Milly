@@ -253,6 +253,30 @@ it('carries the raw-split note the plan page shows, apart from the household’s
     );
 });
 
+it('sends the thaw for the frozen half of a raw split in the prep reminder the day before', function () {
+    // MM-27: MM-11's "Thaw it the night before" used to reach Slack only in that
+    // night's own dinner reminder, too late to do it.
+    $beef = BulkIngredient::factory()->create(['name' => 'Ground beef', 'fridge_life_days' => 2]);
+    $bulgogi = Recipe::factory()->create(['name' => 'Beef Bulgogi', 'cookable_by' => CookableBy::Both, 'effort_tier' => EffortTier::Workhorse30]);
+    $soup = Recipe::factory()->create(['name' => 'Lentil soup', 'cookable_by' => CookableBy::Both, 'effort_tier' => EffortTier::Workhorse30]);
+    $tacos = Recipe::factory()->create(['name' => 'White Boy Tacos', 'cookable_by' => CookableBy::Both, 'effort_tier' => EffortTier::Workhorse30]);
+    $bulgogi->bulkIngredients()->attach($beef);
+    $tacos->bulkIngredients()->attach($beef);
+    aPlannedWindowOf($bulgogi, $soup, $tacos);
+
+    theKitchenClockSays('2026-01-12 08:00');
+    remindRun();
+    expect(slackTexts())->toBe([]);
+
+    theKitchenClockSays('2026-01-13 08:00');
+    remindRun();
+
+    expect(slackTexts())->toBe([
+        "Prep to start, Tue 13 Jan\n"
+        .'• Ground beef: move the frozen half from the freezer to the fridge — Start by 6:00 pm today · for White Boy Tacos tomorrow',
+    ]);
+});
+
 it('reminds at the shop’s time what the list buys for, projects included', function () {
     theRemindersWeek();
 
@@ -405,6 +429,22 @@ it('prints what is due with --dry-run, and claims and sends nothing', function (
         ->and($output)->toContain('Tonight, Tue 13 Jan: Frozen minestrone (from the freezer)')
         ->and(ReminderPost::count())->toBe(0)
         ->and(slackTexts())->toBe([]);
+});
+
+it('sends the reminders to the channel saved on the Settings page (MM-31)', function () {
+    theRemindersWeek();
+    HouseholdSettings::set(HouseholdSettings::KEY_SLACK_CHANNEL, '#dinner-crew');
+
+    theKitchenClockSays('2026-01-12 15:00');
+    [$status, $output] = remindRun(['--kind' => 'dinner', '--date' => '2026-01-12']);
+
+    expect($status)->toBe(0)
+        ->and($output)->toContain('to #dinner-crew');
+
+    Http::assertSent(fn (Request $request) => $request->url() === SlackBot::ENDPOINT
+        && $request['channel'] === '#dinner-crew'
+        && str_starts_with($request['text'], 'Tonight, Mon 12 Jan'));
+    Http::assertNotSent(fn (Request $request) => $request['channel'] === POST_CHANNEL);
 });
 
 it('reads the reminder times from Settings', function () {

@@ -102,7 +102,7 @@ final class ReminderMessage
         foreach ($items as $item) {
             $when = $item->startBy->format('g:i a').' '.self::dayFrom($item->day(), $day);
 
-            $lines[] = $item->startBy->lessThan($at)
+            $lines[] = $item->isOverdueAt($at)
                 ? sprintf('• %s — Overdue: it should have started by %s · %s', $item->what(), $when, $item->forWhat($day))
                 : sprintf('• %s — Start by %s · %s', $item->what(), $when, $item->forWhat($day));
         }

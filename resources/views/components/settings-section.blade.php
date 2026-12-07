@@ -5,7 +5,7 @@
 --}}
 @props(['title', 'description' => null])
 
-<section class="rounded-lg border border-stone-200 bg-white p-4 sm:p-6">
+<section {{ $attributes->merge(['class' => 'scroll-mt-4 rounded-lg border border-stone-200 bg-white p-4 sm:p-6']) }}>
     <h2 class="text-base font-semibold text-stone-900">{{ $title }}</h2>
 
     @if ($description)

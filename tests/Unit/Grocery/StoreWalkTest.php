@@ -64,3 +64,13 @@ it('leaves a row being typed exactly as it is', function () {
     // Unlike tidy(): rows do not close up or trim under a thumb mid-edit.
     expect(StoreWalk::rows(['Produce', '', ' Meat ']))->toBe(['Produce', '', ' Meat ']);
 });
+
+it('knows the one name the list keeps a fixed place for (MM-27)', function () {
+    // "Check you have" is not an aisle: it is the pantry basics, always last
+    // (MM-7). "Other" is the home of lines with no section, and the walk does
+    // move it (GrocerySectionOrderTest), so it is an aisle like any other.
+    expect(StoreWalk::hasAFixedPlace('Check you have'))->toBeTrue()
+        ->and(StoreWalk::hasAFixedPlace('  check YOU have '))->toBeTrue()
+        ->and(StoreWalk::hasAFixedPlace('Other'))->toBeFalse()
+        ->and(StoreWalk::hasAFixedPlace('Produce'))->toBeFalse();
+});

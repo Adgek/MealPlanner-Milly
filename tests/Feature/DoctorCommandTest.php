@@ -2,6 +2,7 @@
 
 use App\Backup\BackupName;
 use App\Models\ShoppingDayPost;
+use App\Settings\HouseholdSettings;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
@@ -109,4 +110,41 @@ it('says when the off-machine folder has no marker, and makes no folder that is 
     Artisan::call('milly:doctor');
 
     expect(Artisan::output())->toContain('has no .milly-backup-target file');
+});
+
+it('checks the Slack channel saved on the Settings page, not only the one in .env (MM-31)', function () {
+    config(['services.slack.notifications.channel' => '']);
+
+    Artisan::call('milly:doctor');
+    expect(Artisan::output())->toContain('No Slack channel is set. Name the household channel on the Settings page');
+
+    HouseholdSettings::set(HouseholdSettings::KEY_SLACK_CHANNEL, '#dinner-crew');
+
+    Artisan::call('milly:doctor');
+    expect(Artisan::output())->not->toContain('No Slack channel is set');
+});
+
+it('keeps going when the database cannot be read, and checks the channel in .env (MM-31 review)', function () {
+    // The household's database is down, or its password no longer matches: every
+    // read of a setting fails. The test's own connection is left alone.
+    config([
+        'database.connections.broken' => array_merge(
+            config('database.connections.mysql_testing'),
+            ['database' => 'no_such_database_test'],
+        ),
+        'database.default' => 'broken',
+    ]);
+
+    $status = Artisan::call('milly:doctor');
+    $output = Artisan::output();
+
+    expect($status)->toBe(1)
+        ->and($output)->toContain('Could not read the Slack channel from Settings, so this checked the one in .env, #meal-plan')
+        ->and($output)->not->toContain('No Slack channel is set')
+        // The sections after Slack still ran.
+        ->and($output)->toContain('Missed-post check')
+        ->and($output)->toContain('milly-2026-01-11-033000.sql.gz');
+
+    // Back to the test's own database, which RefreshDatabase rolls back.
+    config(['database.default' => 'mysql_testing']);
 });

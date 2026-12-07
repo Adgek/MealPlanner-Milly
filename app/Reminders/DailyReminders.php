@@ -210,7 +210,7 @@ final class DailyReminders
         }
 
         $items = array_values(array_filter(
-            array_merge(...array_values((new PrepReminders($rule))->dueOn(...$days))),
+            array_merge(...array_values((new PrepReminders($rule, $this->planner()))->dueOn(...$days))),
             fn (DueAhead $item) => $item->startBy->greaterThanOrEqualTo($from)
                 && $item->startBy->lessThan($until)
                 && $rule->dinnerOn($item->task->night)->greaterThan($at),

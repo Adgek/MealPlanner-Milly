@@ -542,7 +542,7 @@ flowchart TD
     any -- no --> nf["Nothing fits<br/>the counts are stored as pick_reason<br/>and worded later with the cook's name"]
     any -- yes --> w["Weight each candidate<br/>1 + days since last cooked, up to the lookback<br/>never cooked = the maximum<br/>a freezer meal's last cooked = the last night a portion was spent on (MM-18)"]
     w --> bend{"Would a recipe split a bulk pack<br/>with a dinner on the window? (MM-11)"}
-    bend -- "inside the fridge life" --> boost["x PAIR_PREFERENCE (10)"]
+    bend -- "inside the fridge life" --> boost["x raw_split_preference<br/>(a setting, 10 to start; 1 = none, MM-27)"]
     bend -- "past it, and another recipe fits" --> drop["Left out of the draw"]
     bend -- "no" --> same["Unchanged"]
     boost & drop & same --> scale["Freezer weights scaled so the<br/>stash's share of the draw is unchanged"]
@@ -786,7 +786,10 @@ flowchart TD
     board --> today["today = CalendarDate::in(now, time_zone)<br/>the kitchen's date, not UTC's"]
     board --> nights[("plan_nights, today → today + 9<br/>+ recipe.prepSteps, freezerItem<br/>4 queries")]
     nights --> cards["NightCardBuilder::for(night, Pick)<br/>the same card /plan and the Slack post use"]
-    nights --> tasks["PrepReminders::tasksFrom()<br/>prep steps and thaws as AheadTasks"]
+    nights --> splits[("MealPlanner::splitsAcross(nights)<br/>1 query, +4 when a dinner has a pack (MM-11)")]
+    splits --> cards
+    splits --> tasks
+    nights --> tasks["PrepReminders::tasksFrom(nights, splits)<br/>prep steps, thaws, and the frozen half<br/>of a raw split (MM-27) as AheadTasks"]
     tasks --> due["AheadOfDinner::dueOn(tasks, day)<br/>dinner_time − lead hours, on the kitchen clock"]
     board --> blocks["NextBlocks<br/>next shop, next prep block, from Settings"]
     blocks --> nextplan[("plans + its nights<br/>for the next shop: 2 queries")]
@@ -799,10 +802,12 @@ flowchart TD
     stash --> view
 ```
 
-- **Nine queries a refresh, whatever the data.** Settings (1), the nights and what hangs
-  off them (4), the next shop's plan and its nights (2), projects with their place on the
-  next prep block (1, MM-12), the stash (1). Whether the block's shop is planned is read
-  off the nights already loaded.
+- **At most nine queries a refresh, whatever the data** (MM-27 corrected "nine"). Settings
+  (1), the nights and what hangs off them (up to 4: an eager load no night needs is
+  skipped), the next shop's plan and its nights (2), projects with their place on the
+  next prep block (1, MM-12), the stash (1); then MM-11's "does any dinner have a pack?"
+  (1), and four more only when one does. On a real poll the database session adds its read
+  and write. Whether the block's shop is planned is read off the nights already loaded.
   None of them grows with the vault, the history or the number of plans;
   `KitchenDashboardTest` counts them against a year of data.
 - **The rules are plain classes**, unit-tested with no database: `AheadOfDinner` (which
@@ -812,7 +817,11 @@ flowchart TD
 - **The kiosk layout recovers by itself.** A poll answered with an error is swallowed
   (no "page expired" box, no error modal), and the page asks for itself every 30
   seconds until the app answers, then reloads. A poll that cannot reach the app at all
-  is left to the next poll.
+  is left to the next poll. After three failed polls in a row (or that long with none
+  getting through) the board shows its hidden "Last updated 9:38 am" bar (MM-27). A
+  reload while the app cannot answer gets `errors/kiosk-outage.blade.php` (through
+  `errors/500` and `503`, `/dashboard` only), which does the same asking and reloading on
+  its own.
 
 ## 9. The daily reminders
 

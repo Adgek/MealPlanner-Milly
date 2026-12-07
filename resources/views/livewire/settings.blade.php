@@ -169,6 +169,7 @@
         </x-settings-section>
 
         <x-settings-section
+            id="when-things-happen"
             title="When things happen"
             description="Every time on this page is a time on the kitchen clock. The app stores instants in UTC and renders them in the zone below, so these stay right across a time change."
         >
@@ -215,6 +216,89 @@
             </div>
         </x-settings-section>
 
+        {{-- MM-31: is Slack working, where it posts, and a test post. The token stays in .env. --}}
+        <x-settings-section
+            id="slack"
+            title="Slack"
+            description="The plan and the reminders go to the household's Slack channel. The bot token that lets the app post lives in .env on the machine, not here, and this page never shows it."
+        >
+            @php($slack = $this->slackConnection())
+
+            <div
+                role="status"
+                aria-live="polite"
+                @if ($slack === null) wire:init="checkSlack" @endif
+                @class([
+                    'rounded-lg border px-4 py-3 text-sm',
+                    'border-stone-200 bg-stone-50 text-stone-700' => $slack === null,
+                    'border-emerald-200 bg-emerald-50 text-emerald-900' => $slack?->connected(),
+                    'border-amber-200 bg-amber-50 text-amber-950' => $slack !== null && ! $slack->connected(),
+                ])
+            >
+                @if ($slack === null)
+                    <p wire:loading.remove wire:target="checkSlack">The connection has not been checked yet.</p>
+                    <p wire:loading wire:target="checkSlack">Asking Slack…</p>
+                @else
+                    <p class="font-medium">{{ $slack->headline }}</p>
+
+                    @if ($slack->fix)
+                        <p class="mt-1">{{ $slack->fix }}</p>
+                    @endif
+
+                    @if ($slack->envLine)
+                        <code class="mt-2 block overflow-x-auto rounded bg-white px-2 py-1 font-mono text-sm text-stone-900 ring-1 ring-stone-200">{{ $slack->envLine }}</code>
+                    @endif
+
+                    @if ($slack->channelNote)
+                        <p class="mt-1">{{ $slack->channelNote }}</p>
+                    @endif
+                @endif
+            </div>
+
+            <x-button wire:click="checkSlack" wire:loading.attr="disabled" wire:target="checkSlack">
+                <span wire:loading.remove wire:target="checkSlack">Check connection</span>
+                <span wire:loading wire:target="checkSlack">Checking…</span>
+            </x-button>
+
+            <x-form.input
+                field="slackChannel"
+                label="Channel"
+                :value="$slackChannel"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+:placeholder="$this->slackChannelPlaceholder()"
+                :hint="$this->slackChannelHint()"
+            />
+
+            <div class="space-y-2">
+                <x-button wire:click="sendSlackTestPost" wire:loading.attr="disabled" wire:target="sendSlackTestPost">
+                    <span wire:loading.remove wire:target="sendSlackTestPost">Send a test post</span>
+                    <span wire:loading wire:target="sendSlackTestPost">Sending…</span>
+                </x-button>
+
+                @if ($slackTestPost)
+                    <p
+                        role="status"
+                        @class([
+                            'text-sm',
+                            'text-emerald-800' => $slackTestPost['ok'],
+                            'text-red-700' => ! $slackTestPost['ok'],
+                        ])
+                    >{{ $slackTestPost['message'] }}</p>
+                @endif
+
+                <p class="text-xs text-stone-500">
+                    Posts a short message to the saved channel, so you can see it land. It does not use up a plan post or a reminder.
+                </p>
+            </div>
+
+            <p class="text-sm text-stone-600">
+                When Slack hears from the app: {{ $this->slackTimings() }}
+                <a href="#when-things-happen" class="font-medium text-stone-900 underline underline-offset-2">Change the times under When things happen</a>.
+            </p>
+        </x-settings-section>
+
         <x-settings-section
             title="How dinners are picked"
             description="The picker draws each dinner by chance, then leans it the way you set here."
@@ -242,6 +326,20 @@
                     :options="$this->timeBudgetOptions()"
                     :selected="$partnerSoloEffortCap"
                     :hint="'On a night '.$this->partnerName().' cooks alone, the picker only looks at recipes that fit in this, however much time the week gives the night. A solo night already planned keeps its dinner and shows the new time beside it. One where nothing fitted keeps the time it was judged against until the next plan tries it again.'"
+                />
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                <x-form.input
+                    field="rawSplitPreference"
+                    label="Prefer dinners that share a bulk pack (times as likely)"
+                    type="number"
+                    inputmode="numeric"
+                    :min="\App\Planning\PlanningRules::LEAST_RAW_SPLIT_PREFERENCE"
+                    :max="\App\Planning\PlanningRules::MOST_RAW_SPLIT_PREFERENCE"
+                    step="1"
+                    :value="$rawSplitPreference"
+                    hint="A dinner that would split a bulk pack with another on the same shop, while the raw half still keeps, gets this many times its usual chance. 1 means no preference. Whatever this says, a second half that would be past its fridge life is left out while anything else fits."
                 />
             </div>
 
@@ -298,7 +396,7 @@
 
         <x-settings-section
             title="Your walk round the store"
-            description="The grocery list’s sections in the order you meet them. A section you leave out still appears on the list, after these, A to Z."
+            description="The grocery list’s sections in the order you meet them. A section you leave out still appears on the list, after these, A to Z. “Check you have” is always last."
         >
             <p class="text-sm text-stone-600">
                 Right now: <span class="font-medium text-stone-900">{{ $this->storeWalkSummary() }}</span>
@@ -372,7 +470,7 @@
                 <div class="rounded-lg bg-stone-50 p-3">
                     <p class="text-sm text-stone-700">
                         <span class="font-medium">Not on your walk yet.</span>
-                        Your recipes use these, so the list shows them after your walk, A to Z. Tap one to put it at the end.
+                        Your recipes and kitchen projects use these, so the list shows them after your walk, A to Z. Tap one to put it at the end.
                     </p>
 
                     <div class="mt-3 flex flex-wrap gap-2">

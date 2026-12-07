@@ -7,6 +7,8 @@ use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\Weekday;
 use App\Models\Setting;
+use App\Planning\PlanningRules;
+use App\Slack\SlackChannel;
 use Closure;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
@@ -55,6 +57,10 @@ class HouseholdSettings
     public const KEY_STORE_SECTION_ORDER = 'store_section_order';
 
     public const KEY_DEFAULT_THAW_LEAD_TIME_HOURS = 'default_thaw_lead_time_hours';
+
+    public const KEY_RAW_SPLIT_PREFERENCE = 'raw_split_preference';
+
+    public const KEY_SLACK_CHANNEL = 'slack_channel';
 
     /**
      * The starting settings from docs/decisions.md, with their defaults.
@@ -144,6 +150,22 @@ class HouseholdSettings
             // sends. Each freezer meal keeps its own `thaw_lead_time_hours`, so
             // this only pre-fills a row that does not exist yet.
             self::KEY_DEFAULT_THAW_LEAD_TIME_HOURS => 24,
+
+            // How strongly the picker prefers a dinner that splits a bulk pack with
+            // one already on the window, inside its fridge life (MM-11): that many
+            // times its tickets. Ten was MM-11's constant, measured there: a pair
+            // about 77% of the time against three dinners never cooked, while a
+            // partner eaten last night still loses to variety. 1 means no
+            // preference (MM-27). The fridge life is not this dial: a second half
+            // past it is left out while anything else fits, whatever this says.
+            self::KEY_RAW_SPLIT_PREFERENCE => PlanningRules::STARTING_RAW_SPLIT_PREFERENCE,
+
+            // The Slack channel the plan and the reminders go to (MM-31). Empty
+            // means the one in .env, SLACK_BOT_USER_DEFAULT_CHANNEL, for as long as
+            // it stays empty: a household already posting keeps posting where it did
+            // until it names another here. The bot token is not a setting: it stays
+            // in .env.
+            self::KEY_SLACK_CHANNEL => '',
         ];
     }
 
@@ -371,6 +393,15 @@ class HouseholdSettings
     }
 
     /**
+     * How many times its tickets the picker gives a dinner that would split a bulk
+     * pack inside its fridge life (MM-11, a setting since MM-27). 1 is no preference.
+     */
+    public static function rawSplitPreference(): int
+    {
+        return (int) self::get(self::KEY_RAW_SPLIT_PREFERENCE);
+    }
+
+    /**
      * How many days back "cooked recently" reaches, for the picker's variety rule.
      */
     public static function varietyLookbackDays(): int
@@ -412,6 +443,38 @@ class HouseholdSettings
         );
 
         return array_values(array_filter($sections, fn (string $name) => $name !== ''));
+    }
+
+    /**
+     * The Slack channel every post goes to (MM-31): the one saved on the Settings
+     * page, or, while none is, SLACK_BOT_USER_DEFAULT_CHANNEL from .env. Empty when
+     * neither names one, which SlackBot refuses in words.
+     */
+    public static function slackChannel(): string
+    {
+        return self::savedSlackChannel() ?: self::slackChannelFromEnv();
+    }
+
+    /**
+     * The channel saved on the Settings page, or "" when none is, which means the
+     * one in .env. The page shows this, so an empty field stays empty and keeps
+     * following .env however often the page is saved (MM-31 review, B2).
+     */
+    public static function savedSlackChannel(): string
+    {
+        $stored = self::get(self::KEY_SLACK_CHANNEL);
+
+        return SlackChannel::tidy(is_string($stored) ? $stored : '');
+    }
+
+    /**
+     * The channel in .env, which is only the starting point now (MM-31).
+     */
+    public static function slackChannelFromEnv(): string
+    {
+        $fromEnv = config('services.slack.notifications.channel');
+
+        return SlackChannel::tidy(is_string($fromEnv) ? $fromEnv : '');
     }
 
     /**

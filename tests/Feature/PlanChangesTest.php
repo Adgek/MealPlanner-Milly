@@ -804,3 +804,15 @@ it('reads the window once for the list after a change, not once per sentence it 
     expect($packReads('overrideNight'))->toBe($drawing + 1)
         ->and($packReads('backToTheWeek'))->toBe($drawing + 1);
 });
+
+it('marks a recipe a file left to check in the hand-pick list, and still offers it', function () {
+    // MM-29 review: the picker leaves an unchecked recipe out, but a hand-pick is the
+    // household's own choice (MM-19), so it is offered, saying what is still open.
+    $chili = aMeal('Chili', 'Ground beef');
+    $plan = aPlannedWindowOf($chili);
+    Recipe::factory()->toCheck(['cookable_by', 'amounts'])->create(['name' => 'Smash Burgers', 'effort_tier' => EffortTier::Chaos15]);
+
+    Livewire::test(Plan::class)
+        ->call('change', theNight($plan, 0)->id)
+        ->assertSee('Smash Burgers — 15-min chaos (still to check: who can cook it and the guessed amounts)');
+});

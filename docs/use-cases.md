@@ -20,7 +20,7 @@ Every use case carries a ticket and a state.
 | Tag | What it means |
 | --- | --- |
 | **built** | The code does it today, from the route or the command named beside it. |
-| **in flight** | A ticket is being worked now — in Doing or Needs Review — and its code is not on `main`. Today that is MM-29 and MM-30, still tagged planned until their rows change on merge. |
+| **in flight** | A ticket is being worked now — in Doing or Needs Review — and its code is not on `main`. Today that is MM-30, still tagged planned until its rows change on merge. |
 | **planned** | A ticket exists, in the backlog. Nothing is written. |
 | **idea** | `AppPlan.md` or the parking lot in `docs/decisions.md` asks for it. No ticket. |
 
@@ -189,7 +189,7 @@ flowchart LR
         retire(["Retire a recipe, or bring it back<br/>built · MM-15"])
         delete(["Delete one nothing points at<br/>built · MM-15"])
         kidfoods(["Keep the kid backup inventory<br/>built · MM-15"])
-        import(["Upload a recipe file<br/>planned · MM-29"])
+        import(["Upload a recipe file<br/>built · MM-29"])
         links(["Turn a recipe page or video<br/>into a recipe file<br/>planned · MM-32"])
     end
 
@@ -207,21 +207,20 @@ flowchart LR
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks actor
-    class see,edit,packs,retire,delete,kidfoods built
-    class import flight
+    class see,edit,packs,retire,delete,kidfoods,import built
     class links idea
 ```
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
 | See every recipe, and what each one is missing | built · MM-15 | `/recipes`. Opened: the five seeded recipes, each with who may cook it, its effort tier, its counts and its bulk packs |
-| Add or edit a recipe | built · MM-15 | `/recipes/new`, `/recipes/{recipe}/edit`. Opened: name, who can cook it, effort tier, kid off-ramp, the bulk-pack checkboxes, the ingredient rows (amount, unit, store section, pantry basic) and the prep steps with hours ahead. One transaction per save. A recipe with no ingredients is refused (MM-5, the household's call); a cupboard-only meal ticks them as pantry basics |
+| Add or edit a recipe | built · MM-15 | `/recipes/new`, `/recipes/{recipe}/edit`. Opened: name, who can cook it, effort tier, kid off-ramp, where it is from (MM-29), the bulk-pack checkboxes, the ingredient rows (amount, unit, store section, pantry basic) and the prep steps with hours ahead. One transaction per save. A recipe with no ingredients is refused (MM-5, the household's call); a cupboard-only meal ticks them as pantry basics |
 | Keep the bulk packs | built · MM-15 | `/recipes/bulk-ingredients`. Opened: `Ground beef` at 2 days, `Tortillas` blank — blank means the Settings default. 1–14 days, the same range as the Settings default, from one place (MM-25) |
 | Retire a recipe so the picker stops drawing it, or bring it back | built · MM-15 | `/recipes`. `recipes.retired_at`, not a delete: `meal_history` and any plan night pointing at it stay true |
 | Delete a recipe for good | built · MM-15 | `/recipes`, offered only when no history and no plan night point at it, re-checked inside the transaction |
 | Keep the kid off-ramp inventory | built · MM-15 | `/kid-foods`. Opened: the five seeded backups, each with the amount and the unit it is bought in. A name on the list twice, accents and case aside, is refused on the form (MM-25) |
-| Load the household's own recipes from a file | planned · MM-29 | Nothing exists yet. MM-5 closed without an import: the household's recipes arrive as recipe files uploaded on `/recipes` (MM-29), made by the recipe agent (MM-32). Kid foods, kitchen projects and the freezer stash are typed in on their own pages (MM-15) |
-| Import a recipe from a link or a YouTube video | planned · MM-32 | A Claude skill the household runs on their own, writing MM-29's file. The app never calls it |
+| Load the household's own recipes from a file | built · MM-29 ([demo](demos/MM-29.md)) | `/recipes` → "Upload a recipe file": one `milly-recipe/1` JSON file ([spec](recipe-file-format.md), [schema](recipe-file.schema.json), also at `/recipes/file-format`). Saved in one transaction, or refused with every problem named by its field (`ingredients[3].unit (Lime): "handful" is not a unit…`). A name already in the vault asks: replace it in place, or save under another name. Fields the file leaves to the household, and guessed amounts, open in the editor marked, and the picker skips the recipe until it is saved there. Packs and store sections match existing ones ignoring case. Never deletes. One file at a time. Kid foods, kitchen projects and the freezer stash are typed in on their own pages (MM-15) |
+| Import a recipe from a link or a YouTube video | planned · MM-32 | A Claude skill the household runs on their own, writing MM-29's file. The app never calls it. Until then, the "Instructions for the recipe agent" block in [`recipe-file-format.md`](recipe-file-format.md) pasted into a Claude project does the web-page half (MM-29 tried it on one real page) |
 
 ---
 

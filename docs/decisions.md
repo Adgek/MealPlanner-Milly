@@ -36,7 +36,9 @@ These are not household answers; they are the small choices Laravel and Docker i
 - **Pages:** Blade, plus Livewire where a page needs to update by itself (the shared grocery checkboxes in MM-8, the self-refreshing dashboard in MM-14).
 - **Tests, lint, format:** Pest (or PHPUnit) and Pint, run inside the container.
 - **Data access:** Eloquent models with factories and seeders, instead of hand-written query functions.
-- **Import (MM-5):** a YAML or JSON file loaded by an `artisan` command.
+- **Import (MM-5):** a YAML or JSON file loaded by an `artisan` command. *Changed in
+  MM-29:* recipes come in as one JSON file per recipe, uploaded on `/recipes`; there is
+  no artisan import (MM-5 closed without one). See "What MM-29 added".
 - **Backups (MM-10):** a nightly `mysqldump` on a schedule, written outside the container and copied off the machine.
 
 **Already on the dev machine** (checked in MM-1): Docker 29.5.3, Docker Compose v5.1.4, PHP 8.4.8, Composer 2.8.9, plus Node and pnpm for Laravel's asset build. MM-2 should not need new tooling.
@@ -3181,3 +3183,188 @@ and send a test post, instead of editing `.env` and waiting for 7:00 pm. Demo:
   where `milly:post-plan` and `milly:remind` post, and no channel anywhere is refused.
 - **Not walked:** a real token, a real channel and a real test post. That is the
   household's, and the demo note lists the steps.
+
+## What MM-29 added (uploading a recipe file)
+
+The household's own recipes come in as **recipe files**, one JSON file per recipe,
+uploaded on `/recipes`. Their recipe agent in Claude writes the files (MM-32). The app
+publishes the format and accepts files written to it, and never calls the agent. Demo:
+[`docs/demos/MM-29.md`](demos/MM-29.md). Spec: [`docs/recipe-file-format.md`](recipe-file-format.md).
+
+- **JSON, `"format": "milly-recipe/1"`, not YAML.** MM-2's derived default left "YAML or
+  JSON" open. JSON wins for four reasons:
+  - JSON Schema is native to it, so the format has one machine-checkable contract.
+  - PHP reads it with no new dependency.
+  - Claude writes it reliably.
+  - It has none of YAML's surprises: `no` read as `false`, `1:30` read as a number,
+    meaningful indentation.
+
+  The `format` field is required, so a stray JSON file is refused as "not a format
+  this app reads" instead of half-read.
+
+- **One source of truth, generated, not copied.**
+  - **The bounds** shared with the recipe editor live in `App\Vault\RecipeRules`. The
+    editor's Laravel rules, `EditsIngredients`, the bulk-ingredients page and the file
+    reader all read them, so a file can't store a recipe the editor would refuse to
+    save. The constants are the name (120), kid off-ramp (1000), source (500), the 80
+    ingredient rows and the amount ceiling (from `AmountLimits`), unit (40), store
+    section (60), the 0.01 minimum and two decimals, 20 prep steps of 255 characters,
+    the 168-hour lead (from `AheadOfDinner`), and a pack's name (120) and the 60 packs.
+    The "same name and unit twice" key is `RecipeRules::ingredientKey()`, which the
+    editor now calls too.
+  - **The values** of the format (units, cooks, tiers, fields that can wait) live in
+    `App\Vault\RecipeFile\RecipeFileFormat`.
+  - **The schema.** `RecipeFileFormat::schema()` builds the JSON Schema from both, and
+    `php artisan milly:recipe-schema` (`make recipe-schema`) writes it to
+    `docs/recipe-file.schema.json`. `RecipeFileSchemaTest` fails when the committed
+    file differs by a byte. It also fails when the spec's unit lists or its example
+    drift from the code. And it checks, with `opis/json-schema` (a new dev
+    dependency), that the schema and the reader refuse the same 48 broken files.
+  - **The rule for later tickets.** A format change regenerates the schema, updates
+    the spec, and updates the agent's copy (MM-32), all in the same commit.
+
+- **The parser and validator is one plain class, `RecipeFileReader`.** It takes text
+  in and returns a `RecipeDraft` or throws `RecipeFileRefused`, with no database and
+  no framework, unit-tested in `tests/Unit/Vault/RecipeFileReaderTest.php`.
+  `RecipeFileImport` is the only door from a draft to the database. Any later import
+  (an artisan command, say) calls these two rather than writing them again.
+  - **Every problem at once, named by its field** as the file spells it, counting from
+    0, with the row's name: `ingredients[3].unit (Lime): "handful" is not a unit. Use
+    one of: g, kg, …`.
+  - **The headline names the recipe:** "Chicken Fajitas was not saved. The file has 2
+    problems:". An empty ingredient list is refused in MM-5's words:
+    `ingredients: the recipe has none. A recipe needs at least one: something already
+    in the cupboard counts, with "pantry_basic": true.`
+
+- **Three rules the file has and the editor doesn't**, because an agent guessing is
+  not a person typing:
+  - **Units come from a closed list:** `g kg oz lb ml l tsp tbsp cup count clove slice
+    bunch head stalk can jar bottle tub packet bag box loaf`. The grocery list only
+    adds up amounts whose units are spelled the same (MM-7), and an agent left alone
+    writes "tbsp", "Tbsp" and "tablespoons". The list is part of the contract the
+    agent carries a copy of, so it is a format constant and not a Setting. The editor's
+    unit box stays free text.
+  - **An amount and a unit come together, or not at all.** "lb" with no amount is
+    nothing to buy, and "3" with no unit merges with nothing. `count` is the unit for
+    things you count.
+  - **Unknown fields are refused**, so `"ammount"` is reported rather than dropped.
+    Every ingredient row has to carry all five keys, even when a value is null.
+
+- **The household's calls (asked in MM-29):**
+  - **A name already in the vault asks.** Names are compared as the column compares
+    them (case and accents ignored), and retired recipes count. The page offers
+    **Replace it with this file**, **Save as a different recipe** under a name typed
+    there (refused if blank, too long or also taken), or **Cancel**. Nothing is written
+    until they answer. Replacing keeps the row, so its history, the nights it is
+    planned on, its name and its retired state stay. Fields, ingredients, prep steps
+    and pack tags are rewritten, as an editor save rewrites them. Nothing is deleted
+    (MM-5).
+  - **Fields an agent can't know are saved and flagged, not refused.** A file lists
+    them in `waiting_on_household` (`cookable_by`, `effort_tier`, `kid_off_ramp`), and
+    may leave them null or give a suggestion. `"amount_guessed": true` marks a guessed
+    amount. The recipe is saved with the editor's starting values (Both, 30-min) where
+    none is given, and the household lands straight on its editor with each such field
+    marked. The household asked for this so they fill those fields in as the recipe
+    comes in. **Until they save it there, the picker skips it**: `MealPool::fromVault()`
+    reads `Recipe::checked()`, so the picker never guesses who cooks a dinner. Saving in
+    the editor counts as checking it. A hand-pick on `/plan` still offers it, because a
+    hand-pick is the household's own choice (MM-19). When a file replaces a recipe, a
+    field it leaves open keeps the household's existing answer and isn't asked again.
+
+- **New columns** (`2026_12_08_000001_add_recipe_file_columns`):
+  - **`recipes.source`** (500, nullable): where the recipe came from. The model had
+    nowhere for it. It is now also a box in the editor.
+  - **`recipes.to_check`** (JSON, nullable): what is left to check, as field names,
+    plus `amounts`. Null means planned as usual.
+  - **`ingredients.quantity_guessed`** (bool): the agent's guess, shown as "Amount
+    guessed — check it." until the editor saves. Kitchen projects share the table and
+    never set it.
+
+- **Packs and store sections match what is already there.**
+  - **A pack** is looked up by name through the column's collation, so "ground beef"
+    is the "Ground beef" pack. A new one is created with no fridge life of its own (the
+    Settings default applies). A new pack past the 60 the bulk page allows refuses the
+    whole file.
+  - **A store section** takes the spelling already in use, compared like
+    `ListedOnce`. So "produce" lands under "Produce" rather than heading a second
+    aisle.
+
+- **MM-28 can add a per-row bulk mark without breaking a file.** Keep `bulk_packs` at
+  recipe level. A later optional `"bulk_pack": true` on an ingredient row would mean
+  "this row is a bulk pack named like the row", and the recipe's packs would be the
+  union of the two lists.
+  - **It is an addition, so the format stays `milly-recipe/1`** and every existing
+    file still uploads. Only a change that makes an old file wrong moves it to `/2`,
+    and the app should then go on reading `/1`.
+  - **The agent block already asks for matching names** (a pack named exactly like its
+    ingredient row), so files written today line up with that mark.
+
+- **The format is readable in the app**, at `/recipes/file-format`. It is the spec
+  rendered, with download buttons for the schema and both examples, taken from a fixed
+  list. The household can copy the agent's instructions from a phone.
+
+- **The button's method is `uploadRecipe()`, not `upload()`.** In the browser,
+  `wire:submit="upload"` reaches Livewire's own `$wire.upload()` file helper, so the
+  button only threw in the console. The Livewire tests call the method directly and
+  passed. Walking it in Chrome is what found it.
+
+- **Fixed in the MM-29 review:**
+  - **A replace only keeps an answer the household gave.** A field still in the
+    existing recipe's `to_check` holds a placeholder or a suggestion nobody has read,
+    so it is asked again. Before this, uploading a video file, walking away, then
+    replacing it with a revised file kept the placeholder "both" as "your answer".
+    That cleared `to_check` and put the recipe in the picker unchecked. A file with
+    no `source` keeps the recipe's.
+  - **Two uploads of one new name at once** deadlocked on the gap locks of the
+    missing row (or of a missing pack), and one phone saw a database error.
+    `RecipeFileImport` now tries a save up to three times on a deadlock, a lock-wait
+    timeout or a unique clash (`DatabaseErrors::isLockConflict()`). A retry reads
+    what the other save committed, so it asks about the duplicate or reuses the
+    pack. When it still doesn't clear, the household is told to upload again, and
+    nothing is written. The 60-pack cap is counted under a lock on every pack row,
+    so two uploads can't both take the 60th.
+  - **The duplicate question can't be tampered with.** `RecipeUpload::$pending`,
+    `$duplicateId` and `$duplicateName` are `#[Locked]`. The replace also refuses
+    inside its transaction when the recipe's name no longer matches the file's
+    (compared as the column compares), because a rename in the editor between
+    question and answer means the yes was about another recipe.
+  - **The schema and the reader agree both ways.** A test now checks the accept
+    direction too, over 16 edge cases: what the schema accepts, the reader accepts,
+    which MM-32's contract tests rely on. It also checks 48 refusals. The
+    differences found were settled toward the schema:
+    - `null` for a list is refused (use `[]`);
+    - text length counts as written, end spaces included;
+    - names must have a visible character and no control characters. This is
+      `RecipeRules::tidyText()` and `hasControlCharacter()` in PHP, and the
+      `NAME_PATTERN` in the schema. The pattern is written with the characters
+      themselves (JSON-escaped), not regex `\u` escapes, which PCRE refuses. It
+      reads the same in PCRE, ECMAScript and Python, all checked.
+
+    The editor now trims invisible space the same way, so a name of one no-break
+    space is refused there too.
+  - **Versioning with closed objects:** the app moves first, and the agent's copy
+    follows in the same commit. `milly-recipe/1` names a family of schemas that only
+    grow. See the spec's "Changing the format".
+  - **Smaller ones:**
+    - The upload's `max:200` and the reader's limit are both 200 × 1024 bytes.
+    - The temporary upload is deleted once read.
+    - Nothing to check is always `null`, stored and read, and `checked()` also takes
+      a stray `[]`.
+    - `/recipes` counts only the recipes the picker can choose, and says how many
+      wait for a check.
+    - `/plan`'s hand-pick list marks such a recipe "(still to check: …)" and still
+      offers it.
+    - `ingredientKey()` collapses inner spaces as the grocery list does.
+    - `hours_ahead: 1e30` says "more than a week".
+    - The Replace panel says a planned night's list follows the new ingredients.
+    - Factory states: `Recipe::factory()->toCheck()`, `->fromSource()`,
+      `Ingredient::factory()->guessed()`.
+
+- **Known and accepted:**
+  - One file per upload.
+  - No cooking method is stored: the vault never had one, and `source` points at it.
+  - Names in a file are whatever the agent writes, so "Diced tomatoes" in one recipe
+    and "Chopped tomatoes" in another are two grocery lines. The agent block asks for
+    plain North American names, and MM-32 can pin a vocabulary if this bites.
+  - Amounts never convert, so a file's `500 g` of ground beef and a typed `1 lb` are
+    two lines (MM-7).

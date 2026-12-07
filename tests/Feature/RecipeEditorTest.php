@@ -587,3 +587,15 @@ it('leaves the grocery list to catch up with an ingredient change itself', funct
 
     Carbon::setTestNow();
 });
+
+it('refuses a name of invisible space, as a recipe file does (MM-29 review)', function () {
+    aRecipeForm(['name' => "\u{00A0}"])
+        ->call('save')
+        ->assertHasErrors(['name' => 'required']);
+
+    aRecipeForm(['ingredients' => [['name' => "\u{3000}", 'quantity' => '1', 'unit' => 'lb', 'store_section' => '', 'pantry_basic' => false]]])
+        ->call('save')
+        ->assertHasErrors(['ingredients.0.name' => 'required']);
+
+    expect(Recipe::query()->count())->toBe(0);
+});

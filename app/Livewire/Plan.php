@@ -21,6 +21,7 @@ use App\Review\NightCard;
 use App\Review\NightCardBuilder;
 use App\Review\Refusal;
 use App\Settings\HouseholdSettings;
+use App\Vault\RecipeFile\RecipeFileSaved;
 use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
@@ -903,6 +904,13 @@ class Plan extends Component
 
             if ($choice->alreadyOn !== null) {
                 $label .= ' ('.$choice->alreadyOn.')';
+            }
+
+            // Offered, since a hand-pick is the household's choice (MM-19), but
+            // saying what a recipe file left open: the picker itself skips it
+            // until it is saved in the editor (MM-29).
+            if ($meal instanceof Recipe && $meal->isWaitingToBeChecked()) {
+                $label .= ' (still to check: '.RecipeFileSaved::fieldList($meal->to_check).')';
             }
 
             if ($choice->isFreezer()) {

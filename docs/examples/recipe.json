@@ -1,0 +1,25 @@
+{
+    "format": "milly-recipe/1",
+    "name": "Chicken Fajitas",
+    "source": "https://www.example.com/recipes/chicken-fajitas",
+    "cookable_by": "both",
+    "effort_tier": "30_min_workhorse",
+    "kid_off_ramp": "Take some chicken out before the peppers go in; plain chicken, cheese and a warm tortilla.",
+    "waiting_on_household": [],
+    "bulk_packs": ["Chicken thighs"],
+    "ingredients": [
+        { "name": "Chicken thighs", "amount": 1.5, "unit": "lb", "store_section": "Meat", "pantry_basic": false },
+        { "name": "Bell pepper", "amount": 3, "unit": "count", "store_section": "Produce", "pantry_basic": false },
+        { "name": "Onion", "amount": 1, "unit": "count", "store_section": "Produce", "pantry_basic": false },
+        { "name": "Lime", "amount": 2, "unit": "count", "store_section": "Produce", "pantry_basic": false },
+        { "name": "Flour tortillas", "amount": 8, "unit": "count", "store_section": "Bakery", "pantry_basic": false },
+        { "name": "Sour cream", "amount": 1, "unit": "tub", "store_section": "Dairy", "pantry_basic": false },
+        { "name": "Chili powder", "amount": 2, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Cumin", "amount": 1, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Olive oil", "amount": 2, "unit": "tbsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Salt", "amount": null, "unit": null, "store_section": null, "pantry_basic": true }
+    ],
+    "prep_steps": [
+        { "description": "Marinate the chicken in lime, oil and spices", "hours_ahead": 4 }
+    ]
+}

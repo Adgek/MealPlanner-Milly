@@ -119,6 +119,8 @@ erDiagram
         string cookable_by "me, partner, both"
         string effort_tier "15, 30 or 60+ min"
         text kid_off_ramp
+        string source "URL or YouTube, MM-29"
+        json to_check "a recipe file left these; null when checked"
         timestamp retired_at "set instead of deleting"
     }
     RECIPE_PREP_STEPS {
@@ -139,6 +141,7 @@ erDiagram
         bigint ingredientable_id
         string name
         decimal quantity "nullable"
+        bool quantity_guessed "a recipe file's guess, MM-29"
         string unit "nullable"
         string store_section "free text"
         bool pantry_basic
@@ -339,6 +342,37 @@ list copies amounts out of them when it is built.
 **The editor never touches the stored grocery list.** An edited recipe makes the
 list stale, and the list catches up the next time it is read through the builder
 (section 6).
+
+### Uploading a recipe file (MM-29)
+
+```mermaid
+sequenceDiagram
+    actor Cook as Me or my partner
+    participant Up as RecipeUpload
+    participant Rd as RecipeFileReader
+    participant Im as RecipeFileImport
+    participant DB as MySQL
+
+    Cook->>Up: Choose a .json file, Upload recipe
+    Up->>Rd: read(text). Plain PHP, no database
+    Rd-->>Up: RecipeDraft, or RecipeFileRefused with every problem by field
+    Up->>Im: create(draft)
+    rect rgb(236, 253, 245)
+        Note over Im,DB: one transaction. All of it is saved, or none of it
+        Im->>DB: recipes. Name taken? Throw RecipeNameTaken, nothing written
+        Im->>DB: recipes. Insert, with source and to_check
+        Im->>DB: bulk_ingredients. Find by name, create only when new
+        Im->>DB: ingredients. Store sections take the spelling already in use
+        Im->>DB: recipe_prep_steps
+    end
+    Up-->>Cook: /recipes, or the editor when something is left to check
+    Note over Cook,Up: Name taken: replace (same row, history kept) or save under another name
+```
+
+The reader and the import share their bounds with the editor through
+`App\Vault\RecipeRules`, so a file cannot store a recipe the editor would refuse to
+save. `MealPool::fromVault()` skips a recipe whose `to_check` is set; saving it in the
+editor clears it.
 
 ### Taking a recipe or a freezer meal out of the vault
 

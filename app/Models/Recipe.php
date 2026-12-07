@@ -7,6 +7,8 @@ use App\Enums\EffortTier;
 use App\Models\Concerns\Retirable;
 use Carbon\CarbonImmutable;
 use Database\Factories\RecipeFactory;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -23,6 +25,8 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
  * @property CookableBy $cookable_by
  * @property EffortTier $effort_tier
  * @property string|null $kid_off_ramp
+ * @property string|null $source
+ * @property array<int, string>|null $to_check
  * @property CarbonImmutable|null $retired_at
  *
  * @method static RecipeFactory factory($count = null, $state = [])
@@ -39,6 +43,8 @@ class Recipe extends Model
         'cookable_by',
         'effort_tier',
         'kid_off_ramp',
+        'source',
+        'to_check',
     ];
 
     protected function casts(): array
@@ -70,6 +76,51 @@ class Recipe extends Model
         static::deleting(function (self $recipe): void {
             $recipe->ingredients()->delete();
         });
+    }
+
+    /**
+     * Whether a recipe file left something for the household to look at, so the
+     * picker leaves it alone until they have saved it in the editor (MM-29).
+     */
+    public function isWaitingToBeChecked(): bool
+    {
+        return $this->to_check !== null;
+    }
+
+    /**
+     * What the household still has to look at after a recipe file (MM-29):
+     * field names, and "amounts" for a guessed amount.
+     *
+     * Nothing to check is always null, written and read: an empty list is stored
+     * as null and a stored "[]" reads as null, so the picker's query (checked())
+     * and the page (isWaitingToBeChecked()) can never disagree about it.
+     *
+     * @return Attribute<array<int, string>|null, array<int, string>|null>
+     */
+    protected function toCheck(): Attribute
+    {
+        return Attribute::make(
+            get: function (?string $value): ?array {
+                $fields = $value === null ? [] : json_decode($value, true);
+
+                return is_array($fields) && $fields !== [] ? array_values($fields) : null;
+            },
+            set: fn (?array $fields): ?string => $fields === null || $fields === []
+                ? null
+                : json_encode(array_values($fields), JSON_THROW_ON_ERROR),
+        );
+    }
+
+    /**
+     * Recipes with nothing left to check: the ones the picker may draw (MM-29).
+     *
+     * @param  Builder<static>  $query
+     */
+    public function scopeChecked(Builder $query): void
+    {
+        $query->where(fn (Builder $query) => $query
+            ->whereNull('to_check')
+            ->orWhereJsonLength('to_check', 0));
     }
 
     /**

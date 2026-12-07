@@ -156,10 +156,10 @@ trait EditsIngredients
     {
         $this->ingredients = array_values(array_filter(
             array_map(fn (array $row): array => [
-                'name' => trim((string) ($row['name'] ?? '')),
+                'name' => RecipeRules::tidyText((string) ($row['name'] ?? '')),
                 'quantity' => trim((string) ($row['quantity'] ?? '')),
-                'unit' => trim((string) ($row['unit'] ?? '')),
-                'store_section' => trim((string) ($row['store_section'] ?? '')),
+                'unit' => RecipeRules::tidyText((string) ($row['unit'] ?? '')),
+                'store_section' => RecipeRules::tidyText((string) ($row['store_section'] ?? '')),
                 'pantry_basic' => (bool) ($row['pantry_basic'] ?? false),
                 // Kept through a refused save so the mark stays on screen; never
                 // written back, since saving is the check (MM-29).

@@ -162,6 +162,97 @@ it('agrees with the reader on what is refused', function (callable $change) {
     'a prep step with no description' => [fn ($f) => [...$f, 'prep_steps' => [['hours_ahead' => 1]]]],
     'a bulk pack that is not a name' => [fn ($f) => [...$f, 'bulk_packs' => [['name' => 'Beef']]]],
     'not an object' => [fn ($f) => [$f]],
+    // Added in the MM-29 review.
+    'a negative amount' => [function ($f) {
+        $f['ingredients'][0]['amount'] = -1;
+
+        return $f;
+    }],
+    'an amount of 0.001' => [function ($f) {
+        $f['ingredients'][0]['amount'] = 0.001;
+
+        return $f;
+    }],
+    '81 ingredients' => [fn ($f) => [...$f, 'ingredients' => manyRows(81)]],
+    '21 prep steps' => [fn ($f) => [...$f, 'prep_steps' => array_fill(0, 21, ['description' => 'Stir', 'hours_ahead' => 0])]],
+    '61 bulk packs' => [fn ($f) => [...$f, 'bulk_packs' => array_map(fn ($i) => 'Pack '.$i, range(1, 61))]],
+    'a kid off-ramp that is not text' => [fn ($f) => [...$f, 'kid_off_ramp' => ['Plain']]],
+    'a null hours_ahead' => [fn ($f) => [...$f, 'prep_steps' => [['description' => 'Soak', 'hours_ahead' => null]]]],
+    'a negative hours_ahead' => [fn ($f) => [...$f, 'prep_steps' => [['description' => 'Soak', 'hours_ahead' => -1]]]],
+    'waiting_on_household as a string' => [fn ($f) => [...$f, 'waiting_on_household' => 'cookable_by']],
+    'a blank pack name' => [fn ($f) => [...$f, 'bulk_packs' => ['  ']]],
+    'null waiting_on_household' => [fn ($f) => [...$f, 'waiting_on_household' => null]],
+    'null bulk_packs' => [fn ($f) => [...$f, 'bulk_packs' => null]],
+    'null prep_steps' => [fn ($f) => [...$f, 'prep_steps' => null]],
+    'a name over 120 only with its spaces' => [fn ($f) => [...$f, 'name' => ' '.str_repeat('a', 120)]],
+    'a name that is a no-break space' => [fn ($f) => [...$f, 'name' => "\u{00A0}"]],
+    'a name with a control character' => [fn ($f) => [...$f, 'name' => "Chili\u{0007}"]],
+    'an ingredient name with a newline' => [function ($f) {
+        $f['ingredients'][0]['name'] = "Beef\nmince";
+
+        return $f;
+    }],
+]);
+
+/**
+ * @return array<int, array<string, mixed>>
+ */
+function manyRows(int $count): array
+{
+    return array_map(
+        fn (int $i): array => ['name' => 'Thing '.$i, 'amount' => null, 'unit' => null, 'store_section' => null, 'pantry_basic' => false],
+        range(1, $count),
+    );
+}
+
+/*
+ * The direction MM-32's contract tests lean on: a file the agent has checked
+ * against its copy of the schema uploads. So whatever the schema accepts, the
+ * reader accepts — over the edges where the two are most likely to part.
+ */
+it('accepts what the schema accepts', function (callable $change) {
+    $json = theExampleWith($change);
+
+    expect(schemaAccepts($json))->toBeTrue('the schema refused it, so this case proves nothing')
+        ->and(readerAccepts($json))->toBeTrue();
+})->with([
+    'only the required fields' => [fn ($f) => ['format' => $f['format'], 'name' => $f['name'], 'cookable_by' => 'me', 'effort_tier' => '15_min_chaos', 'ingredients' => $f['ingredients']]],
+    'a cook and tier left out while waiting' => [function ($f) {
+        unset($f['cookable_by'], $f['effort_tier']);
+
+        return [...$f, 'waiting_on_household' => ['cookable_by', 'effort_tier']];
+    }],
+    'a suggestion for a waiting field' => [fn ($f) => [...$f, 'waiting_on_household' => ['cookable_by', 'effort_tier', 'kid_off_ramp']]],
+    'a name of exactly 120' => [fn ($f) => [...$f, 'name' => str_repeat('a', 120)]],
+    'a name with accents and an inner double space' => [fn ($f) => [...$f, 'name' => 'Crème  brûlée']],
+    'a name with spaces at the ends' => [fn ($f) => [...$f, 'name' => '  Fajitas  ']],
+    'empty lists' => [fn ($f) => [...$f, 'waiting_on_household' => [], 'bulk_packs' => [], 'prep_steps' => []]],
+    'null source and kid off-ramp' => [fn ($f) => [...$f, 'source' => null, 'kid_off_ramp' => null]],
+    'an empty source' => [fn ($f) => [...$f, 'source' => '']],
+    'a kid off-ramp over two lines' => [fn ($f) => [...$f, 'kid_off_ramp' => "Plain chicken.\nNo peppers."]],
+    'the smallest and largest amounts' => [function ($f) {
+        $f['ingredients'][0]['amount'] = 0.01;
+        $f['ingredients'][1]['amount'] = 999999.99;
+
+        return $f;
+    }],
+    'an amount guessed false' => [function ($f) {
+        $f['ingredients'][0]['amount_guessed'] = false;
+
+        return $f;
+    }],
+    'a store section of any text' => [function ($f) {
+        $f['ingredients'][0]['store_section'] = 'Aisle 7 (back wall)';
+
+        return $f;
+    }],
+    'a blank store section' => [function ($f) {
+        $f['ingredients'][0]['store_section'] = '';
+
+        return $f;
+    }],
+    'hours at 0, 168 and 24.0' => [fn ($f) => [...$f, 'prep_steps' => [['description' => 'A', 'hours_ahead' => 0], ['description' => 'B', 'hours_ahead' => 168], ['description' => 'C', 'hours_ahead' => 24.0]]]],
+    '80 ingredients, 20 steps, 60 packs' => [fn ($f) => [...$f, 'ingredients' => manyRows(80), 'prep_steps' => array_map(fn ($i) => ['description' => 'Step '.$i, 'hours_ahead' => 0], range(1, 20)), 'bulk_packs' => array_map(fn ($i) => 'Pack '.$i, range(1, 60))]],
 ]);
 
 it('leaves three rules to the reader, the ones the spec lists as "the upload also checks"', function (callable $change) {

@@ -3219,7 +3219,7 @@ publishes the format and accepts files written to it, and never calls the agent.
     `docs/recipe-file.schema.json`. `RecipeFileSchemaTest` fails when the committed
     file differs by a byte. It also fails when the spec's unit lists or its example
     drift from the code. And it checks, with `opis/json-schema` (a new dev
-    dependency), that the schema and the reader refuse the same 31 broken files.
+    dependency), that the schema and the reader refuse the same 48 broken files.
   - **The rule for later tickets.** A format change regenerates the schema, updates
     the spec, and updates the agent's copy (MM-32), all in the same commit.
 
@@ -3307,6 +3307,58 @@ publishes the format and accepts files written to it, and never calls the agent.
   `wire:submit="upload"` reaches Livewire's own `$wire.upload()` file helper, so the
   button only threw in the console. The Livewire tests call the method directly and
   passed. Walking it in Chrome is what found it.
+
+- **Fixed in the MM-29 review:**
+  - **A replace only keeps an answer the household gave.** A field still in the
+    existing recipe's `to_check` holds a placeholder or a suggestion nobody has read,
+    so it is asked again. Before this, uploading a video file, walking away, then
+    replacing it with a revised file kept the placeholder "both" as "your answer".
+    That cleared `to_check` and put the recipe in the picker unchecked. A file with
+    no `source` keeps the recipe's.
+  - **Two uploads of one new name at once** deadlocked on the gap locks of the
+    missing row (or of a missing pack), and one phone saw a database error.
+    `RecipeFileImport` now tries a save up to three times on a deadlock, a lock-wait
+    timeout or a unique clash (`DatabaseErrors::isLockConflict()`). A retry reads
+    what the other save committed, so it asks about the duplicate or reuses the
+    pack. When it still doesn't clear, the household is told to upload again, and
+    nothing is written. The 60-pack cap is counted under a lock on every pack row,
+    so two uploads can't both take the 60th.
+  - **The duplicate question can't be tampered with.** `RecipeUpload::$pending`,
+    `$duplicateId` and `$duplicateName` are `#[Locked]`. The replace also refuses
+    inside its transaction when the recipe's name no longer matches the file's
+    (compared as the column compares), because a rename in the editor between
+    question and answer means the yes was about another recipe.
+  - **The schema and the reader agree both ways.** A test now checks the accept
+    direction too, over 16 edge cases: what the schema accepts, the reader accepts,
+    which MM-32's contract tests rely on. It also checks 48 refusals. The
+    differences found were settled toward the schema:
+    - `null` for a list is refused (use `[]`);
+    - text length counts as written, end spaces included;
+    - names must have a visible character and no control characters. This is
+      `RecipeRules::tidyText()` and `hasControlCharacter()` in PHP, and the
+      `NAME_PATTERN` in the schema. The pattern is written with the characters
+      themselves (JSON-escaped), not regex `\u` escapes, which PCRE refuses. It
+      reads the same in PCRE, ECMAScript and Python, all checked.
+
+    The editor now trims invisible space the same way, so a name of one no-break
+    space is refused there too.
+  - **Versioning with closed objects:** the app moves first, and the agent's copy
+    follows in the same commit. `milly-recipe/1` names a family of schemas that only
+    grow. See the spec's "Changing the format".
+  - **Smaller ones:**
+    - The upload's `max:200` and the reader's limit are both 200 × 1024 bytes.
+    - The temporary upload is deleted once read.
+    - Nothing to check is always `null`, stored and read, and `checked()` also takes
+      a stray `[]`.
+    - `/recipes` counts only the recipes the picker can choose, and says how many
+      wait for a check.
+    - `/plan`'s hand-pick list marks such a recipe "(still to check: …)" and still
+      offers it.
+    - `ingredientKey()` collapses inner spaces as the grocery list does.
+    - `hours_ahead: 1e30` says "more than a week".
+    - The Replace panel says a planned night's list follows the new ingredients.
+    - Factory states: `Recipe::factory()->toCheck()`, `->fromSource()`,
+      `Ingredient::factory()->guessed()`.
 
 - **Known and accepted:**
   - One file per upload.

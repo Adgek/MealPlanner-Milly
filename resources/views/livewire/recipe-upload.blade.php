@@ -57,6 +57,7 @@
             :title="$duplicateName.' is already in the vault.'"
             :warnings="[
                 'Replace it: the recipe keeps its cooking history, the nights it is planned on and its name. Its ingredients, prep steps, bulk packs and the rest come from the file.',
+                'A night it is planned on buys the new ingredients: the grocery list for a shop still to come follows.',
                 'Or, if this file is a different dish, save it as a new recipe under another name.',
             ]"
         >

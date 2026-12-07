@@ -45,6 +45,25 @@ class RecipeFactory extends Factory
         return $this->state(['retired_at' => now()]);
     }
 
+    /**
+     * Uploaded from a recipe file that left these for the household (MM-29):
+     * field names, and "amounts" for a guessed amount. Out of the picker's draw.
+     *
+     * @param  array<int, string>  $fields
+     */
+    public function toCheck(array $fields = ['cookable_by']): static
+    {
+        return $this->state(['to_check' => $fields]);
+    }
+
+    /**
+     * Where the recipe came from (MM-29).
+     */
+    public function fromSource(string $source = 'https://www.example.com/recipes/chili'): static
+    {
+        return $this->state(['source' => $source]);
+    }
+
     public function cookableBy(CookableBy $cookableBy): static
     {
         return $this->state(['cookable_by' => $cookableBy]);

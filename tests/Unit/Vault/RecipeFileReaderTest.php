@@ -473,3 +473,52 @@ it('says so plainly when the file has no recipe name to give', function () {
 
     test()->fail('The file was read.');
 });
+
+/*
+|--------------------------------------------------------------------------
+| Settled with the schema (MM-29 review)
+|--------------------------------------------------------------------------
+|
+| What the schema accepts, the reader must accept, or a file the agent checked
+| against its copy fails on upload. These are the places the two used to differ.
+*/
+
+it('refuses null for a list, as the schema does: an empty list is []', function (string $field) {
+    expect(problemsIn(aRecipeFile([$field => null])))
+        ->toBe([$field.': should be a list. Use [] for none.']);
+})->with(['waiting_on_household', 'bulk_packs', 'prep_steps']);
+
+it('counts a name\'s length as written, spaces at the ends included, as the schema does', function () {
+    $name = '  '.str_repeat('a', RecipeRules::NAME_MAX - 1).'  ';
+
+    expect(problemsIn(aRecipeFile(['name' => $name])))->toBe(['name: keep it to 120 characters or fewer.']);
+});
+
+it('refuses a name that is only invisible space, which would save a recipe nobody can read', function (string $blank) {
+    expect(problemsIn(aRecipeFile(['name' => $blank])))->toBe(['name: missing. Give the recipe a name.'])
+        ->and(problemsIn(withIngredient(0, ['name' => $blank])))->toBe(['ingredients[0].name: missing. Name the ingredient.'])
+        ->and(problemsIn(aRecipeFile(['bulk_packs' => [$blank]])))->toBe(['bulk_packs[0]: missing. Name the pack, like "Ground beef".']);
+})->with([
+    'a no-break space' => ["\u{00A0}"],
+    'a zero-width no-break space' => ["\u{FEFF}"],
+    'an ideographic space' => ["\u{3000}"],
+    'a tab and a newline' => ["\t\n"],
+]);
+
+it('trims invisible space from the ends of a name', function () {
+    $recipe = (new RecipeFileReader)->read(json_encode(aRecipeFile(['name' => "\u{00A0}Fajitas\u{00A0}"])));
+
+    expect($recipe->name)->toBe('Fajitas');
+});
+
+it('refuses a control character in a name', function () {
+    expect(problemsIn(aRecipeFile(['name' => "Chili\u{0007}"])))
+        ->toBe(['name: has a control character in it. Use plain text.'])
+        ->and(problemsIn(withIngredient(0, ['name' => "Beef\nmince"])))
+        ->toBe(['ingredients[0].name: has a control character in it. Use plain text.']);
+});
+
+it('gives the right reason for an hours_ahead too large to be a whole number in PHP', function () {
+    expect(problemsIn(aRecipeFile(['prep_steps' => [['description' => 'Soak', 'hours_ahead' => 1e30]]])))
+        ->toBe(['prep_steps[0].hours_ahead (Soak): 1.0e+30 is more than a week. A prep reminder goes at most 168 hours ahead.']);
+});

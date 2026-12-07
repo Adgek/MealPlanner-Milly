@@ -52,7 +52,7 @@ final class RecipeFileReader
 
         $this->checkFormat($file);
 
-        $name = $this->text($file, 'name', 'name', RecipeRules::NAME_MAX, required: 'Give the recipe a name.', type: 'should be text.');
+        $name = $this->text($file, 'name', 'name', RecipeRules::NAME_MAX, required: 'Give the recipe a name.', type: 'should be text.', name: true);
         $source = $this->text($file, 'source', 'source', RecipeRules::SOURCE_MAX, type: 'should be text, like "https://…" or "YouTube: …".');
         $cookableBy = $this->choice($file, 'cookable_by', RecipeFileFormat::cooks(), 'a cook', $waiting);
         $effortTier = $this->choice($file, 'effort_tier', RecipeFileFormat::effortTiers(), 'an effort tier', $waiting);
@@ -104,7 +104,7 @@ final class RecipeFileReader
         if (strlen($text) > RecipeFileFormat::MAX_BYTES) {
             throw new RecipeFileRefused([sprintf(
                 'The file is bigger than one recipe needs (over %d KB). Is it the right file?',
-                intdiv(RecipeFileFormat::MAX_BYTES, 1000),
+                intdiv(RecipeFileFormat::MAX_BYTES, 1024),
             )]);
         }
 
@@ -158,9 +158,15 @@ final class RecipeFileReader
      */
     private function waiting(array $file, array &$problems): array
     {
-        $listed = $file['waiting_on_household'] ?? null;
+        if (! array_key_exists('waiting_on_household', $file)) {
+            return [];
+        }
+
+        $listed = $file['waiting_on_household'];
 
         if ($listed === null) {
+            $problems[] = 'waiting_on_household: should be a list. Use [] for none.';
+
             return [];
         }
 
@@ -237,9 +243,15 @@ final class RecipeFileReader
      */
     private function bulkPacks(array $file): array
     {
-        $listed = $file['bulk_packs'] ?? null;
+        if (! array_key_exists('bulk_packs', $file)) {
+            return [];
+        }
+
+        $listed = $file['bulk_packs'];
 
         if ($listed === null) {
+            $this->problems[] = 'bulk_packs: should be a list. Use [] for none.';
+
             return [];
         }
 
@@ -271,7 +283,8 @@ final class RecipeFileReader
                 continue;
             }
 
-            $name = trim($name);
+            $written = $name;
+            $name = RecipeRules::tidyText($name);
 
             if ($name === '') {
                 $this->problems[] = $path.': missing. Name the pack, like "Ground beef".';
@@ -279,8 +292,14 @@ final class RecipeFileReader
                 continue;
             }
 
-            if (mb_strlen($name) > RecipeRules::BULK_PACK_NAME_MAX) {
+            if (mb_strlen($written) > RecipeRules::BULK_PACK_NAME_MAX) {
                 $this->problems[] = sprintf('%s: keep it to %d characters or fewer.', $path, RecipeRules::BULK_PACK_NAME_MAX);
+
+                continue;
+            }
+
+            if (RecipeRules::hasControlCharacter($name)) {
+                $this->problems[] = $path.': has a control character in it. Use plain text.';
 
                 continue;
             }
@@ -382,7 +401,7 @@ final class RecipeFileReader
         $row = get_object_vars($row);
         $before = count($this->problems);
 
-        $name = $this->text($row, 'name', $path.'.name', RecipeRules::INGREDIENT_NAME_MAX, required: 'Name the ingredient.', type: 'should be text.');
+        $name = $this->text($row, 'name', $path.'.name', RecipeRules::INGREDIENT_NAME_MAX, required: 'Name the ingredient.', type: 'should be text.', name: true);
         $at = fn (string $field): string => $path.'.'.$field.($name === null ? '' : ' ('.$name.')');
 
         $amount = $this->amount($row, $at('amount'));
@@ -530,9 +549,15 @@ final class RecipeFileReader
      */
     private function prepSteps(array $file): array
     {
-        $rows = $file['prep_steps'] ?? null;
+        if (! array_key_exists('prep_steps', $file)) {
+            return [];
+        }
+
+        $rows = $file['prep_steps'];
 
         if ($rows === null) {
+            $this->problems[] = 'prep_steps: should be a list. Use [] for none.';
+
             return [];
         }
 
@@ -597,8 +622,23 @@ final class RecipeFileReader
             return null;
         }
 
-        // 24.0 is 24: some writers put a point on every number.
-        if (is_float($hours) && floor($hours) === $hours && abs($hours) < PHP_INT_MAX) {
+        // 24.0 is 24: some writers put a point on every number. A whole number
+        // too big for an integer (1e30) is still a whole number, and too many
+        // hours is the reason to give.
+        if (is_float($hours) && is_finite($hours) && floor($hours) === $hours) {
+            if (abs($hours) > RecipeRules::LEAD_TIME_HOURS_MAX) {
+                $this->problems[] = $hours < 0
+                    ? $path.': cannot be negative. Use 0 for the night of.'
+                    : sprintf(
+                        '%s: %s is more than a week. A prep reminder goes at most %d hours ahead.',
+                        $path,
+                        $this->shown($hours),
+                        RecipeRules::LEAD_TIME_HOURS_MAX,
+                    );
+
+                return null;
+            }
+
             $hours = (int) $hours;
         }
 
@@ -629,13 +669,18 @@ final class RecipeFileReader
     }
 
     /**
-     * A piece of text, trimmed, or null when it is absent, null or only spaces.
+     * A piece of text, with invisible space off its ends, or null when it is
+     * absent, null or only space.
+     *
+     * Its length is counted as written, spaces included, as the schema's
+     * maxLength counts it, so the two refuse the same text (MM-29 review). A
+     * name may not hold a control character: it is one line on the plan.
      *
      * With `required`, absent or blank is a problem, worded by the caller.
      *
      * @param  array<string, mixed>  $fields
      */
-    private function text(array $fields, string $field, string $path, int $max, ?string $required = null, string $type = 'should be text.'): ?string
+    private function text(array $fields, string $field, string $path, int $max, ?string $required = null, string $type = 'should be text.', bool $name = false): ?string
     {
         $value = $fields[$field] ?? null;
 
@@ -645,7 +690,8 @@ final class RecipeFileReader
             return null;
         }
 
-        $value = trim((string) $value);
+        $written = (string) $value;
+        $value = RecipeRules::tidyText($written);
 
         if ($value === '') {
             if ($required !== null) {
@@ -655,8 +701,14 @@ final class RecipeFileReader
             return null;
         }
 
-        if (mb_strlen($value) > $max) {
+        if (mb_strlen($written) > $max) {
             $this->problems[] = sprintf('%s: keep it to %d characters or fewer.', $path, $max);
+
+            return null;
+        }
+
+        if ($name && RecipeRules::hasControlCharacter($value)) {
+            $this->problems[] = $path.': has a control character in it. Use plain text.';
 
             return null;
         }

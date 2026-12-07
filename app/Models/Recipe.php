@@ -8,6 +8,7 @@ use App\Models\Concerns\Retirable;
 use Carbon\CarbonImmutable;
 use Database\Factories\RecipeFactory;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -51,10 +52,6 @@ class Recipe extends Model
         return [
             'cookable_by' => CookableBy::class,
             'effort_tier' => EffortTier::class,
-            // What the household still has to look at after a recipe file
-            // (MM-29): field names, and "amounts" for a guessed amount. Null when
-            // there is nothing, which is what the picker asks.
-            'to_check' => 'array',
             // An instant: when somebody pressed "remove". Stored UTC.
             'retired_at' => 'immutable_datetime',
         ];
@@ -87,7 +84,31 @@ class Recipe extends Model
      */
     public function isWaitingToBeChecked(): bool
     {
-        return $this->to_check !== null && $this->to_check !== [];
+        return $this->to_check !== null;
+    }
+
+    /**
+     * What the household still has to look at after a recipe file (MM-29):
+     * field names, and "amounts" for a guessed amount.
+     *
+     * Nothing to check is always null, written and read: an empty list is stored
+     * as null and a stored "[]" reads as null, so the picker's query (checked())
+     * and the page (isWaitingToBeChecked()) can never disagree about it.
+     *
+     * @return Attribute<array<int, string>|null, array<int, string>|null>
+     */
+    protected function toCheck(): Attribute
+    {
+        return Attribute::make(
+            get: function (?string $value): ?array {
+                $fields = $value === null ? [] : json_decode($value, true);
+
+                return is_array($fields) && $fields !== [] ? array_values($fields) : null;
+            },
+            set: fn (?array $fields): ?string => $fields === null || $fields === []
+                ? null
+                : json_encode(array_values($fields), JSON_THROW_ON_ERROR),
+        );
     }
 
     /**
@@ -97,7 +118,9 @@ class Recipe extends Model
      */
     public function scopeChecked(Builder $query): void
     {
-        $query->whereNull('to_check');
+        $query->where(fn (Builder $query) => $query
+            ->whereNull('to_check')
+            ->orWhereJsonLength('to_check', 0));
     }
 
     /**

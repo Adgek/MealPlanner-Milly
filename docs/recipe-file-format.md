@@ -19,7 +19,11 @@ everything they share.
 ## The fields
 
 One JSON object per file. Fields not listed here are refused, so a typo like
-`"ammount"` is reported, not silently dropped.
+`"ammount"` is reported, not silently dropped. A list with nothing in it is `[]`
+or left out, never `null`. Text is measured as written, spaces at the ends
+included. A name (the recipe's, an ingredient's, a pack's) is one line: it must
+have a visible character and no control characters, so a name that is only a
+no-break space, or that holds a tab or a newline, is refused.
 
 | Field | Required | What it holds |
 |---|---|---|
@@ -140,8 +144,12 @@ On `/recipes`, under **Upload a recipe file**, choose the `.json` file and press
   includes recipes taken out of the vault. Nothing is saved until you choose:
   - **Replace it with this file.** The same recipe is kept, so its cooking history,
     the nights it is planned on, its name and whether it is in the vault don't
-    change. Its fields, ingredients, prep steps and bulk packs come from the file.
-    A field the file leaves to the household keeps the answer you already gave.
+    change. Its fields, ingredients, prep steps and bulk packs come from the file,
+    and a night it is planned on buys the new ingredients. A field the file leaves
+    to the household keeps your answer if you have saved the recipe since it was
+    last asked. One you never got to is asked again. A file with no `source` keeps
+    the recipe's. If the recipe has been renamed or deleted since you were asked,
+    nothing is replaced: upload the file again.
   - **Save as a different recipe** under another name.
   - **Cancel.**
 
@@ -259,14 +267,23 @@ contract: the file you give back must be valid against it. Rules:
 
 - **The schema is generated.** Change a bound in `App\Vault\RecipeRules` or a list in
   `App\Vault\RecipeFile\RecipeFileFormat`, then run `php artisan milly:recipe-schema`
-  and commit the regenerated `docs/recipe-file.schema.json` in the same commit.
-  `RecipeFileSchemaTest` fails until you do. The agent's copy (MM-32) has to change
-  in the same commit too.
-- **Adding an optional field keeps `milly-recipe/1`.** Every file written before
-  still uploads. Only a change that makes an existing file wrong moves the format to
-  `milly-recipe/2`: renaming, removing or newly requiring a field, or dropping an
-  allowed value. The app should then go on reading `/1` files.
+  (`make recipe-schema`) and commit the regenerated `docs/recipe-file.schema.json`
+  in the same commit. `RecipeFileSchemaTest` fails until you do.
+- **The app moves first, and the agent's copy follows in the same commit.** Objects
+  are closed: the schema has `additionalProperties: false`, and the upload refuses
+  a field it doesn't know. So a field is only added to the agent's copy (MM-32) in
+  the commit that teaches the app to read it, and MM-32's contract tests fail when
+  the two copies differ. An agent copy newer than the app is therefore something
+  the household would only meet by updating one without the other. The upload
+  then says exactly which field it doesn't know, and updating the app fixes it.
+- **The format name changes only when an old file would be wrong.** Adding an
+  optional field keeps `milly-recipe/1`, because every file written before still
+  uploads. Renaming, removing or newly requiring a field, or dropping an allowed
+  value, moves the format to `milly-recipe/2`, and the app should go on reading
+  `/1` files. So `/1` names a family of schemas that only ever grow: a file valid
+  against an older `/1` schema is valid against every newer one.
 - **A bulk mark per ingredient row (MM-28)** would be one such addition: an optional
   `"bulk_pack": true` on an ingredient object, meaning "this row is a bulk pack named
   like the row". `bulk_packs` at recipe level stays valid, and the recipe's packs are
-  the two together. See `docs/decisions.md`, "What MM-29 added".
+  the two together. The app and the agent's copy learn it in the same commit. See
+  `docs/decisions.md`, "What MM-29 added".

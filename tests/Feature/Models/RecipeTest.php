@@ -154,3 +154,28 @@ it('builds a partner solo-night recipe from the factory', function () {
     expect($recipe->cookable_by)->toBe(CookableBy::Partner)
         ->and($recipe->effort_tier)->toBe(EffortTier::Chaos15);
 });
+
+it('stores nothing left to check as null, so the picker and the page agree (MM-29 review)', function () {
+    $recipe = Recipe::factory()->toCheck([])->create();
+
+    expect($recipe->fresh()->getRawOriginal('to_check'))->toBeNull()
+        ->and($recipe->fresh()->isWaitingToBeChecked())->toBeFalse()
+        ->and(Recipe::query()->checked()->pluck('id')->all())->toContain($recipe->id);
+});
+
+it('reads a stored empty list as nothing to check, in the query as on the model', function () {
+    $recipe = Recipe::factory()->create();
+    DB::table('recipes')->where('id', $recipe->id)->update(['to_check' => '[]']);
+
+    expect($recipe->fresh()->isWaitingToBeChecked())->toBeFalse()
+        ->and(Recipe::query()->checked()->pluck('id')->all())->toContain($recipe->id);
+});
+
+it('has factory states for a file\'s recipe', function () {
+    $recipe = Recipe::factory()->toCheck(['cookable_by'])->fromSource('YouTube: x')->create();
+    $row = Ingredient::factory()->guessed()->for($recipe, 'ingredientable')->create();
+
+    expect($recipe->to_check)->toBe(['cookable_by'])
+        ->and($recipe->source)->toBe('YouTube: x')
+        ->and($row->quantity_guessed)->toBeTrue();
+});

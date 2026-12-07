@@ -322,7 +322,9 @@ class RecipeEditor extends Component
      */
     private function tidyInput(): void
     {
-        $this->name = trim($this->name);
+        // Invisible space too, so a name of one no-break space is refused as
+        // empty rather than saved unreadable (MM-29 review).
+        $this->name = RecipeRules::tidyText($this->name);
         $this->kidOffRamp = trim($this->kidOffRamp);
         $this->source = trim($this->source);
 

@@ -23,3 +23,13 @@ it('keys an ingredient the way the grocery list merges it: name and unit, case a
         ->and(RecipeRules::ingredientKey('Salt', null))->toBe(RecipeRules::ingredientKey('salt', ''))
         ->and(RecipeRules::ingredientKey(['not', 'a', 'name'], 5))->toBe('|5');
 });
+
+it('collapses the spaces inside a name, as the grocery list does (MergeKey)', function () {
+    expect(RecipeRules::ingredientKey('Ground  beef', 'lb'))->toBe(RecipeRules::ingredientKey('Ground beef', 'lb'));
+});
+
+it('trims invisible space a plain trim leaves behind', function () {
+    expect(RecipeRules::tidyText("\u{00A0}\u{FEFF} Chili \u{3000}"))->toBe('Chili')
+        ->and(RecipeRules::tidyText("\u{00A0}"))->toBe('')
+        ->and(RecipeRules::tidyText('Pico  de gallo'))->toBe('Pico  de gallo');
+});

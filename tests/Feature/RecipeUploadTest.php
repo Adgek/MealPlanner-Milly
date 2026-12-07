@@ -12,9 +12,11 @@ use App\Models\PlanNight;
 use App\Models\Recipe;
 use App\Models\RecipePrepStep;
 use App\Planning\MealPool;
+use App\Vault\RecipeFile\RecipeFileFormat;
 use App\Vault\RecipeRules;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -402,4 +404,175 @@ it('downloads the schema and the examples, and nothing else', function () {
 
     $this->get('/recipes/file-format/..%2F.env')->assertNotFound();
     $this->get('/recipes/file-format/decisions.md')->assertNotFound();
+});
+
+/*
+|--------------------------------------------------------------------------
+| The MM-29 review
+|--------------------------------------------------------------------------
+*/
+
+it('asks again on a replace for what the household never answered on an unchecked recipe', function () {
+    // The blocker: the placeholder "both" a first upload saved, and the off-ramp it
+    // only suggested, were treated as the household's answers by a replace, so the
+    // recipe went into the picker as cookable by both, unchecked.
+    uploading(exampleWith(fn ($f) => [...$f, 'kid_off_ramp' => 'Plain patty in a bun.'], 'recipe-from-a-video.json'));
+    $recipe = Recipe::query()->where('name', 'Smash Burgers')->firstOrFail();
+    expect($recipe->to_check)->toBe(['cookable_by', 'kid_off_ramp', 'amounts']);
+
+    // The household walks away without saving, and a revised file with no guesses
+    // comes in.
+    $revised = exampleWith(function ($f) {
+        foreach ($f['ingredients'] as $i => $row) {
+            unset($f['ingredients'][$i]['amount_guessed']);
+        }
+
+        return [...$f, 'kid_off_ramp' => 'Plain patty, cheese on the side.'];
+    }, 'recipe-from-a-video.json');
+
+    uploading($revised)->call('replace');
+
+    $recipe->refresh();
+
+    expect($recipe->to_check)->toBe(['cookable_by', 'kid_off_ramp'])
+        ->and($recipe->kid_off_ramp)->toBe('Plain patty, cheese on the side.')
+        ->and(session('status'))->not->toContain('Kept your answer')
+        ->and(collect(MealPool::fromVault()->recipes())->pluck('id')->all())->not->toContain($recipe->id);
+});
+
+it('keeps an answer the household gave even while other fields are still open', function () {
+    $recipe = Recipe::factory()->toCheck(['kid_off_ramp'])->create([
+        'name' => 'Smash Burgers',
+        'cookable_by' => CookableBy::Partner,
+        'kid_off_ramp' => 'A suggestion nobody has read.',
+    ]);
+
+    uploading(exampleFile('recipe-from-a-video.json'))->call('replace');
+
+    // Who cooks it was answered (it is not in to_check); the off-ramp was not.
+    expect($recipe->fresh()->cookable_by)->toBe(CookableBy::Partner)
+        ->and($recipe->fresh()->to_check)->toBe(['kid_off_ramp', 'amounts']);
+});
+
+it('keeps the recipe\'s source when a replacing file has none', function () {
+    $recipe = Recipe::factory()->create(['name' => 'Chicken Fajitas', 'source' => 'https://example.com/ours']);
+
+    uploading(exampleWith(function ($f) {
+        unset($f['source']);
+
+        return $f;
+    }))->call('replace');
+
+    expect($recipe->fresh()->source)->toBe('https://example.com/ours');
+});
+
+it('says in the replace panel that a planned night\'s list follows the new ingredients', function () {
+    Recipe::factory()->create(['name' => 'Chicken Fajitas']);
+
+    uploading(exampleFile())
+        ->assertSee('A night it is planned on buys the new ingredients: the grocery list for a shop still to come follows.');
+});
+
+it('will not let the page be told which recipe to replace, or what file it holds', function (string $property, mixed $value) {
+    Recipe::factory()->create(['name' => 'Chicken Fajitas']);
+
+    expect(fn () => uploading(exampleFile())->set($property, $value))
+        ->toThrow(CannotUpdateLockedPropertyException::class);
+})->with([
+    'the recipe' => ['duplicateId', 999],
+    'the file' => ['pending', '{}'],
+    'the name' => ['duplicateName', 'Chili'],
+]);
+
+it('refuses to replace a recipe renamed between the question and the answer', function () {
+    $recipe = Recipe::factory()->create(['name' => 'Chicken Fajitas', 'kid_off_ramp' => 'Ours.']);
+    $upload = uploading(exampleFile());
+
+    $recipe->update(['name' => 'Grandma\'s Fajitas']);
+
+    $upload->call('replace')
+        ->assertNoRedirect()
+        ->assertSee('Grandma&#039;s Fajitas is not called Chicken Fajitas any more, so it was not replaced.', escape: false);
+
+    expect($recipe->fresh()->kid_off_ramp)->toBe('Ours.')
+        ->and($recipe->fresh()->ingredients()->count())->toBe(0);
+});
+
+it('tries again after a deadlock, and then sees the recipe the other upload saved', function () {
+    // Two phones uploading the same new name: MySQL picks one to roll back. The
+    // retry reads the winner's row and asks about the duplicate, rather than
+    // showing a database error. Here the first attempt's name check is the
+    // victim, and the winner's row is there by the second check (written inside
+    // the test's own transaction, as a commit cannot be).
+    $checks = 0;
+    DB::beforeExecuting(function (string $sql) use (&$checks) {
+        if (! str_starts_with($sql, 'select * from `recipes` where `name` = ?') || ! str_contains($sql, 'for update')) {
+            return;
+        }
+
+        $checks++;
+
+        if ($checks === 1) {
+            throw aMysqlError(1213, '40001', 'SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction');
+        }
+
+        if ($checks === 2) {
+            DB::table('recipes')->insert([
+                'name' => 'Chicken Fajitas', 'cookable_by' => 'me', 'effort_tier' => '15_min_chaos',
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+    });
+
+    uploading(exampleFile())
+        ->assertSee('Chicken Fajitas is already in the vault.')
+        ->assertDontSee('not saved')
+        ->assertNoRedirect();
+
+    expect($checks)->toBe(2);
+});
+
+it('says to upload again when the deadlock does not clear, and writes nothing', function () {
+    $before = vaultCounts();
+
+    DB::beforeExecuting(function (string $sql) {
+        if (str_starts_with($sql, 'insert into `recipes`')) {
+            throw aMysqlError(1213, '40001', 'SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction');
+        }
+    });
+
+    uploading(exampleFile())
+        ->assertSee('Chicken Fajitas was not saved. The file has 1 problem:')
+        ->assertSee('Something else was being saved at the same moment, so nothing from this file was. Upload it again.');
+
+    expect(vaultCounts())->toBe($before);
+});
+
+it('throws the uploaded file away once it is read', function () {
+    $file = UploadedFile::fake()->createWithContent('recipe.json', exampleFile());
+    $page = Livewire::test(RecipeUpload::class)->set('file', $file);
+    $stored = $page->get('file')->getRealPath();
+
+    expect(is_file($stored))->toBeTrue();
+
+    $page->call('uploadRecipe');
+
+    expect(is_file($stored))->toBeFalse();
+});
+
+it('refuses a file bigger than the reader reads, at the same size', function () {
+    expect(RecipeFileFormat::MAX_BYTES)->toBe(200 * 1024);
+
+    Livewire::test(RecipeUpload::class)
+        ->set('file', UploadedFile::fake()->create('big.json', 201))
+        ->call('uploadRecipe')
+        ->assertHasErrors(['file' => 'max']);
+});
+
+it('counts only the recipes the picker can choose, and says how many wait for a check', function () {
+    Recipe::factory()->count(2)->create();
+    Recipe::factory()->toCheck(['cookable_by'])->create();
+
+    Livewire::test(Recipes::class)
+        ->assertSee('These are the recipes the picker can choose for a night. 2 of them, and 1 waiting for you to check.');
 });

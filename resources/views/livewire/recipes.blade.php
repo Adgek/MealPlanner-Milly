@@ -27,7 +27,7 @@
 
     <x-settings-section
         title="In the vault"
-        description="These are the recipes the picker can choose for a night. {{ $vault->count() }} of them."
+        :description="$vaultDescription"
     >
         @forelse ($vault as $recipe)
             <article wire:key="recipe-{{ $recipe->id }}" class="rounded-lg border border-stone-200 p-3">

@@ -13,6 +13,7 @@ use App\Vault\RecipeRules;
 use Closure;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
@@ -43,12 +44,21 @@ class RecipeUpload extends Component
     /** @var TemporaryUploadedFile|null */
     public $file = null;
 
+    /*
+     * The question about a duplicate name, held between requests. Locked, so
+     * the browser cannot change which recipe a "Replace" replaces, or what it is
+     * replaced with (MM-29 review); only this class sets them.
+     */
+
     /** The file's text, kept while the household is asked about a duplicate name. */
+    #[Locked]
     public ?string $pending = null;
 
     /** The recipe the file's name matched, while asking. */
+    #[Locked]
     public ?int $duplicateId = null;
 
+    #[Locked]
     public string $duplicateName = '';
 
     /** The other name, for "save it as a different recipe". */
@@ -69,7 +79,8 @@ class RecipeUpload extends Component
     public function uploadRecipe(): void
     {
         $this->validate(
-            ['file' => ['required', 'file', 'max:'.intdiv(RecipeFileFormat::MAX_BYTES, 1000)]],
+            // Laravel's max is in KB of 1024 bytes, the reader's limit exactly.
+            ['file' => ['required', 'file', 'max:'.intdiv(RecipeFileFormat::MAX_BYTES, 1024)]],
             [
                 'file.required' => 'Choose a recipe file first.',
                 'file.file' => 'That did not arrive as a file. Choose it again.',
@@ -78,6 +89,9 @@ class RecipeUpload extends Component
         );
 
         $text = (string) $this->file->get();
+
+        // Read once and kept as text; the temporary upload has done its job.
+        $this->file->delete();
 
         $this->forget();
         $this->file = null;

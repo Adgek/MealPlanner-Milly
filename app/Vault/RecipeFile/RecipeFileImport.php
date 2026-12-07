@@ -7,8 +7,12 @@ use App\Enums\EffortTier;
 use App\Models\BulkIngredient;
 use App\Models\Ingredient;
 use App\Models\Recipe;
+use App\Support\DatabaseErrors;
 use App\Support\ListedOnce;
 use App\Vault\RecipeRules;
+use Closure;
+use Illuminate\Database\DeadlockException;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -44,6 +48,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class RecipeFileImport
 {
+    /** How many times one save is tried when another save gets in its way. */
+    private const ATTEMPTS = 3;
+
     /**
      * The recipe already called this, retired or not, if there is one.
      */
@@ -58,47 +65,96 @@ final class RecipeFileImport
      * Save the file as a new recipe.
      *
      * @throws RecipeNameTaken when the name is already in the vault
-     * @throws RecipeFileRefused when the vault cannot take it (too many packs)
+     * @throws RecipeFileRefused when the vault cannot take it (too many packs), or
+     *                           something else kept being saved at the same moment
      */
     public function create(RecipeDraft $draft): RecipeFileSaved
     {
-        try {
-            return DB::transaction(function () use ($draft): RecipeFileSaved {
-                $taken = Recipe::query()->where('name', $draft->name)->lockForUpdate()->first();
+        return $this->attempt($draft, function () use ($draft): RecipeFileSaved {
+            $taken = Recipe::query()->where('name', $draft->name)->lockForUpdate()->first();
 
-                if ($taken !== null) {
-                    throw new RecipeNameTaken($taken);
-                }
+            if ($taken !== null) {
+                throw new RecipeNameTaken($taken);
+            }
 
-                return $this->write(new Recipe, $draft, replacing: false);
-            });
-        } catch (UniqueConstraintViolationException $clash) {
-            throw $this->clash($draft, $clash);
-        }
+            return $this->write(new Recipe, $draft, replacing: false);
+        });
     }
 
     /**
      * Rewrite an existing recipe from the file, keeping the recipe itself.
      *
-     * @throws RecipeFileRefused when the recipe has gone, or the vault cannot take it
+     * The recipe must still be the one the household was asked about: still
+     * there, and still called what the file calls it (compared as the column
+     * compares names). A rename in the editor between the question and the
+     * answer means the household said yes about a different recipe.
+     *
+     * @throws RecipeFileRefused when the recipe has gone or been renamed, or the
+     *                           vault cannot take it
      */
     public function replace(RecipeDraft $draft, int $recipeId): RecipeFileSaved
     {
-        try {
-            return DB::transaction(function () use ($draft, $recipeId): RecipeFileSaved {
-                $recipe = Recipe::query()->lockForUpdate()->find($recipeId);
+        return $this->attempt($draft, function () use ($draft, $recipeId): RecipeFileSaved {
+            $recipe = Recipe::query()->lockForUpdate()->find($recipeId);
 
-                if ($recipe === null) {
-                    throw new RecipeFileRefused(
-                        ['The recipe it was going to replace has been deleted since. Upload the file again to add it.'],
-                        $draft->name,
-                    );
+            if ($recipe === null) {
+                throw new RecipeFileRefused(
+                    ['The recipe it was going to replace has been deleted since. Upload the file again to add it.'],
+                    $draft->name,
+                );
+            }
+
+            if (! Recipe::query()->whereKey($recipeId)->where('name', $draft->name)->exists()) {
+                throw new RecipeFileRefused([sprintf(
+                    '%s is not called %s any more, so it was not replaced. Upload the file again to be asked afresh.',
+                    $recipe->name,
+                    $draft->name,
+                )], $draft->name);
+            }
+
+            return $this->write($recipe, $draft, replacing: true);
+        });
+    }
+
+    /**
+     * Run one save in a transaction, trying again when another save got in the
+     * way (MM-29 review).
+     *
+     * Two phones uploading the same new name both take gap locks on the missing
+     * row (and on a missing pack), and MySQL breaks the deadlock by rolling one
+     * back. The next attempt reads what the other committed, so it asks about the
+     * duplicate or reuses the pack instead of failing. A unique-index clash is
+     * the same race seen one statement later, and gets the same retry. When it
+     * still does not clear, the household is told to upload again, in a
+     * sentence rather than a database error. Nothing from the file was written.
+     *
+     * @param  Closure(): RecipeFileSaved  $save
+     */
+    private function attempt(RecipeDraft $draft, Closure $save): RecipeFileSaved
+    {
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return DB::transaction($save);
+            } catch (UniqueConstraintViolationException $clash) {
+                if ($attempt < self::ATTEMPTS) {
+                    continue;
                 }
 
-                return $this->write($recipe, $draft, replacing: true);
-            });
-        } catch (UniqueConstraintViolationException $clash) {
-            throw $this->clash($draft, $clash);
+                throw $this->clash($draft, $clash);
+            } catch (QueryException|DeadlockException $failure) {
+                if (! DatabaseErrors::isLockConflict($failure)) {
+                    throw $failure;
+                }
+
+                if ($attempt < self::ATTEMPTS) {
+                    continue;
+                }
+
+                throw new RecipeFileRefused(
+                    ['Something else was being saved at the same moment, so nothing from this file was. Upload it again.'],
+                    $draft->name,
+                );
+            }
         }
     }
 
@@ -114,8 +170,15 @@ final class RecipeFileImport
         $effortTier = $draft->effortTier;
         $kidOffRamp = $draft->kidOffRamp;
 
+        // Answered means the household has seen it: the recipe was saved in the
+        // editor since a file left the field open. A value still on the
+        // recipe's own to_check is a placeholder or a suggestion the household
+        // never looked at, and is asked again (MM-29 review: a replace used to
+        // take the placeholder "both" for their answer).
+        $stillOpen = $replacing ? ($recipe->to_check ?? []) : [];
+
         foreach ($draft->waitingOnHousehold as $field) {
-            $answered = $replacing && match ($field) {
+            $answered = $replacing && ! in_array($field, $stillOpen, true) && match ($field) {
                 'cookable_by', 'effort_tier' => true,
                 'kid_off_ramp' => filled($recipe->kid_off_ramp),
                 default => false,
@@ -155,7 +218,8 @@ final class RecipeFileImport
             'cookable_by' => $cookableBy ?? CookableBy::Both,
             'effort_tier' => $effortTier ?? EffortTier::Workhorse30,
             'kid_off_ramp' => $kidOffRamp,
-            'source' => $draft->source,
+            // A file with no source does not wipe the one the recipe has.
+            'source' => $draft->source ?? ($replacing ? $recipe->source : null),
             'to_check' => $toCheck === [] ? null : $toCheck,
         ])->save();
 
@@ -182,7 +246,9 @@ final class RecipeFileImport
             $pack = BulkIngredient::query()->where('name', $name)->lockForUpdate()->first();
 
             if ($pack === null) {
-                if (BulkIngredient::query()->count() >= RecipeRules::BULK_PACKS_MAX) {
+                // Counted under a lock on every pack row, so two uploads adding
+                // the 60th pack at once cannot both see room for it.
+                if (BulkIngredient::query()->lockForUpdate()->count() >= RecipeRules::BULK_PACKS_MAX) {
                     throw new RecipeFileRefused([sprintf(
                         'bulk_packs[%d]: "%s" would be a new pack, and the household already keeps %d, the most there can be. '
                             .'Remove one on the Bulk ingredients page, or name a pack you already have.',

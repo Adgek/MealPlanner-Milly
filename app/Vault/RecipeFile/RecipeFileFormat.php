@@ -35,8 +35,11 @@ final class RecipeFileFormat
     /** What a file says it is, in its `format` field. */
     public const FORMAT = 'milly-recipe/1';
 
-    /** The most a file may weigh. One recipe is a few KB. */
-    public const MAX_BYTES = 200_000;
+    /**
+     * The most a file may weigh: 200 KB of 1024 bytes, which is what the upload
+     * form's `max:200` means. One recipe is a few KB.
+     */
+    public const MAX_BYTES = 200 * 1024;
 
     /**
      * The units an amount may be in, spelled exactly like this.
@@ -60,6 +63,21 @@ final class RecipeFileFormat
      * the household has saved it there (MM-29).
      */
     public const WAITABLE = ['cookable_by', 'effort_tier', 'kid_off_ramp'];
+
+    /**
+     * The pattern a name matches in the schema: one line (no control
+     * characters) with at least one character that shows (not space, a no-break
+     * space or a zero-width one). The reader's own rule is RecipeRules::tidyText()
+     * and hasControlCharacter(); RecipeFileSchemaTest keeps them agreeing.
+     * The characters are in the pattern themselves, written in the JSON file as
+     * \u escapes of the JSON string, not of the regex: regex `\uXXXX` is
+     * ECMA-262 only, and PCRE (PHP's validators) refuses it, so this way every
+     * validator an agent might use reads the same pattern.
+     */
+    public const NAME_PATTERN = "^[^\u{0000}-\u{001F}\u{007F}]*[^\\s\u{0000}-\u{001F}\u{007F}\u{200B}-\u{200D}\u{2060}\u{FEFF}][^\u{0000}-\u{001F}\u{007F}]*$";
+
+    /** At least one character that shows: a prep step's description. */
+    public const VISIBLE_PATTERN = "[^\\s\u{200B}-\u{200D}\u{2060}\u{FEFF}]";
 
     /** What toCheck() says when an amount was guessed. */
     public const GUESSED_AMOUNTS = 'amounts';
@@ -128,7 +146,7 @@ final class RecipeFileFormat
                     'type' => 'string',
                     'minLength' => 1,
                     'maxLength' => RecipeRules::NAME_MAX,
-                    'pattern' => '\\S',
+                    'pattern' => self::NAME_PATTERN,
                 ],
                 'source' => [
                     'description' => 'Where the recipe came from: the page\'s URL, "YouTube: <url>", or a note like "Grandma\'s card".',
@@ -165,7 +183,7 @@ final class RecipeFileFormat
                         'type' => 'string',
                         'minLength' => 1,
                         'maxLength' => RecipeRules::BULK_PACK_NAME_MAX,
-                        'pattern' => '\\S',
+                        'pattern' => self::NAME_PATTERN,
                     ],
                 ],
                 'ingredients' => [
@@ -197,7 +215,7 @@ final class RecipeFileFormat
                             'type' => 'string',
                             'minLength' => 1,
                             'maxLength' => RecipeRules::INGREDIENT_NAME_MAX,
-                            'pattern' => '\\S',
+                            'pattern' => self::NAME_PATTERN,
                         ],
                         'amount' => [
                             'description' => 'A number with at most two decimal places, or null for something nobody measures (then unit is null too).',
@@ -248,7 +266,7 @@ final class RecipeFileFormat
                             'type' => 'string',
                             'minLength' => 1,
                             'maxLength' => RecipeRules::PREP_STEP_MAX,
-                            'pattern' => '\\S',
+                            'pattern' => self::VISIBLE_PATTERN,
                         ],
                         'hours_ahead' => [
                             'description' => 'How many hours before dinner it starts: 0 for the night of, 24 for the night before.',
@@ -267,7 +285,15 @@ final class RecipeFileFormat
      */
     public static function schemaJson(): string
     {
-        return json_encode(self::schema(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n";
+        $json = json_encode(self::schema(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+        // DEL and the zero-width characters in the patterns would be invisible in the
+        // file; written as JSON escapes they read the same and can be seen.
+        foreach (["\u{007F}", "\u{200B}", "\u{200C}", "\u{200D}", "\u{2060}", "\u{FEFF}"] as $invisible) {
+            $json = str_replace($invisible, sprintf('\\u%04x', mb_ord($invisible)), $json);
+        }
+
+        return $json."\n";
     }
 
     /**

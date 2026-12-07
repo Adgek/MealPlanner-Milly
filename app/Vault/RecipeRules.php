@@ -78,7 +78,40 @@ final class RecipeRules
      */
     public static function ingredientKey(mixed $name, mixed $unit): string
     {
-        return mb_strtolower(trim(is_scalar($name) ? (string) $name : ''))
-            .'|'.mb_strtolower(trim(is_scalar($unit) ? (string) $unit : ''));
+        // Inner runs of space collapse too, as MergeKey::normalise() reads a
+        // line's name: "Ground  beef" is the grocery list's "Ground beef".
+        $tidy = fn (mixed $value): string => mb_strtolower((string) preg_replace(
+            '/\s+/u',
+            ' ',
+            self::tidyText(is_scalar($value) ? (string) $value : ''),
+        ));
+
+        return $tidy($name).'|'.$tidy($unit);
+    }
+
+    /**
+     * Characters that show as space, or as nothing: Unicode's separators (a
+     * no-break space, an ideographic space), the zero-width ones and the
+     * byte-order mark, as well as ASCII whitespace. A plain trim() leaves all but
+     * the last behind, and a name of one no-break space is a recipe nobody can
+     * read on the plan (MM-29 review).
+     */
+    public const INVISIBLE = '\s\p{Z}\x{200B}\x{200C}\x{200D}\x{2060}\x{FEFF}';
+
+    /**
+     * Text with invisible space taken off both ends. The middle is left alone.
+     */
+    public static function tidyText(string $text): string
+    {
+        return (string) preg_replace('/^['.self::INVISIBLE.']+|['.self::INVISIBLE.']+$/u', '', $text);
+    }
+
+    /**
+     * Whether a name holds a control character (a tab, a newline, a bell). A
+     * name is one line on the plan, the list and in Slack.
+     */
+    public static function hasControlCharacter(string $text): bool
+    {
+        return preg_match('/[\x{0000}-\x{001F}\x{007F}]/u', $text) === 1;
     }
 }

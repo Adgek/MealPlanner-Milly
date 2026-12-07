@@ -19,7 +19,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 120,
-            "pattern": "\\S"
+            "pattern": "^[^\u0000-\u001f\u007f]*[^\\s\u0000-\u001f\u007f\u200b-\u200d\u2060\ufeff][^\u0000-\u001f\u007f]*$"
         },
         "source": {
             "description": "Where the recipe came from: the page's URL, \"YouTube: <url>\", or a note like \"Grandma's card\".",
@@ -75,7 +75,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 120,
-                "pattern": "\\S"
+                "pattern": "^[^\u0000-\u001f\u007f]*[^\\s\u0000-\u001f\u007f\u200b-\u200d\u2060\ufeff][^\u0000-\u001f\u007f]*$"
             }
         },
         "ingredients": {
@@ -167,7 +167,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120,
-                    "pattern": "\\S"
+                    "pattern": "^[^\u0000-\u001f\u007f]*[^\\s\u0000-\u001f\u007f\u200b-\u200d\u2060\ufeff][^\u0000-\u001f\u007f]*$"
                 },
                 "amount": {
                     "description": "A number with at most two decimal places, or null for something nobody measures (then unit is null too).",
@@ -282,7 +282,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 255,
-                    "pattern": "\\S"
+                    "pattern": "[^\\s\u200b-\u200d\u2060\ufeff]"
                 },
                 "hours_ahead": {
                     "description": "How many hours before dinner it starts: 0 for the night of, 24 for the night before.",

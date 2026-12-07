@@ -163,9 +163,20 @@ class Recipes extends Component
 
     public function render(): View
     {
+        $vault = $this->recipes(retired: false);
+        $waiting = $vault->filter(fn (Recipe $recipe): bool => $recipe->isWaitingToBeChecked())->count();
+
         return view('livewire.recipes', [
-            'vault' => $this->recipes(retired: false),
+            'vault' => $vault,
             'retired' => $this->recipes(retired: true),
+            // A recipe a file left to check is in the vault but not drawn until
+            // it is saved in the editor (MM-29), so it is not counted as one the
+            // picker can choose.
+            'vaultDescription' => sprintf(
+                'These are the recipes the picker can choose for a night. %d of them%s.',
+                $vault->count() - $waiting,
+                $waiting === 0 ? '' : sprintf(', and %d waiting for you to check', $waiting),
+            ),
         ]);
     }
 

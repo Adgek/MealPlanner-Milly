@@ -48,6 +48,15 @@ Working today:
   leaves it out until you save it there. The format, and instructions to paste into a
   Claude project so it writes these files for you, are at `/recipes/file-format`
   ([`docs/recipe-file-format.md`](docs/recipe-file-format.md)).
+- **The recipe agent** (MM-32), a Claude skill in
+  [`tools/recipe-agent/`](tools/recipe-agent/) that you install in your own Claude: give
+  it a recipe page, a YouTube link, pasted text or a photo of a recipe card, and it
+  writes the recipe file to upload (one per dinner, when a video has three). It reads a
+  video's description and transcript, and the written recipe the description links to.
+  It marks the amounts it guessed, leaves who cooks it and the kid off-ramp to you,
+  uses one name per ingredient so the grocery list adds them up, and checks each file
+  before handing it over. Its README says how to install it; that step is still yours
+  to try.
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
   they have, narrowing a solo night (and printing the time it narrowed it to), holding
@@ -113,9 +122,6 @@ Working today:
   week's without sending anything. Not yet tried in a real channel: see
   [Slack](#the-daily-reminders-slack).
 
-Not here yet: the packaged recipe agent (MM-32), which turns a YouTube video as well
-as a web page into a recipe file. Until then, the instructions on `/recipes/file-format`
-pasted into a Claude project do the web-page half.
 
 [`docs/use-cases.md`](docs/use-cases.md) is the full map — diagram by diagram, with
 the route or command behind every "built", and the gaps nobody owns at the bottom.

@@ -190,7 +190,7 @@ flowchart LR
         delete(["Delete one nothing points at<br/>built · MM-15"])
         kidfoods(["Keep the kid backup inventory<br/>built · MM-15"])
         import(["Upload a recipe file<br/>built · MM-29"])
-        links(["Turn a recipe page or video<br/>into a recipe file<br/>planned · MM-32"])
+        links(["Turn a recipe page or video<br/>into a recipe file<br/>built · MM-32"])
     end
 
     cooks --> see
@@ -207,8 +207,7 @@ flowchart LR
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks actor
-    class see,edit,packs,retire,delete,kidfoods,import built
-    class links idea
+    class see,edit,packs,retire,delete,kidfoods,import,links built
 ```
 
 | Use case | State | Where it lives |
@@ -220,7 +219,7 @@ flowchart LR
 | Delete a recipe for good | built · MM-15 | `/recipes`, offered only when no history and no plan night point at it, re-checked inside the transaction |
 | Keep the kid off-ramp inventory | built · MM-15 | `/kid-foods`. Opened: the five seeded backups, each with the amount and the unit it is bought in. A name on the list twice, accents and case aside, is refused on the form (MM-25) |
 | Load the household's own recipes from a file | built · MM-29 ([demo](demos/MM-29.md)) | `/recipes` → "Upload a recipe file": one `milly-recipe/1` JSON file ([spec](recipe-file-format.md), [schema](recipe-file.schema.json), also at `/recipes/file-format`). Saved in one transaction, or refused with every problem named by its field (`ingredients[3].unit (Lime): "handful" is not a unit…`). A name already in the vault asks: replace it in place, or save under another name. Fields the file leaves to the household, and guessed amounts, open in the editor marked, and the picker skips the recipe until it is saved there. Packs and store sections match existing ones ignoring case. Never deletes. One file at a time. Kid foods, kitchen projects and the freezer stash are typed in on their own pages (MM-15) |
-| Import a recipe from a link or a YouTube video | planned · MM-32 | A Claude skill the household runs on their own, writing MM-29's file. The app never calls it. Until then, the "Instructions for the recipe agent" block in [`recipe-file-format.md`](recipe-file-format.md) pasted into a Claude project does the web-page half (MM-29 tried it on one real page) |
+| Import a recipe from a link or a YouTube video | built · MM-32 ([demo](demos/MM-32.md)) | The household's own Claude, with the recipe agent skill in [`tools/recipe-agent/`](../tools/recipe-agent/) installed: a web page, a YouTube link (description and transcript, fetched with `yt-dlp`; a written recipe the description links to is read too), pasted text or a recipe-card photo becomes one `milly-recipe/1` file per dinner, checked by the skill's `check_recipe.py` before it is handed over, then uploaded on `/recipes`. Guessed amounts are marked, the cook and the kid off-ramp are always left to the household, the effort tier too when the times are unclear, and ingredient names come from a shared list (`reference/ingredient-names.md`) so the grocery list adds them up. A bulk pack only when it is one the household keeps (`bulk-packs.md`). The app never calls it; `RecipeAgentContractTest` keeps its schema, rules and checker in step with the app. Without the skill, the same rules pasted into a Claude project ([`recipe-file-format.md`](recipe-file-format.md)) |
 
 ---
 

@@ -1,0 +1,25 @@
+{
+    "format": "milly-recipe/1",
+    "name": "Cauliflower Chicken Alfredo",
+    "source": "YouTube: https://www.youtube.com/watch?v=_f4ArgoSmoM",
+    "cookable_by": null,
+    "effort_tier": "30_min_workhorse",
+    "kid_off_ramp": "Set aside plain buttered pasta and sliced chicken before the cauliflower sauce goes on.",
+    "waiting_on_household": ["cookable_by", "effort_tier", "kid_off_ramp"],
+    "bulk_packs": [],
+    "ingredients": [
+        { "name": "Chicken breasts", "amount": 1, "unit": "lb", "store_section": "Meat", "pantry_basic": false },
+        { "name": "Tagliatelle", "amount": 1, "unit": "lb", "store_section": "Dry goods", "pantry_basic": true },
+        { "name": "Cauliflower", "amount": 1, "unit": "head", "store_section": "Produce", "pantry_basic": false },
+        { "name": "Zucchini", "amount": 1, "unit": "count", "store_section": "Produce", "pantry_basic": false },
+        { "name": "Garlic", "amount": 5, "unit": "clove", "store_section": "Produce", "pantry_basic": false },
+        { "name": "Parmesan", "amount": 0.25, "unit": "cup", "store_section": "Dairy", "pantry_basic": false },
+        { "name": "Pecorino Romano", "amount": 0.25, "unit": "cup", "store_section": "Dairy", "pantry_basic": false },
+        { "name": "Milk", "amount": 0.5, "unit": "cup", "store_section": "Dairy", "pantry_basic": false },
+        { "name": "Butter", "amount": 2, "unit": "tbsp", "store_section": "Dairy", "pantry_basic": true },
+        { "name": "Kosher salt", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Black pepper", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Cooking spray", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true }
+    ],
+    "prep_steps": []
+}

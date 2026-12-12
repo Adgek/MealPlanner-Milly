@@ -3368,3 +3368,43 @@ publishes the format and accepts files written to it, and never calls the agent.
     plain North American names, and MM-32 can pin a vocabulary if this bites.
   - Amounts never convert, so a file's `500 g` of ground beef and a typed `1 lb` are
     two lines (MM-7).
+
+## What MM-30 decided (how the app looks)
+
+The household chose a visual direction before anyone restyles a page. The whole of
+it (tokens, type, icons, components, the dashboard's priorities, the phone pages) is
+[`docs/design.md`](design.md); the pictures and mockups are in
+[`docs/design/`](design/), and the demo note is [`docs/demos/MM-30.md`](demos/MM-30.md).
+**No production page changed in MM-30.** In short:
+
+- **"Smart home tiles"**, after Home Assistant's dashboards, which the household pointed
+  at: a neutral page, white tiles with a tinted icon circle, a badge row, section
+  headings with an icon, rounded type. Chosen over "Farmhouse kitchen" (warm, serif)
+  and "Market day" (bold outlines, a loud colour per cook).
+- **Colour means something, or it isn't there.** Brand is **basil** (`#2f855a`); each
+  kind of thing has one colour everywhere: dinner, shop, prep, thaw, kids, done, warn,
+  and one per cook role. Tailwind v4 `@theme` tokens, listed in `design.md`.
+- **Figtree** and **Material Design Icons**, both **self-hosted from npm** and bundled by
+  Vite, so the tablet never fetches from the internet. "Instrument Sans", which
+  `app.css` named but nothing loaded, goes.
+- **Day and evening follow the device's own dark mode** (`prefers-color-scheme`). There is
+  no toggle and **no setting**: the household chose the device's switch, so the value
+  lives on the device, not in Settings. **This changes MM-14's dark-only kiosk**: the
+  dashboard is light by day. The tablet's dark-mode schedule is for a person to set.
+- **Food photos, one per recipe**, uploaded from a phone or pasted as a link that is
+  downloaded once on save; stored at home and **added to the backup** (MM-10's is the
+  database alone). No mascot.
+- **The dashboard puts today first**: tonight's photo card and one tile per job due
+  today, equally big, then tomorrow, with the week as a photo strip. It is read across
+  the room and up close; the kids don't use it. MM-14's rules hold: the same words as
+  `/plan` and Slack, nothing to tap, one screen.
+- **Phone pages get a bottom tab bar** instead of the navigation that wraps onto two
+  lines; the Dashboard link leaves the phone tab bar. "Remove" moves off the list rows
+  into each editor. `/recipes` gains search and filter chips.
+- **The follow-up tickets, in order:** MM-34 the theme (tokens, font, icons, day/evening,
+  shared components, the phone shell), MM-35 recipe photos (can run beside MM-34),
+  MM-36 the dashboard, MM-37 `/plan` and the list, MM-38 the other phone pages and the
+  editors.
+- **The mockups are throwaways**, static HTML under `docs/design/mockups/` with made-up
+  data and photos hot-linked from Wikimedia Commons. No route serves them and nothing
+  in the app reads them.

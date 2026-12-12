@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<!--
+    MM-30 mockup, direction C ("Smart home tiles"): /recipes on a phone, 390 px wide.
+    A throwaway: static HTML with made-up data, not the real page. It follows the device's
+    dark mode; ?evening or ?day forces one, ?brand=cyan|paprika|basil|plum swaps the brand.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup C · /recipes on a phone</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script src="c-theme.js"></script>
+</head>
+<body class="bg-page font-sans text-ink antialiased dark:bg-night-page dark:text-night-ink">
+<header class="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-card/90 px-4 py-3 backdrop-blur dark:border-night-line dark:bg-night-card/90">
+    <span class="icon-dot size-9 rounded-xl bg-primary text-2xl text-white"><i class="mdi mdi-pot-steam"></i></span>
+    <h1 class="flex-1 text-2xl font-bold tracking-tight">Recipes</h1>
+    <button class="flex min-h-10 items-center gap-1 rounded-full bg-primary px-4 text-sm font-bold text-white"><i class="mdi mdi-plus text-lg"></i>Add</button>
+</header>
+
+<main class="space-y-4 px-4 pb-28 pt-4">
+    <label class="flex min-h-11 items-center gap-2 rounded-full border border-line bg-card px-4 dark:border-night-line dark:bg-night-card">
+        <i class="mdi mdi-magnify text-xl soft"></i><span class="soft">Search the vault</span>
+    </label>
+
+    <!-- Filter chips: who can cook it and how long it takes, in the same colours as everywhere. -->
+    <div class="-mx-4 flex gap-2 overflow-x-auto px-4 text-sm font-semibold">
+        <span class="shrink-0 rounded-full bg-primary px-3 py-1.5 text-white">All 5</span>
+        <span class="flex shrink-0 items-center gap-1 rounded-full border border-line bg-card px-3 py-1.5 dark:border-night-line dark:bg-night-card"><span class="size-2 rounded-full bg-partner"></span>Partner can cook</span>
+        <span class="flex shrink-0 items-center gap-1 rounded-full border border-line bg-card px-3 py-1.5 dark:border-night-line dark:bg-night-card"><i class="mdi mdi-lightning-bolt"></i>15 min</span>
+        <span class="flex shrink-0 items-center gap-1 rounded-full border border-line bg-card px-3 py-1.5 dark:border-night-line dark:bg-night-card"><i class="mdi mdi-call-split text-prep"></i>Splits a bulk pack</span>
+    </div>
+
+    <section>
+        <h2 class="section-title text-base"><i class="mdi mdi-book-open-variant"></i>In the vault</h2>
+        <!-- One recipe per row: tap the row to edit; Remove lives in the editor, not on every row. -->
+        <div class="card divide-y divide-line overflow-hidden dark:divide-night-line">
+            <a class="flex items-center gap-3 px-3 py-3">
+                <img class="size-14 shrink-0 rounded-full object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/c/ce/Bulgogi_2.jpg/250px-Bulgogi_2.jpg" alt="">
+                <div class="min-w-0 flex-1">
+                    <p class="text-lg font-bold leading-tight">Beef Bulgogi</p>
+                    <p class="mt-1 flex flex-wrap items-center gap-x-2 text-sm soft"><span class="flex items-center gap-1"><span class="size-2 rounded-full bg-together"></span>Both</span>· 30 min ·<span class="flex items-center gap-0.5 text-prep"><i class="mdi mdi-call-split"></i>Ground beef</span></p>
+                </div>
+                <i class="mdi mdi-chevron-right text-2xl soft"></i>
+            </a>
+            <a class="flex items-center gap-3 px-3 py-3">
+                <img class="size-14 shrink-0 rounded-full object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/50/Bowl_of_chili.jpg/250px-Bowl_of_chili.jpg" alt="">
+                <div class="min-w-0 flex-1">
+                    <p class="text-lg font-bold leading-tight">Chili</p>
+                    <p class="mt-1 flex flex-wrap items-center gap-x-2 text-sm soft"><span class="flex items-center gap-1"><span class="size-2 rounded-full bg-me"></span>Me</span>· 60 min ·<span class="flex items-center gap-0.5 text-prep"><i class="mdi mdi-water"></i>2 prep steps</span></p>
+                </div>
+                <i class="mdi mdi-chevron-right text-2xl soft"></i>
+            </a>
+            <a class="flex items-center gap-3 px-3 py-3">
+                <img class="size-14 shrink-0 rounded-full object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5c/Pupusas_El_Salvador_Centro_America.JPG/250px-Pupusas_El_Salvador_Centro_America.JPG" alt="">
+                <div class="min-w-0 flex-1">
+                    <p class="text-lg font-bold leading-tight">Pupusas</p>
+                    <p class="mt-1 flex flex-wrap items-center gap-x-2 text-sm soft"><span class="flex items-center gap-1"><span class="size-2 rounded-full bg-partner"></span>Partner</span>· <i class="mdi mdi-lightning-bolt"></i>15 min</p>
+                </div>
+                <i class="mdi mdi-chevron-right text-2xl soft"></i>
+            </a>
+            <a class="flex items-center gap-3 px-3 py-3">
+                <img class="size-14 shrink-0 rounded-full object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/6/6f/Aglio_e_olio.jpg/250px-Aglio_e_olio.jpg" alt="">
+                <div class="min-w-0 flex-1">
+                    <p class="text-lg font-bold leading-tight">Quick Pasta</p>
+                    <p class="mt-1 flex flex-wrap items-center gap-x-2 text-sm soft"><span class="flex items-center gap-1"><span class="size-2 rounded-full bg-partner"></span>Partner</span>· <i class="mdi mdi-lightning-bolt"></i>15 min</p>
+                </div>
+                <i class="mdi mdi-chevron-right text-2xl soft"></i>
+            </a>
+            <!-- A recipe with no photo yet: a tinted icon circle in its place, and a nudge. -->
+            <a class="flex items-center gap-3 px-3 py-3">
+                <span class="icon-dot size-14 bg-dinner/15 text-3xl text-dinner"><i class="mdi mdi-taco"></i></span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-lg font-bold leading-tight">White Boy Tacos</p>
+                    <p class="mt-1 flex flex-wrap items-center gap-x-2 text-sm soft"><span class="flex items-center gap-1"><span class="size-2 rounded-full bg-together"></span>Both</span>· 30 min ·<span class="flex items-center gap-0.5 text-primary-deep dark:text-primary"><i class="mdi mdi-camera-plus-outline"></i>Add a photo</span></p>
+                </div>
+                <i class="mdi mdi-chevron-right text-2xl soft"></i>
+            </a>
+        </div>
+    </section>
+
+    <a class="tile"><span class="icon-dot size-10 bg-prep/15 text-2xl text-prep"><i class="mdi mdi-package-variant-closed"></i></span><div class="flex-1"><p class="font-bold">Bulk ingredients</p><p class="text-sm soft">2 packs the picker can split</p></div><i class="mdi mdi-chevron-right text-2xl soft"></i></a>
+</main>
+
+<nav class="fixed inset-x-0 bottom-0 grid grid-cols-5 border-t border-line bg-card pb-5 pt-1.5 text-[11px] font-semibold dark:border-night-line dark:bg-night-card">
+    <a class="flex flex-col items-center gap-0.5 soft"><span class="px-4 py-0.5"><i class="mdi mdi-calendar-week text-xl"></i></span>Plan</a>
+    <a class="flex flex-col items-center gap-0.5 text-primary-deep dark:text-primary"><span class="rounded-full bg-primary/15 px-4 py-0.5"><i class="mdi mdi-book-open-variant text-xl"></i></span>Recipes</a>
+    <a class="flex flex-col items-center gap-0.5 soft"><span class="px-4 py-0.5"><i class="mdi mdi-fridge-outline text-xl"></i></span>Kitchen</a>
+    <a class="flex flex-col items-center gap-0.5 soft"><span class="px-4 py-0.5"><i class="mdi mdi-human-child text-xl"></i></span>Kid foods</a>
+    <a class="flex flex-col items-center gap-0.5 soft"><span class="px-4 py-0.5"><i class="mdi mdi-cog-outline text-xl"></i></span>Settings</a>
+</nav>
+</body>
+</html>

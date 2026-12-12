@@ -430,6 +430,9 @@ final class RecipeFileReader
 
         $pantryBasic = $this->flag($row, 'pantry_basic', $at('pantry_basic'), 'missing. Say true for something the household probably already has, false for something to buy.');
         $guessed = $this->flag($row, 'amount_guessed', $at('amount_guessed')) ?? false;
+        // MM-28: "this row is a bulk pack named like the row". Optional, so every
+        // file written before it still reads.
+        $bulkPack = $this->flag($row, 'bulk_pack', $at('bulk_pack')) ?? false;
 
         if ($guessed && $amount === null && array_key_exists('amount', $row)) {
             $this->problems[] = $at('amount_guessed').': true, but there is no amount to guess. Give the amount you guessed, or leave amount_guessed out.';
@@ -456,6 +459,7 @@ final class RecipeFileReader
             storeSection: $section,
             pantryBasic: (bool) $pantryBasic,
             amountGuessed: $guessed,
+            bulkPack: $bulkPack,
         );
     }
 

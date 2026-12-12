@@ -14,6 +14,9 @@
     'checked' => false,
     'hint' => null,
     'id' => null,
+    // Sent as it changes, for a box the page answers straight away (the bulk
+    // mark on an ingredient row, MM-28).
+    'live' => false,
 ])
 
 @php
@@ -29,7 +32,7 @@
             type="checkbox"
             @checked($checked)
             {{ $attributes->merge([
-                'wire:model' => $field,
+                'wire:model'.($live ? '.live' : '') => $field,
                 'class' => 'size-5 shrink-0 rounded border-stone-300 text-stone-900 focus:ring-2 focus:ring-stone-900/20',
             ]) }}
         >

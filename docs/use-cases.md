@@ -186,6 +186,7 @@ flowchart LR
         see(["See the vault<br/>built · MM-15"])
         edit(["Add or edit a recipe: who can cook it,<br/>effort, kid off-ramp, ingredients, prep<br/>built · MM-15"])
         packs(["Keep the bulk packs<br/>and their fridge life<br/>built · MM-15"])
+        mark(["Mark an ingredient as a bulk pack<br/>while writing the recipe<br/>built · MM-28"])
         retire(["Retire a recipe, or bring it back<br/>built · MM-15"])
         delete(["Delete one nothing points at<br/>built · MM-15"])
         kidfoods(["Keep the kid backup inventory<br/>built · MM-15"])
@@ -196,6 +197,7 @@ flowchart LR
     cooks --> see
     cooks --> edit
     cooks --> packs
+    cooks --> mark
     cooks --> retire
     cooks --> delete
     cooks --> kidfoods
@@ -207,15 +209,16 @@ flowchart LR
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks actor
-    class see,edit,packs,retire,delete,kidfoods,import built
+    class see,edit,packs,mark,retire,delete,kidfoods,import built
     class links idea
 ```
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
 | See every recipe, and what each one is missing | built · MM-15 | `/recipes`. Opened: the five seeded recipes, each with who may cook it, its effort tier, its counts and its bulk packs |
-| Add or edit a recipe | built · MM-15 | `/recipes/new`, `/recipes/{recipe}/edit`. Opened: name, who can cook it, effort tier, kid off-ramp, where it is from (MM-29), the bulk-pack checkboxes, the ingredient rows (amount, unit, store section, pantry basic) and the prep steps with hours ahead. One transaction per save. A recipe with no ingredients is refused (MM-5, the household's call); a cupboard-only meal ticks them as pantry basics |
+| Add or edit a recipe | built · MM-15 | `/recipes/new`, `/recipes/{recipe}/edit`. Opened: name, who can cook it, effort tier, kid off-ramp, where it is from (MM-29), the ingredient rows (amount, unit, store section, pantry basic, bulk pack since MM-28), the other bulk packs' checkboxes and the prep steps with hours ahead. One transaction per save. A recipe with no ingredients is refused (MM-5, the household's call); a cupboard-only meal ticks them as pantry basics |
 | Keep the bulk packs | built · MM-15 | `/recipes/bulk-ingredients`. Opened: `Ground beef` at 2 days, `Tortillas` blank — blank means the Settings default. 1–14 days, the same range as the Settings default, from one place (MM-25) |
+| Mark an ingredient as a bulk pack while writing a recipe | built · MM-28 ([demo](demos/MM-28.md)) | `/recipes/{recipe}/edit` → each ingredient row's "Bulk pack" box: makes the pack named like the row, or reuses the one already kept (case and accents ignored), with its fridge life on the row (blank is the Settings default). Unticking the last row of that name takes the pack off the recipe; the pack stays. Packs no row is named like are ticked under "Other bulk packs it splits", and a pack is only ever in one of the two places. A recipe file marks a row with `"bulk_pack": true` (still `milly-recipe/1`). Walked: Beef Bulgogi and White Boy Tacos marked on "Ground beef" from no packs, one pack between them, and `milly:plan --dry-run --seed=4` paired them. Renaming a pack does not rename the rows named like it (MM-33) |
 | Retire a recipe so the picker stops drawing it, or bring it back | built · MM-15 | `/recipes`. `recipes.retired_at`, not a delete: `meal_history` and any plan night pointing at it stay true |
 | Delete a recipe for good | built · MM-15 | `/recipes`, offered only when no history and no plan night point at it, re-checked inside the transaction |
 | Keep the kid off-ramp inventory | built · MM-15 | `/kid-foods`. Opened: the five seeded backups, each with the amount and the unit it is bought in. A name on the list twice, accents and case aside, is refused on the form (MM-25) |

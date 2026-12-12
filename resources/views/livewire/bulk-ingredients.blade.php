@@ -6,7 +6,7 @@
 <div class="space-y-6">
     <x-page-heading
         title="Bulk ingredients"
-        description="The shared packs worth buying whole: ground beef across the bulgogi and the tacos. Tag a recipe with one on the recipe's own page."
+        description="The shared packs worth buying whole: ground beef across the bulgogi and the tacos. Mark an ingredient as a bulk pack on the recipe's own page, and its pack is made or reused there."
     />
 
     <x-form.notices :saved="filled($status)" :message="$status" :heading="null" />

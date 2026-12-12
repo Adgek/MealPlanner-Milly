@@ -68,7 +68,7 @@
             "uniqueItems": true
         },
         "bulk_packs": {
-            "description": "Shared ingredients bought in bulk and split between two dinners, by name (e.g. \"Ground beef\"). Matched to the household's packs ignoring case; a new name makes a new pack.",
+            "description": "Shared ingredients bought in bulk and split between two dinners, by name (e.g. \"Ground beef\"), for a pack no ingredient row is named like. A row named like its pack is marked with \"bulk_pack\": true instead. The recipe's packs are both together, each once. Matched to the household's packs ignoring case; a new name makes a new pack.",
             "type": "array",
             "maxItems": 60,
             "items": {
@@ -221,6 +221,10 @@
                 },
                 "amount_guessed": {
                     "description": "True when the amount is a guess (a video that never says how much). Flagged for the household to check.",
+                    "type": "boolean"
+                },
+                "bulk_pack": {
+                    "description": "True when this row is a bulk pack, bought in bulk and split between two dinners: the pack is named like the row (matched to the household's packs ignoring case; a new name makes a new pack). Rows of one name are one pack.",
                     "type": "boolean"
                 }
             },

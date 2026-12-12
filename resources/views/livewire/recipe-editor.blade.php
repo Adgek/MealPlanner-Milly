@@ -94,8 +94,27 @@
         </x-settings-section>
 
         <x-settings-section
-            title="Bulk packs it splits"
-            description="Tag the shared ingredients this recipe draws on, so the planner can pair it with another meal that uses the same pack and buy one between them."
+            title="Ingredients"
+            description="What the shop has to cover. Amounts and units are kept apart so the grocery list can add them up: 1 lb and 1 lb become 2 lb."
+        >
+            <x-ingredient-rows
+                :ingredients="$ingredients"
+                :sections="$this->storeSections()"
+                empty="No ingredients yet. A recipe needs at least one, even if it is only something you already have."
+                :bulk="true"
+                :bulk-notes="$bulkNotes"
+                :default-fridge-life="$defaultFridgeLife"
+            />
+        </x-settings-section>
+
+        {{--
+            The packs no ingredient row is named like (MM-28). A pack named like a
+            row is marked on that row instead, so each pack has one control and
+            the two can never disagree.
+        --}}
+        <x-settings-section
+            title="Other bulk packs it splits"
+            description="Mark an ingredient above as a bulk pack to split it with another dinner. Tick a pack here only when no ingredient is called by its name, like Lean ground beef from the Ground beef pack."
         >
             @forelse ($bulkIngredients as $ingredient)
                 <div wire:key="bulk-{{ $ingredient->id }}">
@@ -109,27 +128,20 @@
                 </div>
             @empty
                 <x-empty-state>
-                    No bulk ingredients yet. Add one on the
+                    @if ($anyPacks)
+                        Every bulk pack has the name of one of this recipe's ingredients: mark it on that row above.
+                    @else
+                        No bulk packs yet. Mark an ingredient above and saving makes one.
+                    @endif
+                    The packs and their fridge life are kept on the
                     <a class="font-medium underline" href="{{ route('recipes.bulk-ingredients') }}" wire:navigate>bulk
-                        ingredients page</a>
-                    and it will be tickable here.
+                        ingredients page</a>.
                 </x-empty-state>
             @endforelse
 
             <x-form.error field="bulkIngredientIds" />
             {{-- A tag that has gone missing is an error on the row, not on the list. --}}
             <x-form.error field="bulkIngredientIds.*" />
-        </x-settings-section>
-
-        <x-settings-section
-            title="Ingredients"
-            description="What the shop has to cover. Amounts and units are kept apart so the grocery list can add them up: 1 lb and 1 lb become 2 lb."
-        >
-            <x-ingredient-rows
-                :ingredients="$ingredients"
-                :sections="$this->storeSections()"
-                empty="No ingredients yet. A recipe needs at least one, even if it is only something you already have."
-            />
         </x-settings-section>
 
         <x-settings-section

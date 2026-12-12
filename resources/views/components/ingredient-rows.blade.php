@@ -9,11 +9,19 @@
 
     One bordered block per ingredient, full-width controls, and the amount and
     unit side by side because they are read as one thing.
+
+    `bulk` turns on the recipe editor's bulk mark (MM-28): "this row is a bulk
+    pack, named like the row". A kitchen project has no packs, so it is off
+    there. `bulkNotes` says what each marked row's mark does, and the first
+    marked row of each pack carries its fridge life.
 --}}
 @props([
     'ingredients' => [],
     'sections' => [],
     'empty' => 'No ingredients yet.',
+    'bulk' => false,
+    'bulkNotes' => [],
+    'defaultFridgeLife' => null,
 ])
 
 <x-form.error field="ingredients" />
@@ -85,6 +93,46 @@
                 Remove<span class="sr-only"> ingredient {{ $index + 1 }}</span>
             </x-button>
         </div>
+
+        @if ($bulk)
+            @php
+                $marked = (bool) ($ingredient['bulk_pack'] ?? false);
+                // Every row has one, so a screen reader hears which row it is.
+                $bulkLabel = new \Illuminate\Support\HtmlString(
+                    'Bulk pack: buy one and split it with another dinner<span class="sr-only"> (ingredient '.($index + 1).')</span>'
+                );
+            @endphp
+
+            <div @class(['mt-2', 'rounded-md bg-stone-50 p-2' => $marked])>
+                <x-form.checkbox
+                    field="ingredients.{{ $index }}.bulk_pack"
+                    :label="$bulkLabel"
+                    :checked="$marked"
+                    :live="true"
+                />
+
+                @if ($marked)
+                    <p class="mt-1 text-sm text-stone-600">{{ $bulkNotes[$index] ?? '' }}</p>
+
+                    {{-- The pack's own fridge life, on the first row of its name. --}}
+                    @if (($ingredient['fridge_life_for'] ?? '') !== '')
+                        <div class="mt-2 sm:w-56">
+                            <x-form.input
+                                field="ingredients.{{ $index }}.fridge_life_days"
+                                label="Days the raw half keeps"
+                                type="number"
+                                inputmode="numeric"
+                                min="{{ \App\Planning\BulkPack::SHORTEST_FRIDGE_LIFE_DAYS }}"
+                                max="{{ \App\Planning\BulkPack::LONGEST_FRIDGE_LIFE_DAYS }}"
+                                step="1"
+                                :value="$ingredient['fridge_life_days'] ?? ''"
+                                :hint="'Leave it empty for the Settings default, '.$defaultFridgeLife.' days.'"
+                            />
+                        </div>
+                    @endif
+                @endif
+            </div>
+        @endif
     </div>
 @empty
     <x-empty-state>{{ $empty }}</x-empty-state>

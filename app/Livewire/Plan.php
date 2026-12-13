@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
+use App\Enums\NightSelection;
 use App\Grocery\GroceryList;
 use App\Grocery\GroceryListBuilder;
 use App\Kitchen\KitchenProjects;
@@ -16,6 +17,9 @@ use App\Planning\Exceptions\PlanningException;
 use App\Planning\MealPlanner;
 use App\Planning\Pick;
 use App\Planning\ShoppingWindow;
+use App\Reminders\AheadOfDinner;
+use App\Reminders\AheadTask;
+use App\Reminders\DueAhead;
 use App\Reminders\NextBlocks;
 use App\Review\NightCard;
 use App\Review\NightCardBuilder;
@@ -551,6 +555,9 @@ class Plan extends Component
             'window' => $window,
             'plan' => $plan,
             'cards' => $plan === null ? [] : $this->cardsFor($plan),
+            // After the cards, which load the nights and their recipes.
+            'ahead' => $plan === null ? [] : $this->aheadOn($plan),
+            'photos' => $plan === null ? [] : $this->photosOn($plan),
             'list' => $list,
             // Asked after the read above, because that read is what can stamp it.
             'changedAfterShopping' => $plan?->groceryListChangedAfterShopping() ?? false,
@@ -621,6 +628,72 @@ class Plan extends Component
         }
 
         return $cards;
+    }
+
+    /**
+     * What each night asks to be started ahead (MM-37): a recipe's prep step with a
+     * lead time, said with the day it has to start on, in the dashboard's and the
+     * reminders' words ("Soak the black beans — Start by 6:00 pm on Sun 11 Jan").
+     * AheadOfDinner's rule places it, so the card, the tablet and Slack agree.
+     *
+     * A night that has gone by asks nothing. One more query on a poll, for the
+     * recipes' steps; the nights and their recipes are already loaded.
+     *
+     * @return array<int, array<int, string>> the night's id => its lines
+     */
+    private function aheadOn(PlanRecord $plan): array
+    {
+        $plan->nights->loadMissing('recipe.prepSteps');
+
+        $rule = AheadOfDinner::fromSettings();
+        $now = Carbon::now()->toImmutable();
+        $lines = [];
+
+        foreach ($plan->nights as $night) {
+            if ($night->hasPassed() || $night->selection !== NightSelection::Recipe || $night->recipe === null) {
+                continue;
+            }
+
+            foreach ($night->recipe->prepSteps as $step) {
+                $task = AheadTask::prepStep($night->date, $night->recipe->name, $step->description, $step->lead_time_hours);
+
+                if (! $task->needsStartingAhead()) {
+                    continue;
+                }
+
+                $due = new DueAhead($task, $rule->startBy($task));
+                $lines[(int) $night->getKey()][] = $due->what().' — '.$due->datedStartLabelAt($now);
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Each night's photo circle, by the night's id: null shows the dish's tinted
+     * icon instead (docs/design.md, "Photos"). Read from the files on disk, not
+     * the database: the recipes are loaded with the nights already.
+     *
+     * @return array<int, string|null>
+     */
+    private function photosOn(PlanRecord $plan): array
+    {
+        $photos = [];
+
+        foreach ($plan->nights as $night) {
+            $photos[(int) $night->getKey()] = $this->photoOf($night);
+        }
+
+        return $photos;
+    }
+
+    /**
+     * A recipe's photo, the small square file (MM-35), or null for no photo, a
+     * freezer meal, a night off and a night nothing fitted.
+     */
+    private function photoOf(PlanNight $night): ?string
+    {
+        return $night->selection === NightSelection::Recipe ? $night->recipe?->photoUrl() : null;
     }
 
     // -----------------------------------------------------------------

@@ -36,20 +36,20 @@
     {{--
         The two windows this page is about: the one being cooked out of, and the
         one the next shop is for. A night that has gone by only ever appears in
-        the first.
+        the first. A segmented control (MM-37): the name on top, the nights under.
     --}}
-    <nav aria-label="Shopping window" class="flex flex-col gap-2 sm:flex-row">
+    <x-segmented label="Shopping window" as="nav">
         @foreach ($windows as $date => $tab)
-            <x-button
+            <x-segmented.option
                 wire:key="window-{{ $date }}"
-                :tone="$date === $shoppingDate ? 'primary' : 'secondary'"
-                :aria-current="$date === $shoppingDate ? 'true' : null"
+                :current="$date === $shoppingDate"
                 wire:click="show('{{ $date }}')"
             >
-                {{ $tab['label'] }}: {{ $tab['window']->label() }}
-            </x-button>
+                {{ $tab['label'] }}
+                <x-slot:detail>{{ $tab['window']->label() }}</x-slot:detail>
+            </x-segmented.option>
         @endforeach
-    </nav>
+    </x-segmented>
 
     @if ($problem)
         <x-notice tone="prep" role="alert">
@@ -77,109 +77,172 @@
             <x-button tone="primary" wire:click="planTheWindow">Plan these nights</x-button>
         </x-settings-section>
     @else
-        <x-settings-section
-            title="The nights"
-            :description="'Shopping '.$shopping.'. Until you shop you can change any night — and after it, any night that has not gone by.'"
-        >
+        {{--
+            The badges, as on the dashboard (MM-37): when the shop is, how much is
+            still to buy, and what is on the prep block. A row that scrolls sideways
+            on a phone rather than wrapping.
+        --}}
+        <div class="-mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0" data-testid="plan-badges">
+            <x-badge tone="shop" icon="cart">Shop {{ $shopping }}</x-badge>
+
+            @if ($list !== null && ! $list->isEmpty())
+                <x-badge tone="shop" icon="format-list-checks">{{ $list->toBuyCount() }} to buy</x-badge>
+            @endif
+
+            @if ($prepBlockLabel !== null)
+                <x-badge tone="prep" icon="knife">
+                    {{ $projects->isEmpty() ? 'No projects' : $projects->count().' '.Str::plural('project', $projects->count()) }}
+                </x-badge>
+            @endif
+        </div>
+
+        <section aria-labelledby="the-nights">
+            <x-section-title icon="calendar-week" id="the-nights">The nights</x-section-title>
+
+            <p class="mb-3 text-sm text-ink-soft dark:text-night-soft">
+                Shopping {{ $shopping }}. Until you shop you can change any night — and after it, any night that has not gone by.
+            </p>
+
+            <div class="space-y-3">
             @forelse ($cards as $card)
+                @php($readOnly = $card->isReadOnly())
                 <article
                     wire:key="night-{{ $card->id }}"
-                    class="rounded-tile border border-line dark:border-night-line p-3 {{ $card->isReadOnly() ? 'bg-page dark:bg-night-page' : '' }}"
+                    @class([
+                        'overflow-hidden rounded-tile border border-line dark:border-night-line',
+                        'bg-card dark:bg-night-card' => ! $readOnly,
+                        'bg-page dark:bg-night-page' => $readOnly,
+                    ])
                 >
-                    <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                        <h3 class="text-base font-semibold text-ink dark:text-night-ink">{{ $card->date }}</h3>
+                    <div class="flex gap-3 p-3">
+                        {{-- The dish's photo (MM-35), or its tinted icon. --}}
+                        @if ($card->dishTone() === \App\View\Meaning::Dinner)
+                            <x-recipe-photo :url="$photos[$card->id] ?? null" :alt="$card->dinner" size="56" />
+                        @else
+                            <x-icon-dot :tone="$card->dishTone()" :icon="$card->dishIcon()" size="56" />
+                        @endif
 
-                        {{--
-                            Who cooks, under the household's own name for them (MM-4), and
-                            the time the picker allowed — capped on her solo nights (MM-20).
-                        --}}
-                        <p class="text-sm text-ink-soft dark:text-night-soft">{{ $card->cookAndTime() }}</p>
+                        <div class="min-w-0 flex-1">
+                            <h3 class="text-sm font-semibold text-ink-soft dark:text-night-soft">{{ $card->date }}</h3>
+
+                            <p class="text-xl font-bold leading-tight text-ink dark:text-night-ink">{{ $card->dinner }}</p>
+
+                            {{--
+                                Who cooks, under the household's own name for them (MM-4), in
+                                their role's colour, and the time the picker allowed — capped on
+                                her solo nights (MM-20). Then what makes the night unlike the
+                                others: Cooked, Locked, Just this date, a retired dinner.
+                            --}}
+                            <p class="mt-1.5 flex flex-wrap gap-1.5">
+                                <x-chip :tone="$card->cookTone()" :icon="$card->cookIcon()">{{ $card->cook }}</x-chip>
+
+                                @if ($card->timeAvailable !== null)
+                                    <x-chip :tone="$card->timeTone()" :icon="$card->timeIcon()">{{ $card->timeAvailable }}</x-chip>
+                                @endif
+
+                                @foreach ($card->chips() as $chip)
+                                    <x-chip :tone="$chip['tone']" :icon="$chip['icon']">{{ $chip['label'] }}</x-chip>
+                                @endforeach
+                            </p>
+                        </div>
                     </div>
 
-                    @if ($card->badges() !== [])
-                        <p class="mt-1 flex flex-wrap gap-1">
-                            @foreach ($card->badges() as $badge)
-                                <x-chip>{{ $badge }}</x-chip>
-                            @endforeach
-                        </p>
-                    @endif
+                    <div class="space-y-2 px-3 pb-3 text-sm text-ink dark:text-night-ink">
+                        {{-- What to start ahead (a soak, a marinade) and the raw split: tinted prep lines. --}}
+                        @foreach ($ahead[$card->id] ?? [] as $line)
+                            <p class="flex items-start gap-2 rounded-xl bg-prep/10 px-3 py-2">
+                                <x-icon name="water" class="mt-0.5 text-base text-prep" />
+                                <span>{{ $line }}</span>
+                            </p>
+                        @endforeach
 
-                    <p class="mt-2 text-base font-medium text-ink dark:text-night-ink">{{ $card->dinner }}</p>
+                        @if ($card->splitNote)
+                            <p class="flex items-start gap-2 rounded-xl bg-prep/10 px-3 py-2">
+                                <x-icon name="call-split" class="mt-0.5 text-base text-prep" />
+                                <span>{{ $card->splitNote }}</span>
+                            </p>
+                        @endif
 
-                    {{-- The planner talking. The household's own reason is further down, as theirs (MM-20). --}}
-                    @if ($card->explanation)
-                        <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $card->explanation }}</p>
-                    @endif
+                        {{-- The planner talking. The household's own reason is further down, as theirs (MM-20). --}}
+                        @if ($card->plannerNote)
+                            <p class="text-ink-soft dark:text-night-soft">{{ $card->plannerNote }}</p>
+                        @endif
 
-                    @if ($card->deadEndAdvice())
-                        <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $card->deadEndAdvice() }}</p>
-                    @endif
+                        @if ($card->deadEndAdvice())
+                            <p class="text-ink-soft dark:text-night-soft">{{ $card->deadEndAdvice() }}</p>
+                        @endif
 
-                    {{-- A dinner the household removed from the vault, kept by a lock (MM-15). --}}
-                    @if ($card->retirementNote())
-                        <x-notice tone="prep" compact class="mt-1">{{ $card->retirementNote() }}</x-notice>
-                    @endif
+                        {{-- A dinner the household removed from the vault, kept by a lock (MM-15). --}}
+                        @if ($card->retirementNote())
+                            <x-notice tone="prep" compact>{{ $card->retirementNote() }}</x-notice>
+                        @endif
 
-                    @if ($card->kidOffRamp)
-                        <p class="mt-2 text-sm text-ink dark:text-night-ink">
-                            <span class="font-medium">Kids:</span> {{ $card->kidOffRamp }}
-                        </p>
-                    @endif
+                        @if ($card->kidOffRamp)
+                            <p class="flex items-start gap-2">
+                                <x-icon name="human-child" class="mt-0.5 text-base text-kids" />
+                                <span><span class="font-semibold">Kids:</span> {{ $card->kidOffRamp }}</span>
+                            </p>
+                        @endif
 
-                    @if ($card->householdNote())
-                        <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $card->householdNote() }}</p>
-                    @endif
+                        @if ($card->householdNote())
+                            <p class="flex items-start gap-2 text-ink-soft dark:text-night-soft">
+                                <x-icon name="note-text-outline" class="mt-0.5 text-base" />
+                                <span>{{ $card->householdNote() }}</span>
+                            </p>
+                        @endif
 
-                    @if ($card->isReadOnly())
-                        <p class="mt-2 text-xs text-ink-soft dark:text-night-soft">
-                            This night has gone by, so it is the record of what was cooked. Nothing here changes it.
-                        </p>
-                    @else
+                        @if ($readOnly)
+                            <p class="text-xs text-ink-soft dark:text-night-soft">
+                                This night has gone by, so it is the record of what was cooked. Nothing here changes it.
+                            </p>
+                        @endif
+                    </div>
+
+                    @unless ($readOnly)
                         {{--
-                            Two groups, 16px apart. Re-roll is the one control that changes
-                            what is for dinner and it has no undo, so it is not a mis-tap
-                            away from the others: on a phone the buttons stack, and it sits
-                            last, below the gap, where a thumb that misses lands on nothing.
+                            One row of three labelled icon buttons, each a 48px cell: Lock ·
+                            Change · Re-roll (MM-37, the household's choice in MM-30). Re-roll
+                            is last, at the far end from Lock, and greyed out while the night is
+                            locked — it is the one control that changes what is for dinner with
+                            no undo, and a lock is exactly the household saying not to.
                         --}}
-                        <div class="mt-3 space-y-4">
-                        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                            @if ($card->canLock())
-                                <x-button wire:click="lock({{ $card->id }})">
+                        <div class="grid grid-cols-3 gap-1 border-t border-line p-1 dark:border-night-line" data-testid="night-actions">
+                            @if ($card->canUnlock())
+                                <x-button tone="plain" shape="cell" words="done" icon="lock" wire:click="unlock({{ $card->id }})">
+                                    Unlock<span class="sr-only"> {{ $card->date }}</span>
+                                </x-button>
+                            @else
+                                <x-button tone="plain" shape="cell" icon="lock-open-variant-outline" wire:click="lock({{ $card->id }})">
                                     Lock<span class="sr-only"> {{ $card->date }}</span>
                                 </x-button>
                             @endif
 
-                            @if ($card->canUnlock())
-                                <x-button wire:click="unlock({{ $card->id }})">
-                                    Unlock<span class="sr-only"> {{ $card->date }}</span>
-                                </x-button>
-                            @endif
-
                             @if ($changing === $card->id)
-                                <x-button wire:click="closeChanges">
+                                <x-button tone="plain" shape="cell" icon="check" aria-expanded="true" wire:click="closeChanges">
                                     Done<span class="sr-only"> changing {{ $card->date }}</span>
                                 </x-button>
                             @else
-                                <x-button wire:click="change({{ $card->id }})">
-                                    Change this night<span class="sr-only">: {{ $card->date }}</span>
+                                <x-button tone="plain" shape="cell" icon="swap-horizontal" aria-expanded="false" wire:click="change({{ $card->id }})">
+                                    Change<span class="sr-only"> this night: {{ $card->date }}</span>
                                 </x-button>
                             @endif
-                        </div>
 
-                        @if ($card->canReroll())
-                            <div class="flex">
-                                <x-button wire:click="reroll({{ $card->id }})">
+                            @if ($card->canReroll())
+                                <x-button tone="plain" shape="cell" words="primary" icon="dice-5-outline" wire:click="reroll({{ $card->id }})">
                                     Re-roll<span class="sr-only"> {{ $card->date }}</span>
                                 </x-button>
-                            </div>
-                        @endif
+                            @else
+                                <x-button tone="plain" shape="cell" icon="dice-5-outline" disabled>
+                                    Re-roll<span class="sr-only"> {{ $card->date }}: unlock it first</span>
+                                </x-button>
+                            @endif
                         </div>
 
                         @if ($changing === $card->id)
                             <div
                                 role="group"
                                 aria-label="Change {{ $card->date }}"
-                                class="mt-3 space-y-3 rounded-tile border border-line dark:border-night-line bg-page dark:bg-night-page p-3"
+                                class="space-y-3 border-t border-line bg-page p-3 dark:border-night-line dark:bg-night-page"
                             >
                                 @if ($card->canChoose())
                                     <x-form.select
@@ -240,115 +303,143 @@
                                 </p>
                             </div>
                         @endif
-                    @endif
+                    @endunless
                 </article>
             @empty
                 <x-empty-state>
                     No nights left in this window: every one of them has been cooked.
                 </x-empty-state>
             @endforelse
-        </x-settings-section>
+            </div>
+        </section>
 
         {{--
             The kitchen projects on this window's prep block (MM-12). Under the
             nights and over the list, because their ingredients are on the list:
             this says what those lines are for. "Done" asks first, in the page.
         --}}
-        <x-settings-section
-            title="Prep block"
-            :description="$prepBlockLabel === null
-                ? $nextPrepBlock
-                : $prepBlockLabel.' Kitchen projects that come due go on it, and what they need goes on this shop’s list.'"
-        >
-            @if ($prepBlockLabel !== null && $projects->isEmpty())
-                <x-empty-state>Nothing is due on this prep block.</x-empty-state>
-            @endif
+        <section aria-labelledby="prep-block">
+            <x-section-title icon="knife" id="prep-block">Prep block</x-section-title>
 
-            @foreach ($projects as $project)
-                <article
-                    wire:key="project-{{ $project->id }}-{{ (int) $project->isDone() }}"
-                    class="rounded-tile border border-line dark:border-night-line p-3 {{ $project->isDone() ? 'bg-page dark:bg-night-page' : '' }}"
-                >
-                    <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                        <h3 class="text-base font-semibold text-ink dark:text-night-ink">{{ $project->name }}</h3>
-                        <p class="text-sm {{ $project->isDone() ? 'font-semibold text-done-deep dark:text-night-done' : 'text-ink-soft dark:text-night-soft' }}">
-                            @if ($project->isDone())<x-icon name="check" />@endif
-                            {{ $project->status() }}
-                        </p>
-                    </div>
+            <p class="mb-3 text-sm text-ink-soft dark:text-night-soft">
+                {{ $prepBlockLabel === null
+                    ? $nextPrepBlock
+                    : $prepBlockLabel.' Kitchen projects that come due go on it, and what they need goes on this shop’s list.' }}
+            </p>
 
-                    <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $project->makesLabel() }}.</p>
+            <div class="space-y-3">
+                @if ($prepBlockLabel !== null && $projects->isEmpty())
+                    <x-empty-state>Nothing is due on this prep block.</x-empty-state>
+                @endif
 
-                    @if ($project->ingredientCount > 0)
-                        <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">Its ingredients are on the list below.</p>
-                    @endif
+                @foreach ($projects as $project)
+                    <article
+                        wire:key="project-{{ $project->id }}-{{ (int) $project->isDone() }}"
+                        @class([
+                            'rounded-tile border border-line p-3 dark:border-night-line',
+                            'bg-card dark:bg-night-card' => ! $project->isDone(),
+                            'bg-page dark:bg-night-page' => $project->isDone(),
+                        ])
+                    >
+                        <div class="flex items-start gap-3">
+                            <x-icon-dot :tone="$project->isDone() ? 'done' : 'prep'" :icon="$project->isDone() ? 'check' : 'knife'" size="40" />
 
-                    @if ($project->notYetNote($kitchenToday))
-                        <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $project->notYetNote($kitchenToday) }}</p>
-                    @endif
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                                    <h3 class="text-base font-semibold text-ink dark:text-night-ink">{{ $project->name }}</h3>
+                                    <p class="text-sm {{ $project->isDone() ? 'font-semibold text-done-deep dark:text-night-done' : 'text-ink-soft dark:text-night-soft' }}">
+                                        @if ($project->isDone())<x-icon name="check" />@endif
+                                        {{ $project->status() }}
+                                    </p>
+                                </div>
 
-                    @if ($project->canBeDone($kitchenToday))
-                        @if ($confirmingProject === $project->id)
-                            <x-confirm-panel :title="$project->confirmation($kitchenToday)" tone="done">
-                                <x-button tone="primary" wire:click="markProjectDone({{ $project->id }})">
-                                    Yes, it’s done<span class="sr-only">: {{ $project->name }}</span>
-                                </x-button>
-                                <x-button wire:click="cancelProjectDone">Not yet</x-button>
-                            </x-confirm-panel>
-                        @else
-                            <div class="mt-3 flex">
-                                <x-button wire:click="confirmProjectDone({{ $project->id }})">
-                                    Done<span class="sr-only">: {{ $project->name }}</span>
-                                </x-button>
+                                <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $project->makesLabel() }}.</p>
+
+                                @if ($project->ingredientCount > 0)
+                                    <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">Its ingredients are on the list below.</p>
+                                @endif
+
+                                @if ($project->notYetNote($kitchenToday))
+                                    <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $project->notYetNote($kitchenToday) }}</p>
+                                @endif
                             </div>
+                        </div>
+
+                        @if ($project->canBeDone($kitchenToday))
+                            @if ($confirmingProject === $project->id)
+                                <x-confirm-panel :title="$project->confirmation($kitchenToday)" tone="done">
+                                    <x-button tone="primary" wire:click="markProjectDone({{ $project->id }})">
+                                        Yes, it’s done<span class="sr-only">: {{ $project->name }}</span>
+                                    </x-button>
+                                    <x-button wire:click="cancelProjectDone">Not yet</x-button>
+                                </x-confirm-panel>
+                            @else
+                                <div class="mt-3 flex">
+                                    <x-button icon="check" wire:click="confirmProjectDone({{ $project->id }})">
+                                        Done<span class="sr-only">: {{ $project->name }}</span>
+                                    </x-button>
+                                </div>
+                            @endif
                         @endif
-                    @endif
-                </article>
-            @endforeach
-        </x-settings-section>
+                    </article>
+                @endforeach
+            </div>
+        </section>
 
         {{--
             The freezer stash counts (MM-12): every freezer meal in the vault, what is
             left, and a flag on the ones at or under the household's warning level.
             Beside the prep block, because a low count is what puts a project on it.
         --}}
-        <x-settings-section
-            title="Freezer stash"
-            :description="$lowThreshold > 0
-                ? 'Portions in the freezer, after the nights planned have taken theirs. Low means '.$lowThreshold.' '.Str::plural('portion', $lowThreshold).' or fewer, as set in Settings.'
-                : 'Portions in the freezer, after the nights planned have taken theirs. No warning level is set in Settings, so nothing is flagged low.'"
-        >
+        <section aria-labelledby="freezer-stash">
+            <x-section-title icon="snowflake" id="freezer-stash">Freezer stash</x-section-title>
+
+            <p class="mb-3 text-sm text-ink-soft dark:text-night-soft">
+                {{ $lowThreshold > 0
+                    ? 'Portions in the freezer, after the nights planned have taken theirs. Low means '.$lowThreshold.' '.Str::plural('portion', $lowThreshold).' or fewer, as set in Settings.'
+                    : 'Portions in the freezer, after the nights planned have taken theirs. No warning level is set in Settings, so nothing is flagged low.' }}
+            </p>
+
             @if ($stash === [])
                 <x-empty-state>No freezer meals kept. Add them on the Kitchen page.</x-empty-state>
             @else
-                <ul class="divide-y divide-line dark:divide-night-line">
-                    @foreach ($stash as $item)
-                        <li wire:key="stash-{{ $loop->index }}" class="py-2">
-                            <div class="flex items-baseline justify-between gap-3">
-                                <span class="text-base text-ink dark:text-night-ink">{{ $item->name }}</span>
-                                <span class="flex items-baseline gap-2 text-sm text-ink dark:text-night-ink">
-                                    {{ $item->countLabel() }}
-                                    @if ($item->low)
-                                        <x-chip tone="prep" icon="alert-outline">Low</x-chip>
-                                    @endif
-                                </span>
-                            </div>
+                <x-card :padded="false">
+                    <ul class="divide-y divide-line dark:divide-night-line">
+                        @foreach ($stash as $item)
+                            <li wire:key="stash-{{ $loop->index }}" class="flex items-start gap-3 px-3 py-2.5">
+                                <x-icon-dot :tone="$item->low ? 'prep' : 'thaw'" icon="snowflake" size="36" />
 
-                            @if ($item->lowNote())
-                                <p class="mt-1 text-xs text-ink-soft dark:text-night-soft">{{ $item->lowNote() }}</p>
-                            @endif
-                        </li>
-                    @endforeach
-                </ul>
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-baseline justify-between gap-3">
+                                        <span class="text-base text-ink dark:text-night-ink">{{ $item->name }}</span>
+                                        <span class="flex items-baseline gap-2 text-sm text-ink dark:text-night-ink">
+                                            {{ $item->countLabel() }}
+                                            @if ($item->low)
+                                                <x-chip tone="prep" icon="alert-outline">Low</x-chip>
+                                            @endif
+                                        </span>
+                                    </div>
+
+                                    @if ($item->lowNote())
+                                        <p class="mt-1 text-xs text-ink-soft dark:text-night-soft">{{ $item->lowNote() }}</p>
+                                    @endif
+                                </div>
+                            </li>
+                        @endforeach
+                    </ul>
+                </x-card>
             @endif
-        </x-settings-section>
+        </section>
 
         {{-- The list sits under the meals, because that is the order the household uses it in. --}}
-        <div id="grocery-list" class="scroll-mt-20">
-            <x-settings-section
-                title="Grocery list"
-                description="Stand at the fridge and cross off what you already have. Both phones see the same ticks while they can reach the app (home wifi, or Tailscale)."
-            >
+        <section id="grocery-list" aria-labelledby="grocery-list-title" class="scroll-mt-20">
+            <x-section-title icon="format-list-checks" id="grocery-list-title">Grocery list</x-section-title>
+
+            <p class="mb-3 text-sm text-ink-soft dark:text-night-soft">
+                Stand at the fridge and cross off what you already have. Both phones see the same ticks while they can reach the app (home wifi, or Tailscale).
+            </p>
+
+            <div class="space-y-3">
                 @if ($changedAfterShopping)
                     <x-notice tone="prep" role="alert">
                         <span class="font-semibold">The plan changed after the shop.</span>
@@ -364,13 +455,21 @@
                         shopped for weeks ago.
                     </x-empty-state>
                 @else
+                    {{-- One card per store section, in the order the household walks the store (MM-22). --}}
                     @foreach ($list->allSections() as $section)
-                        <section wire:key="section-{{ $loop->index }}">
-                            <h3 class="text-sm font-semibold uppercase tracking-wide text-ink-soft dark:text-night-soft">
-                                {{ $section->name }}
+                        <x-card as="section" :padded="false" class="overflow-hidden" wire:key="section-{{ $loop->index }}">
+                            <h3 class="flex items-center gap-2 px-4 pb-1 pt-3 text-sm font-semibold uppercase tracking-wide text-ink-soft dark:text-night-soft">
                                 @if ($section->name === GrocerySection::PANTRY_BASICS)
-                                    <span class="font-normal normal-case tracking-normal">(look, don’t buy)</span>
+                                    <x-icon name="eye-outline" class="text-base" />
+                                @else
+                                    <x-icon name="cart-outline" class="text-base text-shop" />
                                 @endif
+                                <span data-grocery-section>
+                                    {{ $section->name }}
+                                    @if ($section->name === GrocerySection::PANTRY_BASICS)
+                                        <span class="font-normal normal-case tracking-normal">(look, don’t buy)</span>
+                                    @endif
+                                </span>
                             </h3>
 
                             {{--
@@ -378,7 +477,7 @@
                                 from the off-ramp and the eight the tacos want — because nothing
                                 converts between units (MM-7). They are rendered as they come.
                             --}}
-                            <ul class="mt-1 divide-y divide-line dark:divide-night-line">
+                            <ul class="divide-y divide-line dark:divide-night-line">
                                 @foreach ($section->lines as $line)
                                     {{--
                                         Keyed on the tick as well as the line. Livewire patches the
@@ -388,8 +487,12 @@
                                         the opposite of what it showed. A key that moves with the
                                         state makes the morph replace the box instead.
                                     --}}
-                                    <li wire:key="line-{{ $line->id }}-{{ (int) $line->checked }}">
-                                        <label for="line-{{ $line->id }}" class="flex min-h-11 items-center gap-3 py-1">
+                                    <li wire:key="line-{{ $line->id }}-{{ (int) $line->checked }}" @class(['bg-done/10' => $line->checked])>
+                                        {{--
+                                            The whole row is the tap target, 56px tall, the box 28px:
+                                            at the fridge, one-handed (MM-37).
+                                        --}}
+                                        <label for="line-{{ $line->id }}" class="flex min-h-14 cursor-pointer items-center gap-3 px-4 py-2">
                                             {{--
                                                 Crossing off and putting back are two actions, so what
                                                 the household taps is what the request asks for: a phone
@@ -401,10 +504,10 @@
                                                 type="checkbox"
                                                 wire:click="{{ $line->checked ? 'untick' : 'tick' }}({{ $line->id }})"
                                                 @checked($line->checked)
-                                                class="size-6 shrink-0 rounded accent-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                                                class="size-7 shrink-0 cursor-pointer rounded-md accent-done focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                                             >
 
-                                            <span class="min-w-0">
+                                            <span class="min-w-0 flex-1">
                                                 <span class="block text-base {{ $line->checked ? 'text-ink-soft dark:text-night-soft line-through' : 'text-ink dark:text-night-ink' }}">
                                                     {{ $line->describe() }}
                                                 </span>
@@ -413,15 +516,19 @@
                                                     <span class="block text-xs text-ink-soft dark:text-night-soft">{{ $line->mealsLabel() }}</span>
                                                 @endif
                                             </span>
+
+                                            @if ($line->checked)
+                                                <x-icon name="check" class="text-xl text-done-deep dark:text-night-done" />
+                                            @endif
                                         </label>
                                     </li>
                                 @endforeach
                             </ul>
-                        </section>
+                        </x-card>
                     @endforeach
                 @endif
-            </x-settings-section>
-        </div>
+            </div>
+        </section>
 
         @if ($list !== null && ! $list->isEmpty())
             {{--

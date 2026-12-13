@@ -6,13 +6,17 @@ use App\Enums\EffortTier;
 use App\Enums\Weekday;
 use App\Grocery\GroceryListBuilder;
 use App\Livewire\Plan;
+use App\Models\BulkIngredient;
 use App\Models\FreezerItem;
 use App\Models\KidBackupFood;
 use App\Models\PlanGroceryItem;
 use App\Models\Recipe;
+use App\Photos\PhotoImage;
+use App\Photos\PhotoStore;
 use App\Planning\MealPlanner;
 use App\Settings\HouseholdSettings;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
 /*
@@ -69,7 +73,7 @@ function aDinnerForThePage(
  */
 function theSectionHeadingsOn(string $html): array
 {
-    preg_match_all('/<h3 class="text-sm font-semibold uppercase[^>]*>\s*([^<\n]+)/', $html, $matches);
+    preg_match_all('/<span data-grocery-section>\s*([^<\n]+)/', $html, $matches);
 
     return array_map('trim', $matches[1]);
 }
@@ -151,7 +155,8 @@ it('shows the time the picker allowed on a capped solo night, and the time it wa
 
     Livewire::test(Plan::class)
         ->assertSee('Quick pasta')
-        ->assertSee('Milly · 15-min chaos (capped from 60-min+ project)');
+        // Two chips since MM-37: the cook, then the time.
+        ->assertSeeInOrder(['Milly', '15-min chaos (capped from 60-min+ project)']);
 });
 
 it('shows the planner’s note and the household’s reason on one night, as two things', function () {
@@ -593,6 +598,80 @@ it('shows the same capped time on the plan card for a freezer meal once the solo
 
     Livewire::test(Plan::class)
         ->assertSee('Frozen minestrone')
-        ->assertSee('Milly · 30-min workhorse (capped from 60-min+ project)')
+        ->assertSeeInOrder(['Milly', '30-min workhorse (capped from 60-min+ project)'])
         ->assertDontSee('Nothing fits');
+});
+
+/*
+|--------------------------------------------------------------------------
+| The new look (MM-37)
+|--------------------------------------------------------------------------
+|
+| Only the look changed, but three things on a night are new to the page: what
+| to start ahead, the raw split on a line of its own, and the dish's photo. And
+| a badge row above the nights.
+|
+*/
+
+it('puts the shop, what is still to buy and the projects in a row of badges', function () {
+    $chili = aDinnerForThePage('Chili');
+    $plan = aPlannedWindowOf($chili);
+    $beef = $plan->groceryItems()->firstWhere('name', 'Ground beef');
+
+    $page = Livewire::test(Plan::class);
+    preg_match('/<div[^>]*data-testid="plan-badges"[\s\S]*?<\/div>/', $page->html(), $badges);
+
+    expect($badges[0] ?? '')->toContain('Shop Sun 11 Jan, 10:00 am')->toContain('1 to buy');
+
+    $page->call('tick', $beef->id);
+    preg_match('/<div[^>]*data-testid="plan-badges"[\s\S]*?<\/div>/', $page->html(), $badges);
+
+    expect($badges[0] ?? '')->toContain('0 to buy');
+});
+
+it('says on the night what has to be started ahead, with the day it starts', function () {
+    // Dinner is at 6:00 pm (the starting setting), so a 24-hour soak for Tuesday's
+    // chili starts at 6:00 pm on Monday, in the dashboard's and Slack's words.
+    $chili = aDinnerForThePage('Chili');
+    $chili->prepSteps()->create(['description' => 'Soak the black beans', 'lead_time_hours' => 24, 'position' => 1]);
+    $chili->prepSteps()->create(['description' => 'Chop the onions', 'lead_time_hours' => 0, 'position' => 2]);
+
+    aPlannedWindowOf(aDinnerForThePage('Quick Pasta'), $chili);
+
+    Livewire::test(Plan::class)
+        ->assertSeeInOrder(['Tue 13 Jan', 'Chili', 'Soak the black beans — Start by 6:00 pm on Mon 12 Jan'])
+        // A step with no lead time is part of cooking, not something to start ahead.
+        ->assertDontSee('Chop the onions');
+});
+
+it('shows the raw split on a line of its own, and not again in the planner’s words', function () {
+    $beef = BulkIngredient::query()->create(['name' => 'Ground beef', 'fridge_life_days' => 2]);
+    $bulgogi = aDinnerForThePage('Beef Bulgogi');
+    $tacos = aDinnerForThePage('White Boy Tacos');
+    $bulgogi->bulkIngredients()->attach($beef);
+    $tacos->bulkIngredients()->attach($beef);
+
+    aPlannedWindowOf($bulgogi, $tacos);
+
+    $html = Livewire::test(Plan::class)->html();
+    $split = 'Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 13 Jan.';
+
+    expect(substr_count($html, $split))->toBe(1)
+        ->and(substr_count($html, 'mdi-call-split'))->toBe(2)
+        ->and($html)->toContain('Ground beef: the raw half put back from Beef Bulgogi on Mon 12 Jan.');
+});
+
+it('shows a dish’s photo in its circle, and the dinner icon when it has none', function () {
+    Storage::fake(PhotoStore::DISK);
+
+    $chili = aDinnerForThePage('Chili');
+    $chili->update(['photo' => PhotoStore::put(PhotoImage::resize(aPhoto()))]);
+
+    aPlannedWindowOf($chili, aDinnerForThePage('Quick Pasta'));
+
+    $html = Livewire::test(Plan::class)->html();
+
+    expect($html)->toContain('src="/photos/'.$chili->photo.'-small.jpg"')
+        ->toContain('alt="Chili"')
+        ->toContain('aria-label="Quick Pasta: no photo yet"');
 });

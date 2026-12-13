@@ -15,12 +15,20 @@
 
     `icon` puts a Material Design Icon before the words. Pass `as="a"` with an href
     for a link that should look the same.
+
+    `shape="cell"` (MM-37) is one button of a card's own row (Lock · Change ·
+    Re-roll): it fills its cell of the row's grid, 48px tall, with tile corners
+    rather than a pill. `words` writes a plain button's words in one of the three
+    meanings that may be written in colour, `primary` or `done` (docs/design.md,
+    "Words in colour"): Re-roll in basil, Unlock in done green.
 --}}
 @props([
     'tone' => 'secondary',
     'as' => 'button',
     'block' => true,
     'icon' => null,
+    'shape' => 'pill',
+    'words' => null,
 ])
 
 @php
@@ -28,16 +36,22 @@
         'primary' => 'border-transparent bg-primary font-bold text-white hover:bg-primary-deep active:bg-primary-deep',
         'secondary' => 'border-line bg-card font-semibold text-ink hover:bg-page active:bg-page '
             .'dark:border-night-line dark:bg-night-card dark:text-night-ink dark:hover:bg-night-page dark:active:bg-night-page',
-        'plain' => 'border-transparent bg-transparent font-semibold text-ink-soft hover:bg-ink/5 active:bg-ink/10 '
-            .'dark:text-night-soft dark:hover:bg-night-ink/10 dark:active:bg-night-ink/15',
+        'plain' => 'border-transparent bg-transparent font-semibold hover:bg-ink/5 active:bg-ink/10 '
+            .'dark:hover:bg-night-ink/10 dark:active:bg-night-ink/15 '
+            .($words === null ? 'text-ink-soft dark:text-night-soft' : \App\View\Meaning::of($words)->words()),
         'danger' => 'border-warn/40 bg-card font-semibold text-warn-deep hover:bg-warn/10 active:bg-warn/15 dark:bg-night-card dark:text-night-warn',
     ];
 
-    $classes = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border px-5 text-sm transition '
+    $shapes = [
+        'pill' => 'min-h-11 rounded-full px-5 '.($block ? 'w-full sm:w-auto ' : ''),
+        'cell' => 'min-h-12 w-full rounded-tile px-2 ',
+    ];
+
+    $classes = 'inline-flex items-center justify-center gap-1.5 border text-sm transition '
+        .($shapes[$shape] ?? $shapes['pill'])
         .'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 '
         .'focus-visible:ring-offset-page dark:focus-visible:ring-offset-night-page '
         .'disabled:cursor-not-allowed disabled:opacity-50 '
-        .($block ? 'w-full sm:w-auto ' : '')
         .($tones[$tone] ?? $tones['secondary']);
 @endphp
 

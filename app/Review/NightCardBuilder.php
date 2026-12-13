@@ -42,6 +42,10 @@ final class NightCardBuilder
             retiredFrom: self::retiredFrom($night),
             cookChoice: $night->cook->value,
             timeChoice: $night->time_budget->value,
+            splitNote: $pick->splitNote,
+            plannerNote: $pick->explain(HouseholdSettings::cookLabel(...), withSplit: false),
+            timeTier: $pick->timeAvailable?->value,
+            isFreezerMeal: $night->selection === NightSelection::FreezerItem,
         );
     }
 

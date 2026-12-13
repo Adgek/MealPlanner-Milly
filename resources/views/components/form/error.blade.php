@@ -8,7 +8,8 @@
 @props(['field', 'id' => null])
 
 @error($field)
-    <p @if ($id) id="{{ $id }}" @endif class="mt-1 text-sm font-medium text-red-700">
-        {{ $message }}
+    <p @if ($id) id="{{ $id }}" @endif class="mt-1 flex items-start gap-1.5 text-sm font-semibold text-warn">
+        <x-icon name="alert-circle-outline" class="mt-0.5 text-base" />
+        <span>{{ $message }}</span>
     </p>
 @enderror

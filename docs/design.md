@@ -99,6 +99,9 @@ values, in a view.
 }
 ```
 
+`app.css` carries one more, added in MM-34: `--spacing-tab-bar`, the phone tab bar's
+height plus the home-indicator strip, for `bottom-tab-bar` and `pb-tab-bar`.
+
 - **Tints:** an icon circle or a soft tile is the meaning colour at 15% (`bg-prep/15`)
   with the icon at full strength (`text-prep`). The same in the evening.
 - **"Low" is prep orange, not red.** Red (`warn`) is kept for something actually wrong:
@@ -167,7 +170,8 @@ values, in a view.
 ## Components
 
 Each is a Blade component in `resources/views/components/`, so pages compose them
-rather than repeat classes. Names are proposals; MM-34 picks them and records them here.
+rather than repeat classes. MM-34 built the shared ones and picked their names; the
+table under this list is what exists and how to call it.
 
 - **`x-card`:** white (night-card) with a line border and `rounded-tile`. The box
   everything sits in.
@@ -199,6 +203,55 @@ rather than repeat classes. Names are proposals; MM-34 picks them and records th
   with its icon, the current one in a basil pill. It replaces today's navigation, which
   wraps onto two lines on a phone. **The Dashboard link leaves the phone tab bar**; it
   stays in the top navigation on a wide screen.
+
+### Components: what MM-34 built
+
+A meaning is passed as `tone` (`dinner`, `shop`, `prep`, `thaw`, `kids`, `done`, `warn`,
+`me`, `partner`, `together`, `primary`, `plain`), never as a colour. The classes and the
+default icon for each come from **`App\View\Meaning`**; `Meaning::forCook($cook)` gives a
+night's cook their role colour. An unknown tone shows as `plain` grey, not an error.
+
+| Component | What it is | Call it like this |
+| --- | --- | --- |
+| `x-icon` | One MDI icon; decoration unless it has a `label` | `<x-icon name="cart" class="text-shop" />` |
+| `x-icon-dot` | The tinted circle with an icon; `size` 36 / 40 / 48 / 56 | `<x-icon-dot tone="thaw" icon="snowflake" size="48" />` |
+| `x-card` | The box: card surface, line border, `rounded-tile`; `as`, `:padded="false"` | `<x-card as="article">…</x-card>` |
+| `x-tile` | Icon circle (or a `media` slot), title, state; `strong`; `href` makes it a link with a chevron | `<x-tile tone="prep" title="Soak the beans" state="by 9:00 pm" />` |
+| `x-badge` | A card-coloured pill, coloured icon, short fact | `<x-badge tone="shop" icon="cart">Shop Sun 10:00 am</x-badge>` |
+| `x-chip` | A small tinted pill; `dot` for the colour's dot, `:icon="false"` for none | `<x-chip tone="done" icon="lock">Locked</x-chip>` |
+| `x-section-title` | Icon plus a soft heading above a group | `<x-section-title icon="calendar-week">The nights</x-section-title>` |
+| `x-notice` | A line the page says: tint, icon, words in ink; `compact` under a field | `<x-notice tone="warn" role="alert">Nothing was saved.</x-notice>` |
+| `x-button` | `primary`, `secondary`, `plain`, `danger`; `icon`; `as="a"`; `:block="false"` | `<x-button tone="primary" icon="plus">Add</x-button>` |
+| `x-action-bar` | The sticky dark bar above the tab bar; `icon`, `message` slot, buttons in the slot | the plan page's list bar |
+| `x-save-bar` | A form's Save, in an `x-action-bar` | `<x-save-bar label="Save settings" />` |
+| `x-confirm-panel` | The inline "are you sure?"; `tone` warn (default, a remove) or done | `<x-confirm-panel :title="…" tone="done">` |
+| `x-empty-state` | One calm dashed line with an icon | `<x-empty-state>No recipes yet.</x-empty-state>` |
+| `x-page-heading` | The page's title and what it is for; hands the title to the app bar | `<x-page-heading title="Plan" description="…" />` |
+| `x-settings-section` | A grouped card with a title; optional `icon` and `tone` beside it | `<x-settings-section title="The week" icon="calendar-week">` |
+| `x-form.*` | `input`, `select`, `textarea`, `checkbox`, `error`, `notices`, restyled; contracts unchanged | as before (MM-4) |
+| `x-navigation` | The tab bar on a phone, the row in the app bar from `sm` | in `layouts/app.blade.php` |
+
+Notes from building them:
+
+- **Secondary is two tones.** The design's "secondary" (soft words and an icon, no
+  border) is `tone="plain"`, for a card's own row of actions (Lock · Change · Re-roll,
+  MM-37). Today's pages stack full-width buttons, where borderless words would not read
+  as buttons, so `secondary` is a card-coloured pill with a line border.
+- **The app bar's title** is the page heading's (`x-page-heading` fills the
+  `app-bar-title` section), so an editor says "Edit Chili". A page that wants its one
+  primary action in the bar (MM-38's "Add" on `/recipes`) fills `app-bar-action`:
+  `@section('app-bar-action') <x-button tone="primary" icon="plus" :block="false" …>Add</x-button> @endsection`.
+- **The tab bar is the same `<nav>` as the wide-screen row**, fixed to the bottom below
+  `sm`. Pages leave room with the layout's `pb-tab-bar`; anything sticky at the bottom
+  uses `bottom-tab-bar sm:bottom-0` (`x-action-bar` does), or it hides behind the bar.
+  From `sm` to `md` the row shows icons only (six names do not fit); from `lg` the app
+  name shows beside the logo.
+- **Words on a light tint stay ink.** Prep orange, thaw cyan and kids yellow are too faint
+  as text, so chips and notices in those meanings colour only the icon
+  (`Meaning::onTint()`).
+- **Not built yet**, because nothing uses them until the page tickets: the segmented
+  control and the list row (MM-37, MM-38) and the settings row (MM-38). Build them as
+  components when the first page needs one, and add them to the table.
 
 ## Photos
 

@@ -1931,7 +1931,7 @@ to. Demo: [`docs/demos/MM-14.md`](demos/MM-14.md).
     next poll tries again.
 
 - **Laid out for 1280×800 landscape, one screen, no scrolling.** A dark kiosk layout
-  (`layouts/kiosk.blade.php`) with no navigation, tonight's dinner at 60 px, the rest at
+  (`layouts/kiosk.blade.php`; light by day since MM-34, see "What MM-34 added") with no navigation, tonight's dinner at 60 px, the rest at
   20–30 px. The page is exactly one screen high (`h-dvh`, `overflow-hidden`): nobody is
   there to scroll it, so a week too long to fit loses its furthest nights at the bottom
   of "The rest of the week", never tonight. Prep shows two items a day, projects three
@@ -3434,3 +3434,64 @@ it (tokens, type, icons, components, the dashboard's priorities, the phone pages
 - **The mockups are throwaways**, static HTML under `docs/design/mockups/` with made-up
   data and photos hot-linked from Wikimedia Commons. No route serves them and nothing
   in the app reads them.
+
+## What MM-34 added (the theme, and the parts every page is built from)
+
+The foundation for MM-30's "Smart home tiles": the tokens, the font, the icons, day and
+evening, and the shared Blade components. **No page was rearranged**; every page picked
+up the look through the shared parts and a swap of its colour classes to the token
+names. The component names are recorded in [`docs/design.md`](design.md) ("Components:
+what MM-34 built"), and the demo note is [`docs/demos/MM-34.md`](demos/MM-34.md).
+
+- **The `@theme` tokens from `design.md` are in `resources/css/app.css`**, word for word,
+  plus one of MM-34's own: `--spacing-tab-bar` (the phone tab bar's height and the
+  home-indicator strip), so sticky bars sit on it with `bottom-tab-bar` and the page leaves
+  room with `pb-tab-bar`. Views use the names, never a hex value. The one exception is
+  `errors/kiosk-outage.blade.php`, which must not load the built CSS (it is what shows
+  while the app is down), so it writes the page/ink values inline.
+- **Day and evening follow the device's dark mode**, through Tailwind's default `dark:`
+  variant (`prefers-color-scheme`). No toggle and no setting, as MM-30 decided. Both
+  layouts carry the `dark:` surfaces and a `theme-color` per scheme.
+  **This changes MM-14's kiosk, which was dark at all hours: the dashboard is light by
+  day now.** MM-14's reason for dark (no glare in the evening) is kept by the tablet's own
+  switch; scheduling it (at sunset, or at a time) is for a person to set on the tablet.
+- **Figtree and Material Design Icons are npm packages** (`@fontsource-variable/figtree`,
+  `@mdi/font`) imported by `app.css` and bundled by Vite into `public/build`. The
+  `bunny()` font entry in `vite.config.js` is gone: it would have fetched Instrument Sans
+  from bunny.net at build time, and no page ever loaded it. The icon font is the one big
+  file (about 400 kB as woff2, loaded once and cached), and the CSS grows to about
+  370 kB (63 kB gzipped) because it carries a class per icon; on the home network that
+  costs nothing worth trimming yet.
+- **What a colour means lives in one place: `App\View\Meaning`**, an enum with the
+  icon and the full class names (text, 15% tint, fill, border, words on the tint) for
+  dinner, shop, prep, thaw, kids, done, warn, me, partner, together, plus `primary` and
+  `plain`. Components take `tone="prep"`, never a colour; `Meaning::forCook()` maps a
+  `CookAssignment` to its role colour. It lives in `app/View`, not `app/Enums`, because
+  nothing stores it. Pinned by `tests/Unit/View/MeaningTest.php`.
+- **Light colours are not used for words.** Orange, cyan and yellow text on white or on
+  their own tint is too faint, so a chip or notice in those meanings keeps its words in
+  ink and colours only the icon (`Meaning::onTint()`). "Low" is a prep chip, not red;
+  red (`warn`) is the error under a field, "Nothing was saved", a failed upload and the
+  remove panel.
+- **The phone shell:** a slim sticky app bar (the basil logo tile, the page's title, room
+  for one primary action in an `app-bar-action` section), and the **main navigation as
+  a bottom tab bar** below `sm`: Plan, Recipes, Kitchen, Kid foods, Settings, each with
+  its icon, the current one in a basil pill. It is still one `<nav aria-label="Main">`:
+  from `sm` it sits in the app bar as a row (icons only from `sm` to `md`, where six
+  names do not fit, then icon and name), and the **Dashboard link is in that row only**,
+  never a phone tab. `wire:navigate` and MM-14's full page load for the Dashboard hold.
+- **The app bar says the page heading's own title.** `x-page-heading` hands it over in
+  the `app-bar-title` section, so an editor says "Edit Chili", not "Recipe"; on a phone
+  the heading's `<h1>` is kept for screen readers only, since the bar already shows it.
+- **x-button has four tones:** `primary` (basil, round, one per screen at most),
+  `secondary` (a card-coloured pill with a line border: today's stacked button rows),
+  `plain` (the design's "secondary": soft words and an icon, no border, for a card's
+  own button row in MM-37) and `danger`. All round, all at least 44 px, as before.
+- **The save bar and the plan's list bar are one component, `x-action-bar`**: the dark
+  ink bar (light in the evening), sticky just above the tab bar on a phone and at the
+  bottom of the window from `sm`. `PhoneLayoutTest` now looks for `sticky bottom-tab-bar`
+  instead of `sticky bottom-0`.
+- **Deliberately not here:** rearranging any page (MM-36 the dashboard, MM-37 `/plan`,
+  MM-38 the other pages and the editors), photos (MM-35), search on `/recipes` (MM-38).
+  The dashboard kept its MM-14 layout; only its colours moved to the tokens.
+

@@ -497,7 +497,7 @@ it('dims a start that has gone by and says it is overdue, in Slack’s words', f
 
     $html = Livewire::test(KitchenDashboard::class)->html();
 
-    expect($html)->toMatch('/<li[^>]*data-overdue[^>]*>\s*<p class="[^"]*text-stone-500[^"]*">Marinate the beef/')
+    expect($html)->toMatch('/<li[^>]*data-overdue[^>]*>\s*<p class="[^"]*text-ink-soft\/70[^"]*">Marinate the beef/')
         ->and(substr_count($html, 'data-overdue'))->toBe(1);
 });
 

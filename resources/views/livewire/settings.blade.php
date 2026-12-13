@@ -45,7 +45,7 @@
         >
             <x-form.error field="schedule" />
 
-            <div class="hidden text-xs font-medium uppercase tracking-wide text-stone-500 sm:grid sm:grid-cols-[6rem_1fr_1fr] sm:gap-4">
+            <div class="hidden text-xs font-medium uppercase tracking-wide text-ink-soft dark:text-night-soft sm:grid sm:grid-cols-[6rem_1fr_1fr] sm:gap-4">
                 <span>Night</span>
                 <span>Who cooks</span>
                 <span>How much time</span>
@@ -55,9 +55,9 @@
                 @foreach ($this->nights() as $night)
                     <div
                         wire:key="night-{{ $night->value }}"
-                        class="rounded-lg border border-stone-200 p-3 sm:grid sm:grid-cols-[6rem_1fr_1fr] sm:items-center sm:gap-4 sm:rounded-none sm:border-0 sm:border-t sm:border-stone-100 sm:p-0 sm:py-2"
+                        class="rounded-tile border border-line dark:border-night-line p-3 sm:grid sm:grid-cols-[6rem_1fr_1fr] sm:items-center sm:gap-4 sm:rounded-none sm:border-0 sm:border-t sm:border-line sm:dark:border-night-line sm:p-0 sm:py-2"
                     >
-                        <div class="mb-2 text-sm font-semibold text-stone-900 sm:mb-0 sm:font-medium">
+                        <div class="mb-2 text-sm font-semibold text-ink dark:text-night-ink sm:mb-0 sm:font-medium">
                             {{ $night->label() }}
                         </div>
 
@@ -65,7 +65,7 @@
                             <x-form.select
                                 field="schedule.{{ $night->value }}.cook"
                                 label="Who cooks"
-                                label-class="text-xs font-normal text-stone-500 sm:sr-only"
+                                label-class="text-xs font-normal text-ink-soft dark:text-night-soft sm:sr-only"
                                 aria-label="Who cooks on {{ $night->label() }}"
                                 :options="$this->cookOptions()"
                                 :selected="$schedule[$night->value]['cook'] ?? null"
@@ -74,7 +74,7 @@
                             <x-form.select
                                 field="schedule.{{ $night->value }}.time_budget"
                                 label="How much time"
-                                label-class="text-xs font-normal text-stone-500 sm:sr-only"
+                                label-class="text-xs font-normal text-ink-soft dark:text-night-soft sm:sr-only"
                                 aria-label="How much time there is on {{ $night->label() }}"
                                 :options="$this->timeBudgetOptions()"
                                 :selected="$schedule[$night->value]['time_budget'] ?? null"
@@ -90,8 +90,8 @@
             description="A shopping day covers every night from the next day through to the next shop. With Sunday and Wednesday, Sunday covers Monday to Wednesday and Wednesday covers Thursday to Sunday."
         >
             @if ($this->shoppingSummary() !== '')
-                <p class="text-sm text-stone-600">
-                    Right now: <span class="font-medium text-stone-900">{{ $this->shoppingSummary() }}</span>
+                <p class="text-sm text-ink-soft dark:text-night-soft">
+                    Right now: <span class="font-medium text-ink dark:text-night-ink">{{ $this->shoppingSummary() }}</span>
                 </p>
             @endif
 
@@ -100,7 +100,7 @@
             @forelse ($shoppingTimes as $index => $window)
                 <div
                     wire:key="shopping-{{ $index }}-{{ $window['weekday'] ?? 'none' }}"
-                    class="rounded-lg border border-stone-200 p-3 sm:flex sm:items-start sm:gap-3 sm:rounded-none sm:border-0 sm:border-t sm:border-stone-100 sm:p-0 sm:pt-3"
+                    class="rounded-tile border border-line dark:border-night-line p-3 sm:flex sm:items-start sm:gap-3 sm:rounded-none sm:border-0 sm:border-t sm:border-line sm:dark:border-night-line sm:p-0 sm:pt-3"
                 >
                     <div class="grid grid-cols-2 gap-3 sm:flex sm:flex-1 sm:gap-3">
                         <x-form.select
@@ -229,10 +229,10 @@
                 aria-live="polite"
                 @if ($slack === null) wire:init="checkSlack" @endif
                 @class([
-                    'rounded-lg border px-4 py-3 text-sm',
-                    'border-stone-200 bg-stone-50 text-stone-700' => $slack === null,
-                    'border-emerald-200 bg-emerald-50 text-emerald-900' => $slack?->connected(),
-                    'border-amber-200 bg-amber-50 text-amber-950' => $slack !== null && ! $slack->connected(),
+                    'rounded-tile border px-4 py-3 text-sm text-ink dark:text-night-ink',
+                    'border-line bg-page dark:border-night-line dark:bg-night-page' => $slack === null,
+                    'border-done/40 bg-done/15' => $slack?->connected(),
+                    'border-prep/40 bg-prep/15' => $slack !== null && ! $slack->connected(),
                 ])
             >
                 @if ($slack === null)
@@ -246,7 +246,7 @@
                     @endif
 
                     @if ($slack->envLine)
-                        <code class="mt-2 block overflow-x-auto rounded bg-white px-2 py-1 font-mono text-sm text-stone-900 ring-1 ring-stone-200">{{ $slack->envLine }}</code>
+                        <code class="mt-2 block overflow-x-auto rounded-lg bg-card px-2 py-1 font-mono text-sm text-ink ring-1 ring-line dark:bg-night-card dark:text-night-ink dark:ring-night-line">{{ $slack->envLine }}</code>
                     @endif
 
                     @if ($slack->channelNote)
@@ -281,21 +281,21 @@
                     <p
                         role="status"
                         @class([
-                            'text-sm',
-                            'text-emerald-800' => $slackTestPost['ok'],
-                            'text-red-700' => ! $slackTestPost['ok'],
+                            'text-sm font-semibold',
+                            'text-done' => $slackTestPost['ok'],
+                            'text-warn' => ! $slackTestPost['ok'],
                         ])
                     >{{ $slackTestPost['message'] }}</p>
                 @endif
 
-                <p class="text-xs text-stone-500">
+                <p class="text-xs text-ink-soft dark:text-night-soft">
                     Posts a short message to the saved channel, so you can see it land. It does not use up a plan post or a reminder.
                 </p>
             </div>
 
-            <p class="text-sm text-stone-600">
+            <p class="text-sm text-ink-soft dark:text-night-soft">
                 When Slack hears from the app: {{ $this->slackTimings() }}
-                <a href="#when-things-happen" class="font-medium text-stone-900 underline underline-offset-2">Change the times under When things happen</a>.
+                <a href="#when-things-happen" class="font-semibold text-primary-deep underline underline-offset-2 dark:text-primary">Change the times under When things happen</a>.
             </p>
         </x-settings-section>
 
@@ -303,8 +303,8 @@
             title="How dinners are picked"
             description="The picker draws each dinner by chance, then leans it the way you set here."
         >
-            <p class="text-sm text-stone-600">
-                Right now: <span class="font-medium text-stone-900">{{ $this->pickerSummary() }}</span>
+            <p class="text-sm text-ink-soft dark:text-night-soft">
+                Right now: <span class="font-medium text-ink dark:text-night-ink">{{ $this->pickerSummary() }}</span>
             </p>
 
             <div class="grid gap-4 sm:grid-cols-2">
@@ -398,8 +398,8 @@
             title="Your walk round the store"
             description="The grocery list’s sections in the order you meet them. A section you leave out still appears on the list, after these, A to Z. “Check you have” is always last."
         >
-            <p class="text-sm text-stone-600">
-                Right now: <span class="font-medium text-stone-900">{{ $this->storeWalkSummary() }}</span>
+            <p class="text-sm text-ink-soft dark:text-night-soft">
+                Right now: <span class="font-medium text-ink dark:text-night-ink">{{ $this->storeWalkSummary() }}</span>
             </p>
 
             <x-form.error field="storeSectionOrder" />
@@ -416,7 +416,7 @@
                     @foreach ($storeSectionOrder as $index => $section)
                         <li
                             wire:key="walk-{{ $index }}"
-                            class="rounded-lg border border-stone-200 p-3 sm:flex sm:items-start sm:gap-3"
+                            class="rounded-tile border border-line dark:border-night-line p-3 sm:flex sm:items-start sm:gap-3"
                         >
                             <div class="sm:flex-1">
                                 <x-form.input
@@ -467,8 +467,8 @@
             @php($unplaced = $this->unplacedSections())
 
             @if ($unplaced !== [])
-                <div class="rounded-lg bg-stone-50 p-3">
-                    <p class="text-sm text-stone-700">
+                <div class="rounded-lg bg-page dark:bg-night-page p-3">
+                    <p class="text-sm text-ink dark:text-night-ink">
                         <span class="font-medium">Not on your walk yet.</span>
                         Your recipes and kitchen projects use these, so the list shows them after your walk, A to Z. Tap one to put it at the end.
                     </p>
@@ -492,7 +492,7 @@
             @endif
 
             @if ($walkNote)
-                <p role="status" class="text-sm text-stone-700">{{ $walkNote }}</p>
+                <p role="status" class="text-sm text-ink dark:text-night-ink">{{ $walkNote }}</p>
             @endif
 
             <x-button
@@ -502,7 +502,7 @@
                 Add a section by name
             </x-button>
 
-            <p class="text-xs text-stone-500">
+            <p class="text-xs text-ink-soft dark:text-night-soft">
                 The list already out is put in the new order straight away. Nothing on it is added, taken off or unticked.
             </p>
         </x-settings-section>

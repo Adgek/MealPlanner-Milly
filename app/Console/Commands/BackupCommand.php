@@ -7,6 +7,7 @@ use App\Backup\BackupFolder;
 use App\Backup\BackupName;
 use App\Backup\BackupRules;
 use App\Backup\DatabaseDump;
+use App\Backup\PhotoArchive;
 use App\Planning\CalendarDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
@@ -15,7 +16,7 @@ use Illuminate\Support\Number;
 use Throwable;
 
 /**
- * Back up the household's database (MM-10).
+ * Back up the household's database (MM-10), and its recipe photos beside it (MM-35).
  *
  *   - **`milly:backup`** makes a backup now, whatever the time: before an upgrade, or
  *     to try it.
@@ -92,11 +93,27 @@ class BackupCommand extends Command
         return self::SUCCESS;
     }
 
+    /**
+     * The photos first, then the database (MM-35): the dump is what makes it a
+     * backup, so a dump that is there always has its photos beside it. A dump that
+     * fails takes its photos with it.
+     */
     private function backUp(BackupFolder $local, CarbonImmutable $now, string $timeZone): void
     {
         $dump = DatabaseDump::fromConfig();
         $name = BackupName::for($now, $timeZone);
-        $size = $dump->to($local->pathTo($name));
+        $photosPath = $local->pathTo(BackupName::photosFor($name));
+        $photos = PhotoArchive::fromConfig()->to($photosPath);
+
+        try {
+            $size = $dump->to($local->pathTo($name));
+        } catch (Throwable $failure) {
+            if ($photos > 0) {
+                @unlink($photosPath);
+            }
+
+            throw $failure;
+        }
 
         $this->components->info(sprintf(
             'Backed up the database "%s" to %s (%s).',
@@ -104,13 +121,29 @@ class BackupCommand extends Command
             $name,
             Number::fileSize($size, precision: 1),
         ));
+
+        if ($photos === 0) {
+            $this->whenVerbose('There are no recipe photos to back up.');
+
+            return;
+        }
+
+        $this->components->info(sprintf(
+            'Backed up the recipe photos (%d %s) to %s (%s).',
+            $photos,
+            $photos === 1 ? 'file' : 'files',
+            BackupName::photosFor($name),
+            Number::fileSize((int) filesize($photosPath), precision: 1),
+        ));
     }
 
     private function copy(BackupFolder $local, BackupFolder $copy, int $keep): void
     {
         foreach (BackupRules::toCopy($local->names(), $copy->names(), $keep) as $name) {
             $copy->copyFrom($local, $name);
-            $this->components->info("Copied {$name} to the off-machine folder.");
+            $this->components->info($local->hasPhotosFor($name)
+                ? "Copied {$name} and its photos to the off-machine folder."
+                : "Copied {$name} to the off-machine folder.");
         }
     }
 

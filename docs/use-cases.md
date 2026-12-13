@@ -116,7 +116,8 @@ tiles", after Home Assistant's dashboards, with food photos, basil green, and da
 evening following the device's own dark mode. It is written down in
 [`design.md`](design.md) and planned as MM-34 (the theme), MM-35 (recipe photos), MM-36
 (the dashboard), MM-37 (`/plan`) and MM-38 (the other phone pages). Nothing is restyled
-yet. [demo](demos/MM-30.md)
+yet; the recipe photos exist (MM-35) and are shown on the recipe's edit page only.
+[demo](demos/MM-30.md)
 
 ---
 
@@ -198,7 +199,7 @@ flowchart LR
         kidfoods(["Keep the kid backup inventory<br/>built · MM-15"])
         import(["Upload a recipe file<br/>built · MM-29"])
         links(["Turn a recipe page or video<br/>into a recipe file<br/>planned · MM-32"])
-        photo(["Give a recipe a photo of the dish<br/>planned · MM-35"])
+        photo(["Give a recipe a photo of the dish<br/>built · MM-35"])
         find(["Find a recipe by searching<br/>or filtering the vault<br/>planned · MM-38"])
     end
 
@@ -219,8 +220,8 @@ flowchart LR
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks actor
-    class see,edit,packs,retire,delete,kidfoods,import built
-    class photo,find planned
+    class see,edit,packs,retire,delete,kidfoods,import,photo built
+    class find planned
     class links idea
 ```
 
@@ -233,7 +234,7 @@ flowchart LR
 | Delete a recipe for good | built · MM-15 | `/recipes`, offered only when no history and no plan night point at it, re-checked inside the transaction |
 | Keep the kid off-ramp inventory | built · MM-15 | `/kid-foods`. Opened: the five seeded backups, each with the amount and the unit it is bought in. A name on the list twice, accents and case aside, is refused on the form (MM-25) |
 | Load the household's own recipes from a file | built · MM-29 ([demo](demos/MM-29.md)) | `/recipes` → "Upload a recipe file": one `milly-recipe/1` JSON file ([spec](recipe-file-format.md), [schema](recipe-file.schema.json), also at `/recipes/file-format`). Saved in one transaction, or refused with every problem named by its field (`ingredients[3].unit (Lime): "handful" is not a unit…`). A name already in the vault asks: replace it in place, or save under another name. Fields the file leaves to the household, and guessed amounts, open in the editor marked, and the picker skips the recipe until it is saved there. Packs and store sections match existing ones ignoring case. Never deletes. One file at a time. Kid foods, kitchen projects and the freezer stash are typed in on their own pages (MM-15) |
-| Give a recipe a photo of the dish | planned · MM-35 | Chosen in MM-30 ([design](design.md#photos)): on the recipe's edit page, taken on a phone and uploaded or pasted as a link that is downloaded once on save; stored at home and in the backup. Shown on the dashboard (MM-36) and the phone pages (MM-37, MM-38). Today no page shows a picture |
+| Give a recipe a photo of the dish | built · MM-35 ([demo](demos/MM-35.md)) | `/recipes/{recipe}/edit` and `/recipes/new` → "Photo": take or choose one on a phone, or paste a link to a picture or to a recipe page (its `og:image`), downloaded once on save. Resized to `<key>-large.jpg` (1600 px) and `<key>-small.jpg` (320 px square) in `storage/app/photos`, served from `/photos/…`; replace and remove on save. JPEG, PNG, WebP or GIF up to 20 MB, refused in a sentence otherwise. In the nightly backup as `milly-….photos.tar`, put back by `make restore`, proved by `make restore-check`. No photo is a tinted fork-and-knife circle (`x-recipe-photo`, for MM-34 to restyle). Walked at 390 px with headless Chrome, not yet with a real phone's camera. Only the editor shows photos: the dashboard (MM-36) and the phone pages (MM-37, MM-38) are next |
 | Find a recipe by searching or filtering the vault | planned · MM-38 | `/recipes`: a search field and filter chips (who can cook it, 15 min, splits a bulk pack), from MM-30's mockup (`docs/design/mockups/c-phone-recipes.html`). Today the vault is one list in name order |
 | Import a recipe from a link or a YouTube video | planned · MM-32 | A Claude skill the household runs on their own, writing MM-29's file. The app never calls it. Until then, the "Instructions for the recipe agent" block in [`recipe-file-format.md`](recipe-file-format.md) pasted into a Claude project does the web-page half (MM-29 tried it on one real page) |
 
@@ -472,7 +473,7 @@ flowchart LR
 | The low-stash warning, in Slack | built · MM-13 | On the prep block reminder, under the projects: each freezer meal at or under the warning level, its count, and whether the project that makes it is on this block (`StashLine`, MM-12). No post of its own: the block is when the household can act on it |
 | See the week's reminders before they go | built · MM-13 | `php artisan milly:reminders`: today and the next six days, each reminder at its time with its text and whether it is sent, due, gone by or never confirmed. Read only, and the same code the sender runs (`RemindCommandTest` compares the two at every reminder's time) |
 | An alert when a shopping-day post never went out | built · MM-10 | Outside the house, since a machine that is off cannot raise its own alarm: after each post Slack confirmed, the scheduled `milly:post-plan` pings a dead man's switch (`MISSED_POST_PING_URL`, `App\Alerts\MissedPostAlert`), once per shop; the service alerts when the ping does not come. `make doctor` prints the schedule to give it. Walked against a real healthchecks server in Docker, with a stand-in for Slack's yes; the household's own account and phones are theirs to set up. [demo](demos/MM-10.md), `docs/decisions.md` "What MM-10 added" |
-| A backup of everything, every day, that can be put back | built · MM-10 | `milly:backup --if-due` on the scheduler; `make backup`, `make restore-check`, `make restore BACKUP=…`. Kept a week, copied to `BACKUP_COPY_DIR` once the household names where. Restored for real in the walk |
+| A backup of everything, every day, that can be put back | built · MM-10 | `milly:backup --if-due` on the scheduler; `make backup`, `make restore-check`, `make restore BACKUP=…`. Kept a week, copied to `BACKUP_COPY_DIR` once the household names where. Restored for real in the walk. The recipe photos go with each dump as `milly-….photos.tar`, and `make restore-check` checks every recipe's photo is in it (MM-35) |
 | Where they are declared | — | `routes/console.php`: `milly:post-plan` and `milly:remind` every minute, `milly:backup --if-due` every fifteen. The times themselves are Settings, read on each run |
 
 ---

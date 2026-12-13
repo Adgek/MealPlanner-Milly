@@ -184,3 +184,9 @@ describe('when the outside check is told', function () {
             ->and(BackupRules::checkInOwed($now, BACKUP_ZONE, $local, $local, '2026-01-10'))->toBeTrue();
     });
 });
+
+it('names the photos that go with a backup, which are never counted as a backup themselves (MM-35)', function () {
+    expect(BackupName::photosFor('milly-2026-01-11-033000.sql.gz'))->toBe('milly-2026-01-11-033000.photos.tar')
+        ->and(BackupName::isBackup('milly-2026-01-11-033000.photos.tar'))->toBeFalse()
+        ->and(BackupRules::toPrune(['milly-2026-01-11-033000.photos.tar', 'milly-2026-01-11-033000.sql.gz'], 1))->toBe([]);
+});

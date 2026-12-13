@@ -3,6 +3,8 @@
 use App\Backup\BackupFolder;
 use App\Backup\BackupName;
 use App\Console\Commands\BackupCommand;
+use App\Photos\PhotoImage;
+use App\Photos\PhotoStore;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
@@ -12,6 +14,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Storage;
 
 /*
  * The daily backup end to end (MM-10). The dumps are real: MySQL's own mysqldump,
@@ -78,6 +81,8 @@ beforeEach(function () {
     Http::swap((new Factory)->preventStrayRequests());
     Http::fake([BACKUP_PING_URL => Http::response('OK')]);
     Cache::forget(BackupCommand::CHECKED_IN_ON);
+    // An empty photo folder of the test's own (MM-35), whatever the machine's holds.
+    Storage::fake(PhotoStore::DISK);
 
     theKitchenClockSays('2026-01-11 03:30:00');
 });
@@ -321,4 +326,120 @@ it('makes one backup and touches nothing else with --no-prune, so a restore neve
         ->and(filesIn($this->copy))->toBe([BackupFolder::MARKER]);
 
     Http::assertNothingSent();
+});
+
+/*
+|--------------------------------------------------------------------------
+| The recipe photos (MM-35)
+|--------------------------------------------------------------------------
+*/
+
+/**
+ * Two recipe photos on the (fake) photo disk, as the editor leaves them.
+ *
+ * @return array<int, string> their keys
+ */
+function twoRecipePhotos(): array
+{
+    return [
+        PhotoStore::put(PhotoImage::resize(aPhoto(900, 600))),
+        PhotoStore::put(PhotoImage::resize(aPhoto(600, 900, 'png'))),
+    ];
+}
+
+/**
+ * @return array<int, string> the files a tar holds, sorted
+ */
+function filesInTar(string $tar): array
+{
+    $names = array_filter(explode("\n", trim(Process::run(['tar', '-tf', $tar])->output())));
+    sort($names);
+
+    return array_values($names);
+}
+
+it('backs up the recipe photos beside the dump, and only the photo files', function () {
+    [$one, $two] = twoRecipePhotos();
+    Storage::disk(PhotoStore::DISK)->put('notes.txt', 'not a photo');
+
+    [$status, $output] = backupRun();
+
+    expect($status)->toBe(0)
+        ->and($output)->toContain('Backed up the recipe photos (4 files) to milly-2026-01-11-033000.photos.tar')
+        ->and(filesIn($this->local))->toBe(['milly-2026-01-11-033000.photos.tar', 'milly-2026-01-11-033000.sql.gz'])
+        ->and(filesInTar($this->local.'/milly-2026-01-11-033000.photos.tar'))->toBe([
+            min($one, $two).'-large.jpg', min($one, $two).'-small.jpg',
+            max($one, $two).'-large.jpg', max($one, $two).'-small.jpg',
+        ]);
+});
+
+it('makes no photos file when there are no photos, so the backup looks as it did', function () {
+    [$status, $output] = backupRun(['-v' => true]);
+
+    expect($status)->toBe(0)
+        ->and($output)->toContain('There are no recipe photos to back up.')
+        ->and(filesIn($this->local))->toBe(['milly-2026-01-11-033000.sql.gz']);
+});
+
+it('carries the photos off the machine with their dump, and removes them with it', function () {
+    twoRecipePhotos();
+    config(['backup.copy_path' => $this->copy, 'backup.keep' => 1]);
+
+    [, $output] = backupRun();
+
+    expect($output)->toContain('Copied milly-2026-01-11-033000.sql.gz and its photos to the off-machine folder.')
+        ->and(filesIn($this->copy))->toBe([BackupFolder::MARKER, 'milly-2026-01-11-033000.photos.tar', 'milly-2026-01-11-033000.sql.gz'])
+        ->and(file_get_contents($this->copy.'/milly-2026-01-11-033000.photos.tar'))
+        ->toBe(file_get_contents($this->local.'/milly-2026-01-11-033000.photos.tar'));
+
+    // The next night, keeping one: yesterday's dump goes, and its photos with it, in both folders.
+    theKitchenClockSays('2026-01-12 03:30:00');
+    backupRun(['--if-due' => true]);
+
+    expect(filesIn($this->local))->toBe(['milly-2026-01-12-033000.photos.tar', 'milly-2026-01-12-033000.sql.gz'])
+        ->and(filesIn($this->copy))->toBe([BackupFolder::MARKER, 'milly-2026-01-12-033000.photos.tar', 'milly-2026-01-12-033000.sql.gz']);
+});
+
+it('leaves no photos behind when the database dump fails', function () {
+    twoRecipePhotos();
+    config(['backup.mysqldump' => '/nowhere/mysqldump']);
+
+    [$status] = backupRun();
+
+    expect($status)->toBe(1)
+        ->and(filesIn($this->local))->toBe([]);
+});
+
+it('puts a backup\'s photos back, adding only the missing files', function () {
+    [$one, $two] = twoRecipePhotos();
+    backupRun();
+
+    // A photo lost since the backup, and one added after it.
+    PhotoStore::delete($one);
+    $three = PhotoStore::put(PhotoImage::resize(aPhoto(500, 500)));
+
+    $status = Artisan::call('milly:restore-photos', ['backup' => 'milly-2026-01-11-033000.sql.gz']);
+
+    expect($status)->toBe(0)
+        ->and(Artisan::output())->toContain('Put back 2 photo files from milly-2026-01-11-033000.photos.tar; 2 were already here.')
+        ->and(PhotoStore::exists($one))->toBeTrue()
+        ->and(PhotoStore::exists($two))->toBeTrue()
+        ->and(PhotoStore::exists($three))->toBeTrue()
+        ->and(Storage::disk(PhotoStore::DISK)->get("{$one}-small.jpg"))->toStartWith("\xFF\xD8\xFF");
+
+    // Twice is harmless.
+    Artisan::call('milly:restore-photos', ['backup' => 'milly-2026-01-11-033000.sql.gz']);
+    expect(Artisan::output())->toContain('Put back 0 photo files');
+});
+
+it('says so when a backup has no photos beside it, and changes nothing', function () {
+    backupRun();
+
+    $status = Artisan::call('milly:restore-photos', ['backup' => 'milly-2026-01-11-033000.sql.gz']);
+
+    expect($status)->toBe(0)
+        ->and(Artisan::output())->toContain('has no photos beside it');
+
+    expect(Artisan::call('milly:restore-photos', ['backup' => '../../.env']))->toBe(1)
+        ->and(Artisan::output())->toContain('is not the name of a backup');
 });

@@ -49,6 +49,15 @@ Working today:
   leaves it out until you save it there. The format, and instructions to paste into a
   Claude project so it writes these files for you, are at `/recipes/file-format`
   ([`docs/recipe-file-format.md`](docs/recipe-file-format.md)).
+- **A photo of each dish** (MM-35): on a recipe's edit page, **Take or choose a photo**
+  (a phone offers its camera or its photos), or paste a link to a picture or to the recipe
+  page itself, whose share picture Milly finds. Nothing changes until you save; then the
+  photo is resized to the two sizes the new look uses and kept on the machine at home, so
+  a recipe site going away never breaks it. Replace it or remove it the same way. A file
+  or link it can't use (a HEIC, a PDF, an icon, over 20 MB, a site that turns Milly away)
+  is refused in a sentence. The photos are in the nightly backup and come back with a
+  restore. Only the edit page shows them so far: the dashboard and the phone pages are
+  MM-36 to MM-38. Not yet tried with a real phone's camera.
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
   they have, narrowing a solo night (and printing the time it narrowed it to), holding
@@ -98,7 +107,7 @@ Working today:
   the real tablet.
 - **Running it at home** (MM-10): a home deploy that is on the home wifi or your tailnet only and comes
   back by itself after a reboot ([`compose.home.yaml`](compose.home.yaml)); a daily
-  backup of the database, kept a week and copied off the machine, with a one-command
+  backup of the database and the recipe photos (MM-35), kept a week and copied off the machine, with a one-command
   restore and a one-command check that a backup really restores; an outside alert when a
   shopping-day post does not go out; and `make doctor`, which says what is left to set up.
   Choosing the machine, giving it its address, the alert service and where the backups
@@ -180,9 +189,10 @@ Everything runs inside the containers. `make <target>` is a wrapper — the plai
 | fix formatting | `make format` | `docker compose exec app ./vendor/bin/pint` |
 | all three checks | `make check` | lint, then test, then build |
 | check the home deploy | `make doctor` | `docker compose exec app php artisan milly:doctor` |
-| back up the database now | `make backup` | `docker compose exec app php artisan milly:backup` |
-| check a backup restores | `make restore-check` | `docker compose exec db bash /milly/restore-check.sh` |
+| back up the database and the photos now | `make backup` | `docker compose exec app php artisan milly:backup` |
+| check a backup restores, photos included | `make restore-check` | `docker compose exec db bash /milly/restore-check.sh` |
 | put a backup back (destructive) | `make restore BACKUP=…` | see [Backups](#backups) |
+| put a backup's photos back (only adds) | `make restore-photos BACKUP=…` | `docker compose exec app php artisan milly:restore-photos …` |
 | start in the background | `make up` | `docker compose up -d` |
 | stop (keeps the data) | `make down` | `docker compose down` |
 | follow the logs | `make logs` | `docker compose logs -f` |
@@ -460,6 +470,12 @@ newest `BACKUP_KEEP` (7) in each. The files are called
 `milly-2026-01-11-033000.sql.gz`: the moment they were taken. What it did is in
 `storage/logs/backup.log`.
 
+**The recipe photos go with it** (MM-35): `milly-2026-01-11-033000.photos.tar` beside the
+dump, holding every photo in `storage/app/photos`. It is copied, kept and deleted with
+its dump. A household with no photos gets no photos file. Each backup holds all the
+photos (a few hundred KB per recipe at most), so seven backups of 100 photographed
+recipes is around 150 MB in each folder.
+
 **`BACKUP_COPY_DIR` is the copy that leaves the machine**, so a dead disk or a stolen
 laptop doesn't take the backups with the data. Point it at any folder the machine can
 write to that ends up somewhere else:
@@ -488,18 +504,21 @@ Then `docker compose up -d`, and `make backup` to see the first copy arrive.
 | Task | Command |
 | --- | --- |
 | back up now | `make backup` |
-| check a backup really restores (into an empty scratch database; the household's data is only read) | `make restore-check` (the newest) or `make restore-check BACKUP=milly-2026-01-11-033000.sql.gz` |
+| check a backup really restores (into an empty scratch database; the household's data is only read), and that every recipe's photo is in it | `make restore-check` (the newest) or `make restore-check BACKUP=milly-2026-01-11-033000.sql.gz` |
 | **put a backup back**, replacing everything | `make restore BACKUP=milly-2026-01-11-033000.sql.gz` |
+| put only a backup's photos back, after losing the photo folder | `make restore-photos BACKUP=milly-2026-01-11-033000.sql.gz` |
 
 `make restore` checks the backup is there, asks you to type `yes`, and backs up the
 database as it is first (in case it is the wrong backup; skipped if the app is not
-running; it removes no old backup, so the one being restored is safe). Then it stops the
+running; it removes no old backup, so the one being restored is safe), and puts the
+backup's photos back: it only adds the files that are missing, never deletes or
+overwrites one, so this is safe whatever happens next. Then it stops the
 app and the scheduler, loads the backup into an empty scratch database, and only once
 all of it has loaded swaps it in for the household's tables in one step. A backup that
 will not load leaves the database exactly as it was. Either way it starts the app and
 the scheduler again, which migrates anything newer than the backup. Everything since the
 backup was taken is lost, including grocery ticks. To restore from the off-machine copy,
-put the file in the `backups` folder first.
+put the file (and its `.photos.tar`) in the `backups` folder first.
 
 Run `make restore-check` now and then: a backup nobody has restored is a hope, not a
 backup.
@@ -664,7 +683,8 @@ app/Console/Commands/    milly:plan, milly:groceries, milly:post-plan, milly:bac
 app/Slack/              The shopping-day post: when it is due, its text, the Slack call (MM-9)
 app/Reminders/           What to prep or thaw on which day, and when the next shop and prep block are (MM-14)
 app/Dashboard/           Everything the kitchen dashboard shows, read in one go (MM-14)
-app/Backup/              The daily backup: when, what to keep and copy, the dump itself (MM-10)
+app/Backup/              The daily backup: when, what to keep and copy, the dump itself (MM-10), the photos' tar (MM-35)
+app/Photos/              Recipe photos: reading, resizing, the link download, where the files live (MM-35)
 app/Alerts/              The pings to the outside missed-post and missed-backup checks (MM-10)
 app/Deploy/              What milly:doctor judges about the home deploy (MM-10)
 config/                  Laravel config; livewire.php, database.php and app.php are tweaked
@@ -672,6 +692,7 @@ database/migrations/     Laravel's own tables, then the household's (MM-3 onward
 docker/                  Dockerfile support: Apache vhost, php.ini, entrypoint, MySQL init,
                          and the restore and password scripts the db container runs (MM-10)
 backups/                 Where the daily backups land by default (BACKUP_DIR); not committed
+storage/app/photos/      The recipe photos, two sizes each (MM-35); not committed, in the backup
 resources/views/
   layouts/app.blade.php  The shared shell: head, header, nav, footer
   layouts/kiosk.blade.php The tablet's shell: no chrome, dark, reloads itself after an error (MM-14)
@@ -719,6 +740,10 @@ port 8000. Set `APP_PORT` in `.env` to a free port and `docker compose up -d` ag
 
 **`make backup` says mysqldump could not run, or was not found.** The image predates
 MM-10, which added MySQL's own `mysqldump` to it. `docker compose up -d --build`.
+
+**Saving a recipe photo says the image cannot be read, or the editor has no photo
+section.** The image predates MM-35, which added PHP's GD and EXIF extensions (and a
+24 MB upload limit) to it. `docker compose up -d --build`.
 
 **Changes to `.env` don't take effect.** `docker compose restart app scheduler` —
 and remember compose itself reads `.env` for ports and credentials, so changes

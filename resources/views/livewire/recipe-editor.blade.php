@@ -11,7 +11,20 @@
         description="What the picker matches against, what the grocery list buys, and what the reminders say."
     />
 
-    <form wire:submit="save" class="space-y-6 pb-4">
+    {{--
+        A photo still on its way up holds the save (MM-35): saving then would keep the
+        recipe without it, and on a slow phone that is easy to do.
+    --}}
+    <form
+        wire:submit="save"
+        class="space-y-6 pb-4"
+        x-data="{ uploading: false, held: false }"
+        x-on:livewire-upload-start="uploading = true"
+        x-on:livewire-upload-finish="uploading = false; held = false"
+        x-on:livewire-upload-error="uploading = false; held = false"
+        x-on:livewire-upload-cancel="uploading = false; held = false"
+        x-on:submit.capture="if (uploading) { $event.preventDefault(); $event.stopImmediatePropagation(); held = true }"
+    >
         <x-form.notices :saved="filled($status) && ! $errors->any()" :message="$status" :heading="null" />
 
         @if ($toCheck !== [])
@@ -28,6 +41,103 @@
                 fine — bring it back from the recipe list when you want it planned again.
             </div>
         @endif
+
+        <x-settings-section
+            title="Photo"
+            description="A picture of the dish, for the dashboard and the lists. Yours, or one from the web."
+            id="photo"
+        >
+            @php($change = $this->photoChange())
+
+            @if ($this->photoPreview('large'))
+                <div class="flex flex-col gap-4 sm:flex-row sm:items-start" data-photo-preview>
+                    <div class="sm:w-72">
+                        <x-recipe-photo size="card" :url="$this->photoPreview('large')" :alt="$name !== '' ? $name : 'The dish'" />
+                    </div>
+
+                    {{-- How it shows in a list. --}}
+                    <div class="flex items-center gap-3 sm:flex-col sm:items-start">
+                        <x-recipe-photo :url="$this->photoPreview('small')" alt="" />
+                        <p class="text-xs text-stone-500">In a list</p>
+                    </div>
+                </div>
+            @else
+                {{-- No photo: the circle that stands in for it in every list. --}}
+                <div data-photo-preview>
+                    <x-recipe-photo :alt="$name !== '' ? $name : 'The dish'" />
+                </div>
+            @endif
+
+            <p class="text-sm text-stone-700" role="status" data-photo-state>
+                @switch($change)
+                    @case('upload')
+                        <span class="font-medium">New photo picked.</span> It is kept when you save the recipe.
+                        @break
+                    @case('link')
+                        <span class="font-medium">The picture at the link</span> is downloaded when you save the recipe,
+                        and kept here, so it stays if the site goes away.
+                        @break
+                    @case('remove')
+                        <span class="font-medium">The photo comes off</span> when you save the recipe.
+                        @break
+                    @default
+                        @if ($photo === null)
+                            No photo yet.
+                        @elseif ($photoSavedLink)
+                            Downloaded from <span class="break-all">{{ $photoSavedLink }}</span>, and kept here.
+                        @else
+                            Uploaded from a phone or computer.
+                        @endif
+                @endswitch
+            </p>
+
+            <div>
+                {{-- No `capture`: a phone then offers both the camera and its photos. --}}
+                <label
+                    for="photoUpload"
+                    class="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-700 transition hover:bg-stone-50 focus-within:ring-2 focus-within:ring-stone-900/15 sm:w-auto"
+                >
+                    {{ $photo === null && $change !== 'upload' ? 'Take or choose a photo' : 'Take or choose another photo' }}
+                    <input
+                        id="photoUpload"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif,image/*"
+                        wire:model="photoUpload"
+                        class="sr-only"
+                        @if ($photoProblem || $errors->has('photoUpload')) aria-invalid="true" aria-describedby="photoUpload-problem photoUpload-error" @endif
+                    >
+                </label>
+                <p class="mt-1 text-sm text-stone-500" x-show="uploading" style="display: none">Uploading the photo…</p>
+                <p class="mt-1 text-sm font-medium text-amber-800" x-show="held" style="display: none" role="alert">
+                    The photo is still uploading. Save once it has arrived.
+                </p>
+                <p class="mt-1 text-xs text-stone-500">JPEG, PNG, WebP or GIF, up to {{ \App\Photos\PhotoRules::maxMegabytes() }} MB.</p>
+                @if ($photoProblem)
+                    <p id="photoUpload-problem" class="mt-1 text-sm font-medium text-red-700" role="alert">{{ $photoProblem }}</p>
+                @endif
+                <x-form.error field="photoUpload" id="photoUpload-error" />
+            </div>
+
+            <x-form.input
+                field="photoLink"
+                label="Or paste a link to a picture"
+                :value="$photoLink"
+                inputmode="url"
+                autocomplete="off"
+                maxlength="{{ \App\Photos\PhotoRules::LINK_MAX }}"
+                placeholder="https://…"
+                x-on:change="$wire.$commit()"
+                hint="The picture's own address, or a recipe page's: Milly takes the photo the page shows when it is shared. Downloaded once, when you save."
+            />
+
+            @if ($change !== null)
+                <x-button wire:click="keepPhoto" :block="false">
+                    {{ $photo === null ? 'Never mind, no photo' : 'Keep the photo as it was' }}
+                </x-button>
+            @elseif ($photo !== null)
+                <x-button tone="danger" wire:click="removePhoto" :block="false">Remove the photo</x-button>
+            @endif
+        </x-settings-section>
 
         <x-settings-section
             title="The recipe"

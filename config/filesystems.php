@@ -47,6 +47,16 @@ return [
             'report' => false,
         ],
 
+        // The recipe photos (MM-35): on the machine at home, served by the app's
+        // own /photos route and included in the nightly backup. App\Photos\PhotoStore
+        // is the only thing that writes here.
+        'photos' => [
+            'driver' => 'local',
+            'root' => storage_path('app/photos'),
+            'throw' => true,
+            'report' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),

@@ -3434,3 +3434,99 @@ it (tokens, type, icons, components, the dashboard's priorities, the phone pages
 - **The mockups are throwaways**, static HTML under `docs/design/mockups/` with made-up
   data and photos hot-linked from Wikimedia Commons. No route serves them and nothing
   in the app reads them.
+
+## What MM-35 added (recipe photos)
+
+Every recipe can have a photo of the dish, uploaded from a phone or downloaded once from
+a link, kept on the machine at home and in the nightly backup. Only the recipe editor
+shows it so far; the dashboard (MM-36) and the phone pages (MM-37, MM-38) put it where
+`design.md` says. Demo: [`docs/demos/MM-35.md`](demos/MM-35.md).
+
+- **Files on the machine, a key in the database.** `recipes.photo` is a ULID; the
+  files are `<key>-large.jpg` and `<key>-small.jpg` on a `photos` disk,
+  `storage/app/photos`, served by the app's own `GET /photos/{file}` (only names shaped
+  like a photo file, so no path from the request reaches the disk; no session, so a
+  picture writes no session row). `recipes.photo_link` keeps what was pasted, as a note
+  only. Chosen over storing the pictures in MySQL, which would have put them in the dump
+  for free, because the ticket and MM-30 asked for files in the backup and because Apache
+  serving files beats PHP streaming blobs on every tablet refresh; the cost was the photo
+  half of the backup, below.
+- **A photo file is never rewritten.** A new photo gets a new key; the old key's files are
+  deleted after the save commits (the key the *database* held, in case another phone
+  changed it meanwhile), and a failed save deletes the new ones. So a key in any backup
+  means exactly one picture, and the browser may cache `/photos/…` for a year.
+- **Two sizes, both JPEG:** large fits 1600 px (tonight's card is about 720 css px on the
+  1280×800 tablet), small is the middle square at 320 px (48 px circles at up to three
+  device pixels a pixel). Never enlarged. GD, with EXIF read so a phone photo held
+  sideways comes out upright, and everything else in the file (the location included)
+  dropped by re-encoding. The Dockerfile gains `gd` (JPEG, WebP) and `exif`.
+- **Limits, refused in a sentence** (`App\Photos\PhotoRules`, not Settings: what this
+  machine can resize, like `AmountLimits`): JPEG, PNG, WebP or GIF; up to 20 MB
+  (php.ini allows 24M and Livewire's temporary upload 20480 KB, so the refusal is ours, not
+  PHP's); up to 50 megapixels (GD holds about four bytes a pixel against the 512M
+  memory limit); at least 200 px a side, which also turns away a site's logo. HEIC, AVIF,
+  SVG, PDF and web pages are named in the refusal. iPhones convert HEIC to JPEG when a web
+  page asks for a photo, so HEIC should only arrive as a file picked from Files.
+- **Nothing changes until Save**, like every other field. A picked photo is checked at
+  once (a refusal shows in the photo section, not as "Nothing was saved", because nothing
+  was) and previewed from Livewire's temporary upload; a link is fetched only once the rest
+  of the form is valid, so a typo never costs a download. A photo that cannot be used
+  refuses the whole save. Save waits while a photo is still uploading, rather than saving
+  the recipe without it. The last choice wins between a picked photo, a link and Remove.
+- **A link is the picture, or a page that names one.** A web page is read for
+  `og:image` (then `og:image:secure_url`, Twitter's card, `image_src`), because recipe
+  sites set it for link previews and nobody should have to find a picture's address on a
+  phone. One hop only; only http(s), redirects followed (5 at most), 20 s, stopped as
+  soon as the size passes 20 MB. Nothing of a page is kept or shown. Walked against a real
+  Wikimedia Commons file page and a BBC Good Food recipe. **Some big recipe sites
+  (Allrecipes, Serious Eats) turn away anything that is not a person's browser** (402 to
+  any user agent): the refusal says to copy the image's own address or upload it. Not
+  worked around: pretending harder to be a browser is a fight with their bot protection.
+  No private-address filtering: the app is home-network only with no login (MM-1), and a
+  response that is not a picture is never shown, so a link can't read anything back.
+- **The backup: a tar of the photos beside each dump.** `milly-2026-01-11-033000.photos.tar`
+  goes with `milly-2026-01-11-033000.sql.gz`. The dump is still *the* backup: the
+  retention, copy and check-in rules (`BackupRules`) count dumps only, unchanged, and
+  `BackupFolder` copies the photos *before* their dump and deletes them *with* it, so a
+  dump that exists anywhere has its photos beside it. The photos are archived first and
+  removed again if the dump then fails. Plain tar (JPEGs don't compress), written under a
+  temporary name, listed back and compared, fsynced, renamed, like the dump. No photos, no
+  file, so a household without photos has the same backups as before. Each backup holds
+  every photo (about 180 KB per recipe), rather than an incremental mirror: simpler to
+  reason about and restore, at roughly 150 MB per folder for seven backups of 100 photos.
+  The race: a photo replaced in the seconds between the tar and the dump would be named
+  by the dump and missing from the tar. At 3:30 am that is accepted; `make restore-check`
+  would catch it.
+- **Restore only ever adds photo files.** `milly:restore-photos` (run by `make restore`
+  before the database swap, and as `make restore-photos` on its own) unpacks beside the
+  photo folder and moves in the files that are missing; it never deletes or overwrites one,
+  because a file never changes under its name. So it is safe before, after or without the
+  database restore, and twice. The cost: photos the restored database no longer names stay
+  on disk as unused files. Nothing tidies them yet; it is a few hundred KB each.
+- **`make restore-check` proves the photos come back:** it unpacks the tar into a scratch
+  folder in the `db` container and checks that every recipe the restored database says has
+  a photo finds both files there, each starting like a JPEG; a missing one fails the
+  check. A backup with photo keys and no tar fails too. Walked: a tar with one file
+  removed failed, naming it.
+- **A recipe whose files are missing shows the placeholder**, not a broken picture
+  (`Recipe::hasPhoto()` checks the large file), so a restore without its photos degrades
+  to icons.
+- **No photo: `x-recipe-photo`**, a tinted circle with MDI's `silverware-fork-knife` in
+  orange (the dinner colour), inline SVG in today's Tailwind classes. MM-34's theme swaps
+  in its `x-icon-dot` and tokens behind the same props (`url`, `alt`, `size="circle"|"card"`).
+- **The recipe file (`milly-recipe/1`) does not gain a photo link here.** MM-32's agent
+  keeps a byte-for-byte copy of the schema under MM-29's contract-test rule, and MM-32 is
+  not merged, so changing the schema now would mean editing its unmerged files. **Follow-up,
+  once MM-32 is on `main`:** an optional `photo_url`, downloaded on upload exactly like a
+  pasted link (a failed download should save the recipe without a photo and say so, not
+  refuse the file), with the agent's schema copy and contract test changed in the same
+  commit.
+- **What is proved, and where.** Unit: `tests/Unit/Photos/PhotoImageTest.php` (the two
+  sizes, every EXIF orientation, PNG/WebP/GIF in and JPEG out, no enlarging, EXIF gone,
+  each refusal), `PhotoGeometryTest`, `PageImageTest` (finding and resolving the page's
+  picture), and the photos' name in `BackupRulesTest`. Feature, with the photo disk faked
+  and every link faked: `tests/Feature/RecipePhotoTest.php` (upload, link, a recipe page,
+  the source going away, replace, remove, keep, last choice wins, each refusal, nothing
+  downloaded while the form is wrong, the route), and in `BackupCommandTest` the photos
+  in the backup, the copy and the pruning, a failed dump, and `milly:restore-photos`. All
+  pictures are drawn in the tests; none is committed.

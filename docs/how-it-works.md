@@ -74,7 +74,7 @@ a change to `.env` is read on the next minute. `routes/console.php` declares thr
 `milly:post-plan`, which runs every minute, posts only when a shop's plan is due (section 7)
 and then pings the outside missed-post check; `milly:remind`, every minute, which sends each
 reminder when it is due (section 9, MM-13); and `milly:backup --if-due`, every fifteen
-minutes, which makes the day's backup (MM-10).
+minutes, which makes the day's backup (MM-10), with the recipe photos beside it (MM-35).
 
 **A page request**: Apache → `public/index.php` → `routes/web.php`, which maps each
 URL straight to a Livewire class (`/recipes` → `App\Livewire\Recipes`) → the
@@ -320,20 +320,29 @@ drawing: saving a recipe, and taking one out of the vault.
 sequenceDiagram
     actor Cook as Me or my partner
     participant Ed as RecipeEditor
+    participant Ph as PhotoDownload, PhotoImage, PhotoStore
     participant DB as MySQL
 
     Cook->>Ed: Save the recipe
     Ed->>Ed: tidyInput drops empty ingredient and prep rows
     Ed->>Ed: validate. Unique name, amounts above 0 with 2 decimals, the same name and unit not listed twice, lead time 0 to 168 h
+    opt a photo was picked or a link pasted (MM-35)
+        Ed->>Ph: download the link once (a page: its og:image), resize to two JPEGs
+        Ph-->>Ed: a new key, files written to storage/app/photos, or PhotoRefused: the whole save refused
+    end
     rect rgb(236, 253, 245)
         Note over Ed,DB: one transaction. All of it is saved, or none of it
-        Ed->>DB: recipes. Insert or update name, who can cook it, effort, kid off-ramp
+        Ed->>DB: recipes. Insert or update name, who can cook it, effort, kid off-ramp, photo key
         Ed->>DB: bulk_ingredient_recipe. Sync the bulk-pack tags
         Ed->>DB: ingredients. Delete this recipe's rows, insert the form's rows
         Ed->>DB: recipe_prep_steps. Delete, then insert in the order shown
     end
+    Ed->>Ph: after the commit, delete the replaced photo's files (or, on a failed save, the new ones)
     Ed-->>Cook: Back to /recipes with "Beef Bulgogi is saved."
 ```
+
+**A photo file is never rewritten** (MM-35): a new photo gets a new key, so the nightly
+backup's `milly-….photos.tar` holds exactly the pictures its dump names.
 
 The ingredients and prep steps are **rewritten wholesale** rather than matched row
 by row. That is safe because nothing points at an ingredient row by id: the grocery

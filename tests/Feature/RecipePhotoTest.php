@@ -5,6 +5,7 @@ use App\Livewire\RecipeUpload;
 use App\Models\Recipe;
 use App\Photos\PhotoImage;
 use App\Photos\PhotoStore;
+use App\Vault\Retirement;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -357,4 +358,23 @@ it('keeps the photo when a recipe file replaces the recipe', function () {
 
     expect($recipe->fresh()->photo)->toBe($key)
         ->and(PhotoStore::exists($key))->toBeTrue();
+});
+
+it('deletes the photo with a recipe deleted for good', function () {
+    $recipe = aRecipeWithAPhoto();
+    $key = $recipe->photo;
+
+    expect((new Retirement)->deleteForGood($recipe))->toBeTrue()
+        ->and(PhotoStore::exists($key))->toBeFalse()
+        ->and(photoFiles())->toBe([]);
+});
+
+it('serves no link, even one named like a photo', function () {
+    $recipe = aRecipeWithAPhoto();
+    $disk = Storage::disk(PhotoStore::DISK);
+    $link = '01ARZ3NDEKTSV4RRFFQ69G5FAV-large.jpg';
+    symlink(base_path('composer.json'), $disk->path($link));
+
+    $this->get('/photos/'.$link)->assertNotFound();
+    $this->get($recipe->photoUrl('large'))->assertOk();
 });

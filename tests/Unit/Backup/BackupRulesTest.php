@@ -190,3 +190,7 @@ it('names the photos that go with a backup, which are never counted as a backup 
         ->and(BackupName::isBackup('milly-2026-01-11-033000.photos.tar'))->toBeFalse()
         ->and(BackupRules::toPrune(['milly-2026-01-11-033000.photos.tar', 'milly-2026-01-11-033000.sql.gz'], 1))->toBe([]);
 });
+
+it('refuses to name photos for something that is not a backup', function () {
+    BackupName::photosFor('README.txt');
+})->throws(InvalidArgumentException::class);

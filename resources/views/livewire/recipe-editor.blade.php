@@ -109,8 +109,16 @@
                 </label>
                 <p class="mt-1 text-sm text-stone-500" x-show="uploading" style="display: none">Uploading the photo…</p>
                 <p class="mt-1 text-sm font-medium text-amber-800" x-show="held" style="display: none" role="alert">
-                    The photo is still uploading. Save once it has arrived.
+                    The photo is still uploading. Save once it has arrived, or cancel it.
                 </p>
+                {{-- A phone that drops off the wifi mid-upload may never hear back: this lets go. --}}
+                <x-button
+                    class="mt-2"
+                    :block="false"
+                    x-show="uploading"
+                    style="display: none"
+                    x-on:click="$wire.cancelUpload('photoUpload'); uploading = false; held = false"
+                >Cancel the upload</x-button>
                 <p class="mt-1 text-xs text-stone-500">JPEG, PNG, WebP or GIF, up to {{ \App\Photos\PhotoRules::maxMegabytes() }} MB.</p>
                 @if ($photoProblem)
                     <p id="photoUpload-problem" class="mt-1 text-sm font-medium text-red-700" role="alert">{{ $photoProblem }}</p>

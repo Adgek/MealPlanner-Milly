@@ -5,6 +5,7 @@ namespace App\Vault;
 use App\Models\FreezerItem;
 use App\Models\PlanNight;
 use App\Models\Recipe;
+use App\Photos\PhotoStore;
 use App\Planning\MealPlanner;
 use Illuminate\Support\Facades\DB;
 
@@ -97,7 +98,9 @@ final class Retirement
      */
     public function deleteForGood(Recipe|FreezerItem $meal): bool
     {
-        return DB::transaction(function () use ($meal): bool {
+        $photo = null;
+
+        $deleted = DB::transaction(function () use ($meal, &$photo): bool {
             $locked = $meal->newQuery()->lockForUpdate()->find($meal->getKey());
 
             if ($locked === null) {
@@ -108,10 +111,19 @@ final class Retirement
                 return false;
             }
 
+            $photo = $locked instanceof Recipe ? $locked->photo : null;
+
             // Ingredients are polymorphic and are deleted by a model event on the
             // parent, so this has to be a model delete rather than a mass one.
             return (bool) $locked->delete();
         });
+
+        // The recipe's photo goes with it (MM-35), once the delete has committed.
+        if ($deleted) {
+            PhotoStore::delete($photo);
+        }
+
+        return $deleted;
     }
 
     /**

@@ -21,7 +21,8 @@ class PhotoFiles extends Controller
 
         $disk = Storage::disk(PhotoStore::DISK);
 
-        abort_unless($disk->exists($file), 404);
+        // Only a plain file: never a link, whatever a restored archive held.
+        abort_unless($disk->exists($file) && ! is_link($disk->path($file)), 404);
 
         return response()->file($disk->path($file), [
             'Content-Type' => 'image/jpeg',

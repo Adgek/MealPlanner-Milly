@@ -443,3 +443,47 @@ it('says so when a backup has no photos beside it, and changes nothing', functio
     expect(Artisan::call('milly:restore-photos', ['backup' => '../../.env']))->toBe(1)
         ->and(Artisan::output())->toContain('is not the name of a backup');
 });
+
+it('still backs up the database when the photos cannot be, says so, and catches the photos up on the next run', function () {
+    twoRecipePhotos();
+    Process::fake(['*--ignore-failed-read*' => Process::result(errorOutput: 'tar: No space left on device', exitCode: 2)]);
+    config(['backup.copy_path' => $this->copy, 'alerts.missed_backup_ping_url' => BACKUP_PING_URL]);
+
+    [$status, $output] = backupRun(['--if-due' => true]);
+
+    expect($status)->toBe(1)
+        ->and($output)->toContain('The database is backed up to milly-2026-01-11-033000.sql.gz, but the recipe photos are not')
+        ->and($output)->toContain('No space left on device')
+        ->and(filesIn($this->local))->toBe(['milly-2026-01-11-033000.sql.gz'])
+        // Not copied off the machine, nor vouched for, until its photos are there.
+        ->and(filesIn($this->copy))->toBe([BackupFolder::MARKER]);
+    Http::assertNothingSent();
+
+    // The disk has room again by the next run.
+    Process::swap(new Illuminate\Process\Factory);
+    theKitchenClockSays('2026-01-11 03:45:00');
+    [$status, $output] = backupRun(['--if-due' => true]);
+
+    expect($status)->toBe(0)
+        ->and($output)->toContain('Backed up the recipe photos (4 files) beside milly-2026-01-11-033000.sql.gz, which an earlier run could not.')
+        ->and(filesIn($this->local))->toBe(['milly-2026-01-11-033000.photos.tar', 'milly-2026-01-11-033000.sql.gz'])
+        ->and(filesIn($this->copy))->toBe([BackupFolder::MARKER, 'milly-2026-01-11-033000.photos.tar', 'milly-2026-01-11-033000.sql.gz']);
+});
+
+it('puts back only plain JPEG files from a photo backup, never a link or anything else named like a photo', function () {
+    $folder = aBackupFolder('tampered');
+    $good = '01ARZ3NDEKTSV4RRFFQ69G5FAV-small.jpg';
+    file_put_contents($folder.'/'.$good, PhotoImage::resize(aPhoto())->small);
+    symlink(base_path('.env.example'), $folder.'/01ARZ3NDEKTSV4RRFFQ69G5FAW-large.jpg');
+    file_put_contents($folder.'/01ARZ3NDEKTSV4RRFFQ69G5FAX-large.jpg', 'APP_KEY=not a picture');
+    Process::run(['tar', '-cf', $this->local.'/milly-2026-01-10-033000.photos.tar', '-C', $folder, '.']);
+    touch($this->local.'/milly-2026-01-10-033000.sql.gz');
+
+    Artisan::call('milly:restore-photos', ['backup' => 'milly-2026-01-10-033000.sql.gz']);
+
+    expect(Artisan::output())->toContain('Put back 1 photo file')
+        ->and(Storage::disk(PhotoStore::DISK)->files())->toBe([$good])
+        ->and(is_link(Storage::disk(PhotoStore::DISK)->path('01ARZ3NDEKTSV4RRFFQ69G5FAW-large.jpg')))->toBeFalse();
+
+    File::deleteDirectory($folder);
+});

@@ -7,6 +7,7 @@ use App\Backup\BackupFolder;
 use App\Backup\BackupName;
 use App\Backup\BackupRules;
 use App\Backup\DatabaseDump;
+use App\Backup\Exceptions\BackupFailed;
 use App\Backup\PhotoArchive;
 use App\Planning\CalendarDate;
 use Carbon\CarbonImmutable;
@@ -69,6 +70,7 @@ class BackupCommand extends Command
                 $this->backUp($local, $now, $timeZone);
             } else {
                 $this->whenVerbose('Today\'s backup is already made.');
+                $this->catchUpPhotos($local, $now, $timeZone);
             }
 
             if ($copy !== null) {
@@ -95,15 +97,27 @@ class BackupCommand extends Command
 
     /**
      * The photos first, then the database (MM-35): the dump is what makes it a
-     * backup, so a dump that is there always has its photos beside it. A dump that
-     * fails takes its photos with it.
+     * backup, so a dump that is there has its photos beside it. A dump that fails
+     * takes its photos with it.
+     *
+     * Photos that cannot be archived (a full disk, an unreadable folder) never
+     * cost the database its backup: the dump is still made, and then the run
+     * fails with both facts in the sentence, so it is not copied, pruned against
+     * or checked in, and the next run tries again.
      */
     private function backUp(BackupFolder $local, CarbonImmutable $now, string $timeZone): void
     {
         $dump = DatabaseDump::fromConfig();
         $name = BackupName::for($now, $timeZone);
         $photosPath = $local->pathTo(BackupName::photosFor($name));
-        $photos = PhotoArchive::fromConfig()->to($photosPath);
+        $photos = 0;
+        $photosFailed = null;
+
+        try {
+            $photos = PhotoArchive::fromConfig()->to($photosPath);
+        } catch (Throwable $failure) {
+            $photosFailed = $failure;
+        }
 
         try {
             $size = $dump->to($local->pathTo($name));
@@ -113,6 +127,14 @@ class BackupCommand extends Command
             }
 
             throw $failure;
+        }
+
+        if ($photosFailed !== null) {
+            throw new BackupFailed(sprintf(
+                'The database is backed up to %s, but the recipe photos are not, and the next run tries them again: %s',
+                $name,
+                $photosFailed->getMessage(),
+            ));
         }
 
         $this->components->info(sprintf(
@@ -135,6 +157,31 @@ class BackupCommand extends Command
             BackupName::photosFor($name),
             Number::fileSize((int) filesize($photosPath), precision: 1),
         ));
+    }
+
+    /**
+     * Today's backup was made but its photos could not be (MM-35): try them again,
+     * beside the same dump. Photos from a few minutes later than the dump are far
+     * better than none.
+     */
+    private function catchUpPhotos(BackupFolder $local, CarbonImmutable $now, string $timeZone): void
+    {
+        $today = CalendarDate::in($now, $timeZone)->toDateString();
+        $name = $local->names()[0] ?? null;
+
+        if ($name === null || BackupName::dateOf($name) !== $today || $local->hasPhotosFor($name)) {
+            return;
+        }
+
+        $photos = PhotoArchive::fromConfig()->to($local->pathTo(BackupName::photosFor($name)));
+
+        if ($photos > 0) {
+            $this->components->info(sprintf(
+                'Backed up the recipe photos (%d files) beside %s, which an earlier run could not.',
+                $photos,
+                $name,
+            ));
+        }
     }
 
     private function copy(BackupFolder $local, BackupFolder $copy, int $keep): void

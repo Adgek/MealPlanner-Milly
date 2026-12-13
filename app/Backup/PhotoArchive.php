@@ -74,13 +74,17 @@ final class PhotoArchive
         try {
             file_put_contents($list, implode("\n", $photos)."\n");
 
-            $made = Process::timeout($this->timeout)->run(['tar', '-cf', $partial, '-C', $this->photosPath, '-T', $list]);
+            // A photo replaced or removed while tar runs is skipped rather than
+            // failing the backup; the listing below is compared with what is left.
+            $made = Process::timeout($this->timeout)->run(['tar', '--ignore-failed-read', '-cf', $partial, '-C', $this->photosPath, '-T', $list]);
 
             if (! $made->successful()) {
                 throw new BackupFailed('The photos could not be backed up: '.(trim($made->errorOutput()) ?: 'tar gave no reason.'));
             }
 
-            if ($this->listed($partial) !== $photos) {
+            $stillThere = array_values(array_filter($photos, fn (string $name): bool => is_file($this->photosPath.'/'.$name)));
+
+            if ($this->listed($partial) !== $stillThere) {
                 throw new BackupFailed('The photo backup did not read back whole after it was written, so it was not kept. Is the disk full?');
             }
 
@@ -90,7 +94,7 @@ final class PhotoArchive
                 throw new BackupFailed("The photo backup was written but could not be moved into place at {$path}.");
             }
 
-            return count($photos);
+            return count($stillThere);
         } catch (BackupFailed $failed) {
             throw $failed;
         } catch (Throwable $failure) {
@@ -129,7 +133,9 @@ final class PhotoArchive
         mkdir($scratch, 0775, true);
 
         try {
-            $unpacked = Process::timeout($this->timeout)->run(['tar', '-xf', $tar, '-C', $scratch]);
+            // Owned by whoever runs this, with ordinary permissions: never what the
+            // archive says, which matters when it runs as root.
+            $unpacked = Process::timeout($this->timeout)->run(['tar', '--no-same-owner', '--no-same-permissions', '-xf', $tar, '-C', $scratch]);
 
             if (! $unpacked->successful()) {
                 throw new BackupFailed('The photo backup could not be unpacked: '.(trim($unpacked->errorOutput()) ?: 'tar gave no reason.'));
@@ -138,9 +144,16 @@ final class PhotoArchive
             $added = 0;
             $present = 0;
 
-            // Only photo files, from the top of the archive: anything else in it is ignored.
+            // Only photo files, from the top of the archive, and only real JPEG files:
+            // a link or a folder named like a photo (a tampered archive on a shared
+            // NAS) is ignored, so /photos can never serve anything else.
             foreach (array_filter(scandir($scratch) ?: [], PhotoStore::isPhotoFile(...)) as $name) {
+                $source = $scratch.'/'.$name;
                 $target = rtrim($this->photosPath, '/').'/'.$name;
+
+                if (is_link($source) || ! is_file($source) || ! self::looksLikeJpeg($source)) {
+                    continue;
+                }
 
                 if (is_file($target)) {
                     $present++;
@@ -148,17 +161,56 @@ final class PhotoArchive
                     continue;
                 }
 
-                if (! @rename($scratch.'/'.$name, $target)) {
+                if (! @rename($source, $target)) {
                     throw new BackupFailed("{$name} could not be put back in the photo folder ({$this->photosPath}).");
                 }
 
+                $this->ownLikeTheFolderAbove($target);
                 $added++;
             }
+
+            $this->ownLikeTheFolderAbove($this->photosPath);
 
             return ['added' => $added, 'present' => $present];
         } finally {
             Process::run(['rm', '-rf', $scratch]);
         }
+    }
+
+    private static function looksLikeJpeg(string $path): bool
+    {
+        $handle = @fopen($path, 'rb');
+
+        if ($handle === false) {
+            return false;
+        }
+
+        $start = (string) fread($handle, 3);
+        fclose($handle);
+
+        return $start === "\xFF\xD8\xFF";
+    }
+
+    /**
+     * Run as root (`docker compose exec app`), a restored file or a re-made photo
+     * folder would belong to root, and the web server could not add photos there
+     * on a Linux host. Hand them to whoever owns storage/app. Best effort: as the
+     * web server's own user there is nothing to change.
+     */
+    private function ownLikeTheFolderAbove(string $path): void
+    {
+        $owner = @fileowner(dirname($this->photosPath));
+        $group = @filegroup(dirname($this->photosPath));
+
+        if ($owner !== false && @fileowner($path) !== $owner) {
+            @chown($path, $owner);
+        }
+
+        if ($group !== false && @filegroup($path) !== $group) {
+            @chgrp($path, $group);
+        }
+
+        @chmod($path, is_dir($path) ? 0775 : 0644);
     }
 
     /**

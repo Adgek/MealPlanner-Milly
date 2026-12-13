@@ -244,7 +244,9 @@ class RecipeEditor extends Component
     private function writeRecipe(?array $photo, ?string &$replaced): Recipe
     {
         return DB::transaction(function () use ($photo, &$replaced): Recipe {
-            $recipe = Recipe::query()->findOrNew($this->recipeId);
+            // Locked, so two phones saving a photo at once cannot both read the
+            // same old key and leave one of the new photos unreferenced.
+            $recipe = Recipe::query()->lockForUpdate()->findOrNew($this->recipeId);
 
             $recipe->fill([
                 'name' => $this->name,

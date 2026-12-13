@@ -4,6 +4,7 @@ namespace App\Backup;
 
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
+use InvalidArgumentException;
 
 /**
  * What a backup file is called, and what its name says (MM-10).
@@ -31,7 +32,11 @@ final class BackupName
      */
     public static function photosFor(string $name): string
     {
-        return preg_replace('/\.sql\.gz$/', self::PHOTOS_SUFFIX, $name) ?? $name.self::PHOTOS_SUFFIX;
+        if (! self::isBackup($name)) {
+            throw new InvalidArgumentException("{$name} is not the name of a backup, so it has no photos.");
+        }
+
+        return substr($name, 0, -strlen('.sql.gz')).self::PHOTOS_SUFFIX;
     }
 
     /**

@@ -3448,13 +3448,17 @@ shows it so far; the dashboard (MM-36) and the phone pages (MM-37, MM-38) put it
   like a photo file, so no path from the request reaches the disk; no session, so a
   picture writes no session row). `recipes.photo_link` keeps what was pasted, as a note
   only. Chosen over storing the pictures in MySQL, which would have put them in the dump
-  for free, because the ticket and MM-30 asked for files in the backup and because Apache
-  serving files beats PHP streaming blobs on every tablet refresh; the cost was the photo
-  half of the backup, below.
+  for free, because the ticket and MM-30 asked for files in the backup, and a dump that
+  grew by every picture every night would make the database's own backup and restore
+  slow for the sake of files that never change; the cost was the photo half of the
+  backup, below. (Laravel streams the file, not Apache; with a year's immutable cache
+  each picture is fetched once per device.)
 - **A photo file is never rewritten.** A new photo gets a new key; the old key's files are
   deleted after the save commits (the key the *database* held, in case another phone
   changed it meanwhile), and a failed save deletes the new ones. So a key in any backup
-  means exactly one picture, and the browser may cache `/photos/…` for a year.
+  means exactly one picture, and the browser may cache `/photos/…` for a year. The row is
+  locked for the save, so two phones saving at once can't both read the same old key.
+  Deleting a recipe for good (MM-15) deletes its photo after the commit.
 - **Two sizes, both JPEG:** large fits 1600 px (tonight's card is about 720 css px on the
   1280×800 tablet), small is the middle square at 320 px (48 px circles at up to three
   device pixels a pixel). Never enlarged. GD, with EXIF read so a phone photo held
@@ -3472,7 +3476,8 @@ shows it so far; the dashboard (MM-36) and the phone pages (MM-37, MM-38) put it
   was) and previewed from Livewire's temporary upload; a link is fetched only once the rest
   of the form is valid, so a typo never costs a download. A photo that cannot be used
   refuses the whole save. Save waits while a photo is still uploading, rather than saving
-  the recipe without it. The last choice wins between a picked photo, a link and Remove.
+  the recipe without it, and **Cancel the upload** lets go of one that never finishes (a
+  phone that left the wifi). The last choice wins between a picked photo, a link and Remove.
 - **A link is the picture, or a page that names one.** A web page is read for
   `og:image` (then `og:image:secure_url`, Twitter's card, `image_src`), because recipe
   sites set it for link previews and nobody should have to find a picture's address on a
@@ -3489,24 +3494,37 @@ shows it so far; the dashboard (MM-36) and the phone pages (MM-37, MM-38) put it
   retention, copy and check-in rules (`BackupRules`) count dumps only, unchanged, and
   `BackupFolder` copies the photos *before* their dump and deletes them *with* it, so a
   dump that exists anywhere has its photos beside it. The photos are archived first and
-  removed again if the dump then fails. Plain tar (JPEGs don't compress), written under a
+  removed again if the dump then fails. **Photos never cost the database its backup**
+  (from the review): if they cannot be archived (a full disk, an unreadable folder) the
+  dump is still made, the run then fails saying both, nothing is copied or checked in,
+  and the next run archives today's photos beside today's dump and carries on. A photo
+  removed while tar runs is skipped (`--ignore-failed-read`), and the read-back compares
+  with what is still there. Plain tar (JPEGs don't compress), written under a
   temporary name, listed back and compared, fsynced, renamed, like the dump. No photos, no
   file, so a household without photos has the same backups as before. Each backup holds
   every photo (about 180 KB per recipe), rather than an incremental mirror: simpler to
   reason about and restore, at roughly 150 MB per folder for seven backups of 100 photos.
   The race: a photo replaced in the seconds between the tar and the dump would be named
   by the dump and missing from the tar. At 3:30 am that is accepted; `make restore-check`
-  would catch it.
+  would catch it. The catch-up has the opposite edge: a photo added later in the day can
+  land in that day's tar if the dump's photos had failed or there were none then; the
+  restore only adds files, so an extra one is harmless.
 - **Restore only ever adds photo files.** `milly:restore-photos` (run by `make restore`
   before the database swap, and as `make restore-photos` on its own) unpacks beside the
-  photo folder and moves in the files that are missing; it never deletes or overwrites one,
+  photo folder (as the restoring user, with ordinary permissions, handed to the owner of
+  `storage/app` so the web server can keep adding photos on a Linux host) and moves in the
+  files that are missing, and only plain files that start like a JPEG: a link or folder
+  named like a photo in a tampered archive is ignored, and `/photos` serves no links. It
+  never deletes or overwrites one,
   because a file never changes under its name. So it is safe before, after or without the
   database restore, and twice. The cost: photos the restored database no longer names stay
   on disk as unused files. Nothing tidies them yet; it is a few hundred KB each.
 - **`make restore-check` proves the photos come back:** it unpacks the tar into a scratch
   folder in the `db` container and checks that every recipe the restored database says has
   a photo finds both files there, each starting like a JPEG; a missing one fails the
-  check. A backup with photo keys and no tar fails too. Walked: a tar with one file
+  check. A backup with photo keys and no tar fails too, and so does a restored database
+  whose photo keys cannot be read (only a backup from before the photo column counts as
+  having none). Walked: a tar with one file
   removed failed, naming it.
 - **A recipe whose files are missing shows the placeholder**, not a broken picture
   (`Recipe::hasPhoto()` checks the large file), so a restore without its photos degrades

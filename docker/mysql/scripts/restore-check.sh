@@ -74,20 +74,25 @@ done
 
 # --- The recipe photos (MM-35) ---------------------------------------------------
 
-# The photo keys a database names. Empty for a backup older than photos, which has
-# no photo column: the query fails, and that means none.
+# The photo keys a database names. None for a backup older than photos, which has no
+# photo column; any other failure to read them fails the check rather than passing it.
 photo_keys() {
-    sql -e "SELECT photo FROM \`$1\`.\`recipes\` WHERE photo IS NOT NULL ORDER BY photo;" 2>/dev/null || true
+    local has_column
+    has_column="$(sql -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = '$1' AND table_name = 'recipes' AND column_name = 'photo';")"
+    if [ "$has_column" = "0" ]; then
+        return 0
+    fi
+    sql -e "SELECT photo FROM \`$1\`.\`recipes\` WHERE photo IS NOT NULL ORDER BY photo;"
 }
 
 is_jpeg() {
     [ -s "$1" ] && [ "$(od -An -tx1 -N3 "$1" | tr -d ' \n')" = "ffd8ff" ]
 }
 
-keys="$(photo_keys "$SCRATCH")"
+keys="$(photo_keys "$SCRATCH")" || { echo "FAILED: the restored database's recipe photos could not be read, so the photos were not checked." >&2; exit 1; }
 wanted=0
 [ -n "$keys" ] && wanted="$(printf '%s\n' "$keys" | wc -l | tr -d ' ')"
-live_keys="$(photo_keys "$LIVE")"
+live_keys="$(photo_keys "$LIVE" || true)"
 live_wanted=0
 [ -n "$live_keys" ] && live_wanted="$(printf '%s\n' "$live_keys" | wc -l | tr -d ' ')"
 

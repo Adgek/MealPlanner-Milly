@@ -50,10 +50,20 @@ final class GroceryBasket
      *                                                                 split can never make a line bigger than AmountLimits::worstLine() allows.
      * @param  array<int, IngredientNeed>  $alwaysNeeded
      * @param  array<int, RawSplit>  $splits  the window's raw splits (MealPlanner::splitsFor())
+     * @param  array<int, IngredientNeed>  $projectNeeds  the ingredients of the kitchen projects on the window's
+     *                                                    prep block (MM-12), already labelled with projectLabel().
+     *                                                    They go after the dinners, so a line a dinner also wants
+     *                                                    keeps the dinner's spelling and section, and before the
+     *                                                    kid backups. They merge by the same key as everything else.
      * @return array<int, IngredientNeed>
      */
-    public static function needs(array $picks, array $needsByRecipe, array $alwaysNeeded = [], array $splits = []): array
-    {
+    public static function needs(
+        array $picks,
+        array $needsByRecipe,
+        array $alwaysNeeded = [],
+        array $splits = [],
+        array $projectNeeds = [],
+    ): array {
         $needs = [];
 
         foreach ($picks as $pick) {
@@ -62,13 +72,52 @@ final class GroceryBasket
             }
 
             foreach ($needsByRecipe[$pick->recipeId] ?? [] as $need) {
-                $needs[] = $need->withMeal(
-                    RawSplitPairing::listLabel($splits, $need->name, $pick->night->date) ?? $pick->mealName,
-                );
+                $split = RawSplitPairing::splitFor($splits, $need->name, $pick->night->date);
+
+                $needs[] = $need->withMeal($split === null
+                    ? $pick->mealName
+                    : self::splitLabel($split, $need, $pick->night->date, $needsByRecipe));
             }
         }
 
-        return [...$needs, ...array_values($alwaysNeeded)];
+        return [...$needs, ...array_values($projectNeeds), ...array_values($alwaysNeeded)];
+    }
+
+    /**
+     * How a split pack's half names its dinner on the list: "Beef Bulgogi Mon".
+     *
+     * When the other half is measured in another unit (a pound here, 500 g there),
+     * the two can never merge (MM-7: units never convert), so the pack is two
+     * lines. Then each says whose the other half is — "Beef Bulgogi Mon, one pack
+     * with White Boy Tacos Tue" — so the shopper buys one pack, not two (MM-27).
+     * Only the label: the amounts are the recipes' own, as before.
+     *
+     * @param  array<int, array<int, IngredientNeed>>  $needsByRecipe
+     */
+    private static function splitLabel(RawSplit $split, IngredientNeed $need, \DateTimeInterface $night, array $needsByRecipe): string
+    {
+        $label = (string) $split->listLabelFor($night);
+        $partner = $split->partnerOf($night);
+
+        foreach ($needsByRecipe[$partner?->recipe->id] ?? [] as $theirs) {
+            if ($theirs->mergeKey() === $need->mergeKey()) {
+                return $label;
+            }
+        }
+
+        return $partner === null
+            ? $label
+            : $label.', one pack with '.$partner->recipe->name.' '.$partner->date->format('D');
+    }
+
+    /**
+     * What a kitchen project's needs say they are for on the list (MM-12):
+     * "Mon prep: Big batch minestrone", so a line reads "Carrots — 4 (Chili, Mon
+     * prep: Big batch minestrone)" and nobody wonders which dinner wants it.
+     */
+    public static function projectLabel(string $project, \DateTimeInterface $prepDate): string
+    {
+        return $prepDate->format('D').' prep: '.$project;
     }
 
     /**

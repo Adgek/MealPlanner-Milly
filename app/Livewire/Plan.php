@@ -6,6 +6,7 @@ use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Grocery\GroceryList;
 use App\Grocery\GroceryListBuilder;
+use App\Kitchen\KitchenProjects;
 use App\Models\FreezerItem;
 use App\Models\Plan as PlanRecord;
 use App\Models\PlanGroceryItem;
@@ -15,10 +16,12 @@ use App\Planning\Exceptions\PlanningException;
 use App\Planning\MealPlanner;
 use App\Planning\Pick;
 use App\Planning\ShoppingWindow;
+use App\Reminders\NextBlocks;
 use App\Review\NightCard;
 use App\Review\NightCardBuilder;
 use App\Review\Refusal;
 use App\Settings\HouseholdSettings;
+use App\Vault\RecipeFile\RecipeFileSaved;
 use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
@@ -88,6 +91,9 @@ class Plan extends Component
     public ?string $timeAvailable = null;
 
     public string $note = '';
+
+    /** The kitchen project whose "done" is waiting for a yes, by `plan_projects` id (MM-12). */
+    public ?int $confirmingProject = null;
 
     /** What the last change did, in a sentence. */
     public ?string $status = null;
@@ -269,7 +275,7 @@ class Plan extends Component
     public function overrideNight(int $night): void
     {
         $this->onNight($night, function (PlanNight $row): string {
-            $was = $this->planner()->pickFor($row)->mealKey();
+            $was = $this->planner()->nightPick($row)->mealKey();
 
             // The night's own cook and time when the form has none, so pressing
             // this always means what the button says: this date is pinned, even
@@ -329,7 +335,7 @@ class Plan extends Component
     public function backToTheWeek(int $night): void
     {
         $this->onNight($night, function (PlanNight $row): string {
-            $was = $this->planner()->pickFor($row)->mealKey();
+            $was = $this->planner()->nightPick($row)->mealKey();
 
             $this->planner()->clearOverride($row);
             $row->refresh();
@@ -395,6 +401,103 @@ class Plan extends Component
     }
 
     // -----------------------------------------------------------------
+    // The prep block and the stash (MM-12)
+    // -----------------------------------------------------------------
+
+    /**
+     * Ask before marking a project done: a mis-tap would add a whole batch to the
+     * freezer count, and there is no undo. Inline, like the removals on /kitchen
+     * (x-confirm-panel), so it works on a phone with nothing over the page.
+     */
+    public function confirmProjectDone(int $placement): void
+    {
+        $this->clearNotices();
+        $this->confirmingProject = $placement;
+    }
+
+    public function cancelProjectDone(): void
+    {
+        $this->confirmingProject = null;
+    }
+
+    /**
+     * Mark a kitchen project on this window's prep block done: the kitchen's date
+     * goes on it, and what it made goes in the freezer count.
+     *
+     * KitchenProjects::markDone() decides on rows it reads under a lock, so two
+     * phones tapping at once add the portions once, and the second is told so in a
+     * sentence (App\Review\Refusal), never a 500. The page asks first
+     * (confirmProjectDone()), because a mis-tap adds a whole batch to the count.
+     */
+    public function markProjectDone(int $placement): void
+    {
+        $this->clearNotices();
+        $this->confirmingProject = null;
+
+        $row = $this->shownPlan()?->projects()->whereKey($placement)->first();
+
+        if ($row === null) {
+            $this->problem = 'That kitchen project is not on this window’s prep block. Here it is as it stands.';
+
+            return;
+        }
+
+        try {
+            $this->status = $this->kitchen()->markDone($row)->sentence();
+        } catch (Throwable $failure) {
+            $this->problem = Refusal::of($failure) ?? throw $failure;
+        }
+    }
+
+    /**
+     * What the page shows of the kitchen: the prep block in this window (or when
+     * the next one is), the projects on it, and the stash. A fixed number of
+     * queries, whatever the household keeps, because the page polls every 10
+     * seconds (PlanPageProjectsTest counts them).
+     *
+     * @return array<string, mixed>
+     */
+    private function kitchenFor(ShoppingWindow $window, ?PlanRecord $plan): array
+    {
+        $kitchen = $this->kitchen();
+        $threshold = HouseholdSettings::lowFreezerStashPortions();
+        $block = HouseholdSettings::prepBlock();
+        $calendar = $this->planner()->calendar();
+        $prepDate = $kitchen->placement()->prepDateIn($window);
+        $nextBlock = null;
+
+        if ($prepDate === null) {
+            // Counted from the window on screen, not from now: on the next shop's
+            // tab, a block in the window being cooked out of is not "next" for it.
+            $next = $kitchen->placement()->nextBlockOnOrAfter($window->firstNight);
+            $nextBlock = sprintf(
+                'No prep block in these nights. The next one is %s, bought for by the %s shop.',
+                $next->format('D j M'),
+                $calendar->windowCovering($next)->shoppingDate->format('D j M'),
+            );
+        }
+
+        return [
+            // Which shop buys for it is said out loud, because on a shopping day it
+            // is the shop before, like that night's dinner (MM-6).
+            'prepBlockLabel' => $prepDate === null ? null : sprintf(
+                '%s, %s, bought for on the %s shop, like that night’s dinner.',
+                $prepDate->format('D j M'),
+                NextBlocks::timeRange(
+                    HouseholdSettings::at($block['start'], $prepDate),
+                    HouseholdSettings::at($block['end'], $prepDate),
+                ),
+                $calendar->windowCovering($prepDate)->shoppingDate->format('D j M'),
+            ),
+            'nextPrepBlock' => $nextBlock,
+            'projects' => $plan === null ? collect() : $kitchen->onPlan($plan),
+            'stash' => $kitchen->stash($threshold),
+            'lowThreshold' => $threshold,
+            'kitchenToday' => $this->planner()->today(),
+        ];
+    }
+
+    // -----------------------------------------------------------------
     // The kitchen clock
     // -----------------------------------------------------------------
 
@@ -425,7 +528,18 @@ class Plan extends Component
     // Rendering
     // -----------------------------------------------------------------
 
+    /**
+     * Drawn with every setting read once (HouseholdSettings::readingOnce(), as the
+     * dashboard does): the page polls every 10 seconds, and each cook's name, the
+     * time zone and the kitchen's settings were a query apiece — 35 a poll by the
+     * time MM-12 added the prep block and the stash. Nothing here writes a setting.
+     */
     public function render(): View
+    {
+        return HouseholdSettings::readingOnce(fn () => $this->draw());
+    }
+
+    private function draw(): View
     {
         $window = $this->shownWindow();
         $plan = $this->planner()->planFor($window);
@@ -444,6 +558,10 @@ class Plan extends Component
             'mealChoices' => $this->changing === null ? [] : $this->mealChoices(),
             'cookChoices' => $this->cookChoices(),
             'timeChoices' => $this->timeChoices(),
+            ...$this->kitchenFor($window, $plan),
+            // Read here rather than from the view: the view is drawn after
+            // render() returns, outside the one settings read.
+            'kitchenTimeZone' => $this->householdTimeZone(),
         ]);
     }
 
@@ -663,7 +781,7 @@ class Plan extends Component
      */
     private function dinnerOn(PlanNight $night): string
     {
-        return $this->planner()->pickFor($night->load(['recipe', 'freezerItem']))->describe();
+        return $this->planner()->nightPick($night->load(['recipe', 'freezerItem']))->describe();
     }
 
     /**
@@ -678,7 +796,7 @@ class Plan extends Component
     private function dinnerNews(PlanNight $night, ?string $was): string
     {
         $night->load(['recipe', 'freezerItem']);
-        $pick = $this->planner()->pickFor($night);
+        $pick = $this->planner()->nightPick($night);
 
         if (! $night->hasMeal() && $night->cook->cooks()) {
             return ' Nothing fits it now: add something that does, or put a dinner on by hand.';
@@ -694,7 +812,7 @@ class Plan extends Component
      */
     private function cookAndTimeOn(PlanNight $night): string
     {
-        $time = $this->planner()->pickFor($night)->timeLabel();
+        $time = $this->planner()->nightPick($night)->timeLabel();
 
         return HouseholdSettings::cookLabel($night->cook).($time === null ? '' : ', '.$time);
     }
@@ -788,6 +906,13 @@ class Plan extends Component
                 $label .= ' ('.$choice->alreadyOn.')';
             }
 
+            // Offered, since a hand-pick is the household's choice (MM-19), but
+            // saying what a recipe file left open: the picker itself skips it
+            // until it is saved in the editor (MM-29).
+            if ($meal instanceof Recipe && $meal->isWaitingToBeChecked()) {
+                $label .= ' (still to check: '.RecipeFileSaved::fieldList($meal->to_check).')';
+            }
+
             if ($choice->isFreezer()) {
                 $freezer[$choice->key()] = $label;
             } else {
@@ -838,6 +963,11 @@ class Plan extends Component
     private function planner(): MealPlanner
     {
         return $this->planner ??= new MealPlanner;
+    }
+
+    private function kitchen(): KitchenProjects
+    {
+        return $this->planner()->kitchen();
     }
 
     /**

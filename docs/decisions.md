@@ -36,7 +36,9 @@ These are not household answers; they are the small choices Laravel and Docker i
 - **Pages:** Blade, plus Livewire where a page needs to update by itself (the shared grocery checkboxes in MM-8, the self-refreshing dashboard in MM-14).
 - **Tests, lint, format:** Pest (or PHPUnit) and Pint, run inside the container.
 - **Data access:** Eloquent models with factories and seeders, instead of hand-written query functions.
-- **Import (MM-5):** a YAML or JSON file loaded by an `artisan` command.
+- **Import (MM-5):** a YAML or JSON file loaded by an `artisan` command. *Changed in
+  MM-29:* recipes come in as one JSON file per recipe, uploaded on `/recipes`; there is
+  no artisan import (MM-5 closed without one). See "What MM-29 added".
 - **Backups (MM-10):** a nightly `mysqldump` on a schedule, written outside the container and copied off the machine.
 
 **Already on the dev machine** (checked in MM-1): Docker 29.5.3, Docker Compose v5.1.4, PHP 8.4.8, Composer 2.8.9, plus Node and pnpm for Laravel's asset build. MM-2 should not need new tooling.
@@ -58,7 +60,7 @@ The skeleton is in place. The derived defaults above all held, with the specific
 | Test database | Real **MySQL 8.4**, in a companion `<DB_DATABASE>_test` database (the `mysql_testing` connection) | Not SQLite: migrations and planning queries get tested against the engine that actually runs them. `tests/TestCase.php` refuses any database whose name doesn't end in `_test`, so a test run can't touch household data. |
 | Livewire components | Class-based (`app/Livewire/*.php` + `resources/views/livewire/*.blade.php`) | Livewire 4 defaults to single-file components with a `⚡` in the filename. A plain class is easier to unit-test and keeps filenames ASCII. Set in `config/livewire.php`. |
 | Tables created | Laravel's own only: `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs` | The session, cache and queue drivers are all database-backed, so these have to exist. **No `users` table and no auth scaffolding** — MM-1 chose no login. No household tables: MM-3 adds those. |
-| Slack settings | `SLACK_BOT_USER_OAUTH_TOKEN` and `SLACK_BOT_USER_DEFAULT_CHANNEL` in `.env`, read by `config/services.php` | Laravel's own Slack notification channel already expects these names, so MM-9 can use it without rewiring. Placeholders only in `.env.example`. |
+| Slack settings | `SLACK_BOT_USER_OAUTH_TOKEN` and `SLACK_BOT_USER_DEFAULT_CHANNEL` in `.env`, read by `config/services.php` (*changed in MM-31:* the token stays in `.env`; the channel is a setting on `/settings`, and the `.env` channel is only its fallback, see "What MM-31 added") | Laravel's own Slack notification channel already expects these names, so MM-9 can use it without rewiring. Placeholders only in `.env.example`. |
 | Time zone | `APP_TIMEZONE` in `.env` sets Laravel's zone and both containers' clocks | One knob. `config/app.php` shipped with `'UTC'` hard-coded; MM-2 made it read the env var. |
 | Scripts | A `Makefile` of thin wrappers, plus the same checks as `composer test` / `lint` / `format` / `build` inside the container | The README lists the plain `docker compose` command beside each target, so nothing depends on `make`. |
 
@@ -388,8 +390,9 @@ will be "wrong in a way nobody notices until dinner" are unit-tested on their ow
   did and why a night came out empty. Anything it shows a person goes through
   `HouseholdSettings::cookLabel()`.
 
-- **Still out:** kitchen projects (MM-12), which change the picker. Bulk-buy pairing
-  is in: see "What MM-11 added".
+- **Still out:** nothing from this list. Bulk-buy pairing is in (see "What MM-11
+  added"), and kitchen projects are on the prep block (see "What MM-12 added"); they
+  change what is bought and the stash count, not the picker's rules.
 
 ### What MM-7 added (the grocery list)
 
@@ -557,7 +560,8 @@ database.
 - **Deliberately not here:** pantry tracking (the household crosses items off by
   hand — AppPlan.md is explicit), bulk-buy split notes (MM-11 added them on the
   line's `meals`; see "What MM-11 added"), and a due kitchen
-  project's ingredients (MM-12). The ingredients table is polymorphic precisely so
+  project's ingredients (MM-12 added them, labelled "Mon prep: …"; see "What MM-12
+  added"). The ingredients table is polymorphic precisely so
   MM-12 can add a project's needs to the same merge; MM-7 reads the recipe side
   only, because deciding when a project is due is MM-12's job.
 
@@ -619,13 +623,17 @@ database.
 | Dinner time | 6:00 pm |
 | Who cooks | Every night: together, 30 min (until the household sets its week) |
 | Plan post | 7:00 pm the evening before each shopping day |
-| Daily dinner reminder | 3:00 pm |
+| Daily dinner reminder | 3:00 pm (MM-13: sent until dinner time) |
+| Prep reminder | 8:00 am: what to start ahead, from where the last one stopped until 8:00 am tomorrow (`prep_reminder_time`, added in MM-13) |
 | Raw-split fridge life | 2 days |
-| Low freezer stash warning | 2 portions (used by MM-12) |
+| Low freezer stash warning | 2 portions: at or below it a freezer meal is flagged low and its project goes on the next prep block planned; 0 means never (MM-12) |
 | Favourites come back round after | about 21 days (`variety_lookback_days`; 0 means "don't care") |
 | The most time my partner has on her own | 15-min chaos (`partner_solo_effort_cap`) |
 | Freezer meals kept for her solo nights and 15-minute nights | yes (`freezer_meals_on_solo_or_chaos_nights_only`) |
 | Walk round the store | none written down, so the list is A to Z (`store_section_order`) |
+| Thaw time for a new freezer meal | 24 hours: only pre-fills a new row on `/kitchen`; each freezer meal keeps its own (`default_thaw_lead_time_hours`, MM-25) |
+| Prefer dinners that share a bulk pack | 10 times as likely, 1–50; 1 means no preference (`raw_split_preference`, MM-27; MM-11's constant before) |
+| Slack channel | empty, meaning `SLACK_BOT_USER_DEFAULT_CHANNEL` from `.env` for as long as it stays empty (`slack_channel`, MM-31) |
 
 ## Parking lot (ideas, not tickets yet)
 
@@ -791,7 +799,10 @@ convenience rather than the only way in. The screens are:
   at 168 hours (a week — longer is a typo, not a reminder); a project's cadence stops
   at 365 days; portions stop at 99, as MM-4's low-stash warning does. A bulk
   ingredient's own fridge life keeps MM-4's 1–14 day bound, and may be left empty to
-  mean "use the `raw_split_fridge_life_days` setting".
+  mean "use the `raw_split_fridge_life_days` setting". *MM-25:* the 1–14 days is now kept in one
+  place, `BulkPack::SHORTEST_FRIDGE_LIFE_DAYS` and `LONGEST_FRIDGE_LIFE_DAYS`, which both
+  pages and the pairing read; the 24 hours a new freezer meal's thaw time started at is
+  now a setting. See "What MM-25 added".
 
 - **A project's "last done" is validated against today on the kitchen clock,** not the
   server's. At 8pm in Toronto the server already says tomorrow, so `before_or_equal:today`
@@ -801,10 +812,10 @@ convenience rather than the only way in. The screens are:
   in use through a `datalist`. Suggesting matters without constraining: "Dairy" and
   "dairy " would be two headings on the grocery list.
 
-- **Still out:** MM-12 tops the stash up when a project is done, and should skip a
-  retired freezer item — a project pointing at one is kept on purpose, so bringing the
-  item back brings the loop back with it, and the warning says the project will go on
-  restocking it until the household changes it. MM-8's plan page is where a locked
+- **Still out:** MM-12 tops the stash up when a project is done. *Settled in MM-12:* a
+  retired freezer item is still topped up, as this page's warning promises (the soup is
+  in the freezer), but it is never flagged low, so it never pulls its project forward;
+  see "What MM-12 added". MM-8's plan page is where a locked
   night gets unlocked, which is what the locked-night warning sends the household to.
 
 ## What MM-8 added (the plan page)
@@ -1151,10 +1162,9 @@ MM-11 and MM-12 add work to the same list, so **this is the decision they build 
 
 - **For MM-11 and MM-12.** New work on the list goes through `GroceryListBuilder` and
   the planner's list step, not into the dinner's transaction, and the failure
-  contract above then applies to it. **MM-12 has to revisit the bound:** a due
-  project's ingredients land in the same merged lines, and `worstLine()` counts recipe
-  and kid rows only. MM-12 should count project rows in it, or cap the projects that
-  can be due, and extend `AmountLimitsTest` to match.
+  contract above then applies to it. **MM-12 revisited the bound:** `worstLine()` now
+  counts every row of up to 40 projects (`AmountLimits::PROJECTS_MAX`, refused on the
+  project editor); see "What MM-12 added".
 
 - **`GroceryListBuilder` is no longer `final`,** so a test can stand in a list that
   cannot be made (`aListThatCannotBeMade()` in `tests/Pest.php`). The plan page takes
@@ -1877,14 +1887,16 @@ to. Demo: [`docs/demos/MM-14.md`](demos/MM-14.md).
     before. That is the "thaw reminder the night before" proposed above, worked out from
     the data rather than assumed;
   - **real hours across a clock change:** a 24-hour soak for a Sunday dinner on the
-    spring-forward weekend starts at 5:00 pm Saturday on the kitchen clock;
+    spring-forward weekend starts at 5:00 pm Saturday on the kitchen clock; *(MM-13
+    settled the autumn side: the start is the earlier of real hours and the kitchen
+    clock counted back, see "What MM-13 added")*;
   - **the day is the kitchen's:** 11:00 pm in Toronto is the 12th even though UTC says
     the 13th;
   - `DueAhead::isAheadOfTheDay()` is true when the start falls on an earlier day than the
     dinner, read from the real start. That is **the "upstream prep nudge" MM-13 owes**.
     It supersedes `RecipePrepStep::isAheadOfTheDay()` (lead ≥ 24 hours), which ignores
     dinner time — a 20-hour step before a 6:00 pm dinner starts the evening before. The
-    old method is left in place, still with no caller;
+    old method is left in place, still with no caller; *(removed in MM-13)*;
   - leads are capped at 168 hours by the editors, and the cap now lives at
     `AheadOfDinner::LONGEST_LEAD_HOURS` (the recipe editor and the stash form read it),
     so `lastNightToRead()` always reads far enough ahead.
@@ -1893,7 +1905,8 @@ to. Demo: [`docs/demos/MM-14.md`](demos/MM-14.md).
   the nights (three queries) and the rule, keyed by date. The dashboard reads its nights
   once for everything and calls `PrepReminders::tasksFrom()` and the rule itself.
 
-- **A refresh is nine queries, whatever the data.** `HouseholdSettings::readingOnce(fn)`
+- **A refresh is at most nine queries, whatever the data** *(MM-27: "at most", plus the
+  session's read and write on a real poll; see "What MM-27 added")*. `HouseholdSettings::readingOnce(fn)`
   is new: it reads every setting in one query for the length of the call (a `set()`
   inside it is seen; nothing outside it is cached; it lets go on an exception). Without
   it each `cookLabel()` was a query per card. The rest is one read of the nights plus
@@ -1928,8 +1941,9 @@ to. Demo: [`docs/demos/MM-14.md`](demos/MM-14.md).
   the screen staying awake have not been checked**; they are the household's.
 
 - **Deliberately not here:** marking a project done, a due project reaching the prep block
-  and the list, and the low-stash warning as a nudge (MM-12); the reminders as Slack posts
-  (MM-13); anything to tap. The dashboard writes nothing, and does not catch meal history
+  and the list, and the low-stash flag (MM-12 added them; the board's spot is now "On the
+  prep block", see "What MM-12 added"); the reminders as Slack posts (MM-13); anything to
+  tap. The dashboard writes nothing, and does not catch meal history
   up (MM-21 leaves that to planning).
 
 ## What MM-10 added (going live at home)
@@ -2194,7 +2208,8 @@ half goes into the first dinner and the raw half back in the fridge for the seco
   takes a `WindowMeals` (the shopping day and the recipes on the window's other nights)
   and asks the rule what each candidate recipe would do:
   - **a recipe that would split a pack inside its fridge life gets
-    `NightPicker::PAIR_PREFERENCE` (10) times its tickets.** Recency still counts: four
+    `NightPicker::PAIR_PREFERENCE` (10) times its tickets.** *(MM-27 made it the
+    household's `raw_split_preference` setting, 10 to start; see "What MM-27 added".)* Recency still counts: four
     dinners never cooked are a quarter each on their own, and with bulgogi on Monday the
     tacos come up on about 77% of Tuesday's draws; a partner eaten last night is two
     tickets, so twenty, against twenty-two for each dinner never cooked, about 23%. The
@@ -2212,11 +2227,12 @@ half goes into the first dinner and the raw half back in the fridge for the seco
     seed draws what it drew before MM-11. No existing seeded test moved.
 
   `WindowPicker` builds the window as it goes (kept nights first, then each pick), and a
-  single re-roll builds it from the sibling nights. Only recipes the pool knows carry
+  single re-roll builds it from the sibling nights. *(MM-27: kept and sibling nights are
+  now read from the nights themselves, so a retired recipe on a lock pairs too.)* Only recipes the pool knows carry
   packs: a locked night holding a retired recipe still counts on the list and in the
   notes (below), but the draw does not pair against it.
 
-  **Why a multiplier and not a setting.** It is the shape of the draw, like "one ticket
+  **Why a multiplier and not a setting** *(superseded by MM-27: it is a setting now)*. It is the shape of the draw, like "one ticket
   per day since it was cooked", which is not a setting either. The household's dial is
   the fridge life, per pack and in Settings. Ten makes a pair the likely outcome without
   making it certain, and lets variety still win against a partner eaten last night. If
@@ -2303,6 +2319,1055 @@ half goes into the first dinner and the raw half back in the fridge for the seco
   frozen variant, the relabel after a pack is tagged and its tick kept, `/plan`, the
   dashboard on both nights, the Slack post, `milly:plan` and `milly:groceries`, no
   hand-pick refused on account of a pack, and the dashboard's fixed query count.
+
+## What MM-12 added (kitchen projects on the prep block, and the freezer stash)
+
+The loop AppPlan.md asks for is closed: a recurring project comes due, goes on the next
+prep block, its ingredients go on the list for the shop that buys that block, the
+household taps "done" on `/plan`, and what it made goes into the freezer count. A
+freezer meal at or under the warning level is flagged and pulls its project forward.
+Demo: [`docs/demos/MM-12.md`](demos/MM-12.md).
+
+- **The rules are three plain classes in `app/Kitchen`, unit-tested with no database**
+  (`tests/Unit/Kitchen`):
+  - `ProjectCadence` — **when a project is due**: never done is due from the start;
+    otherwise every X days from `last_done_on`, counted in calendar dates; and a project
+    whose freezer meal is running low is due now, whatever the calendar says.
+    `reasonBy($date)` says why (`ProjectDueReason`: `never_done`, `due`, `stash_low`),
+    the calendar named before the stash.
+  - `PrepBlockPlacement` — **where the prep block falls**: `prepDateIn($window)`, the
+    night of a window on the prep weekday, and `nextBlockOnOrAfter($date)`, for a window
+    that holds none. No weekday in the code: it reads `prep_block` (MM-4).
+  - `BlockPlacements` — **which projects go on a plan's block** (*added in the MM-12
+    review*; the first version tested `blockFor()`/`dueIn()`, which nothing called, while
+    the real rule sat in the database class). `decide()` takes the block, today, the
+    projects' cadences, the plan's own rows and the other plans' unfinished ones, and
+    returns a `BlockChanges` (add, refresh, remove, take the block);
+    `KitchenProjects::placeOn()` only reads, calls it, and writes what it says.
+  - `DoneDay` — **which day "done" records, and when it is refused** (also the review; see
+    "Done" below).
+  - `StashLevel` — **the threshold**: low is at or below `low_freezer_stash_portions`,
+    never at 0, never for a retired freezer meal; and the restock arithmetic, which stops
+    at 99 (`StashLevel::MOST_PORTIONS`, the stash form's own limit, which now reads it).
+  `App\Kitchen\KitchenProjects` is the one door to the database, the way `MealPlanner`
+  and `GroceryListBuilder` are.
+
+- **The window that buys for a prep block is the one whose nights include its date —
+  exactly as a dinner on that date.** The ticket asked for a rule when a prep block sits
+  between two shops. MM-6 already settled it for dinners: a window is calendar dates, the
+  shop's time is not part of it, and a shop feeds the nights after it up to and including
+  the next shopping day. So the prep block is fed like that night's dinner,
+  `ShoppingCalendar::windowCovering($prepDate)`. With the starting settings (shops Sunday
+  and Wednesday, prep Monday) Sunday's shop buys Mon–Wed and Monday's prep block. A prep
+  block **on a shopping day** is bought by the shop before, like that night's dinner,
+  even when the shop that day is earlier than the block: a Wednesday 8 pm block is on
+  Sunday's list, not on the 5:30 pm Wednesday shop's. A window is at most seven nights,
+  so it holds at most one prep block; a window with none (Wednesday's, with the defaults)
+  buys for no project. This needed no household answer: it is MM-6's rule applied to one
+  more thing that happens on a date.
+
+- **A placement is stored, in `plan_projects`, not worked out on read.** The ticket asked
+  for the choice to be made and recorded; MM-11 worked its notes out on read. Here the
+  stored row wins, for three reasons:
+  - **"Done" would take the ingredients off the list.** Derived from `last_done_on`, a
+    project stops being due the moment it is marked done, so its lines would leave the
+    list the household had just shopped with, and MM-7's after-the-shop warning would fire
+    for a batch of soup they had just made. Stored, the row stays on the plan, done, and
+    the list does not move (`ProjectGroceriesTest`).
+  - **A low stash would make the list flap.** The stash moves whenever a night is
+    re-rolled or a count typed; derived, a project would come on and off the list with it,
+    after the shop as well as before.
+  - **AppPlan.md makes it part of the plan:** "once the meals and any due Kitchen
+    Projects for the window are set, the system outputs the combined ingredients". A plan
+    night copies its cook and time when it is made (MM-3); a plan copies its projects the
+    same way.
+  One row per project per plan (`unique (plan_id, kitchen_project_id)`), with the prep
+  date, the reason it was due (`ProjectDueReason`, a string cast to an enum), and
+  `done_on`. Deleting a plan or a project deletes its rows by foreign key.
+
+- **Placing happens in `planWindow()`'s own transaction, after the dinners.**
+  `KitchenProjects::placeOn($plan, $window)` runs last in the transaction, so a plan that
+  spends the stash down to the warning level puts the project that restocks it on its own
+  block. A dry run rolls the placements back with everything else, and
+  `previewWindowAndBlock()` hands them out first as plain `ProjectCard`s, so `milly:plan
+  --dry-run` prints them ("Their ingredients would be on the list").
+  It is part of the plan, not of the list, so MM-24's contract is unaffected: the list is
+  still made after the commit, and a list failure cannot take a placement with it. Run
+  again on a plan already out (`milly:plan`, which fills in a plan rather than replacing
+  it), `BlockPlacements` re-judges: a project that has come due since is added, one not due any more
+  comes off, **one already done stays**, and a block that has gone by is left as the
+  record of what was on it. **The plan holding the block wins it** when the shopping days
+  move (MM-6's rule for nights): an unfinished project on another plan's row for the same
+  date comes off that plan. **A project is on one upcoming block at a time**: one still
+  waiting on another plan's block, today or later, is not put on a second, so its
+  ingredients are not bought twice.
+
+  *So the household sees a change the next time a plan is made*, as MM-4 promised for the
+  week's cooks: a project added on `/kitchen`, a cadence edited, or a stash that drops low
+  after the plan is out reaches the next plan with a prep block (or `milly:plan` run
+  again). Nothing rewrites a plan already out behind the household's back. With the
+  default week the next plan with a prep block is made on Saturday evening (MM-9's post),
+  so a stash that runs low during the week is on Monday's block.
+
+- **The list: project needs join the same merge, and nothing new defines a key.**
+  `GroceryBasket::needs()` takes the plan's project needs after the dinners' and before
+  the kid backups, so a line a dinner also wants keeps the dinner's spelling and section
+  (MM-7). Each need is labelled with its block: `Carrots — 4 (Chili, Mon prep: Big batch
+  minestrone)`. Done or not, a placement's ingredients stay on the list: they were bought
+  for it. `KitchenProjects::needsFor()` is two queries (the placements, the ingredients).
+  Because the needs come from the placements, MM-7's `isStale()` sees an edited project
+  ingredient and `currentFor()` brings the list up to date, ticks kept.
+
+- **`AmountLimits::worstLine()` counts project rows, and the projects are capped at 40.**
+  MM-24 asked MM-12 to widen the bound or cap what can be due. Both, in the only way that
+  bounds it: `AmountLimits::PROJECTS_MAX = 40`, refused on the project editor ("You
+  already keep 40 kitchen projects…"), each with at most 80 ingredient rows like a recipe.
+  A project is on a plan at most once and a window holds at most one prep block, so the
+  worst line is 999,999.99 × (7 × 80 + 40 × 80 + 60) ≈ 3.8 × 10⁹, inside `decimal(12,2)`.
+  `AmountLimitsTest` and `AmountColumnWidthTest` still hold.
+
+- **"Done" is on `/plan`, under the nights, on each project on the window's prep block.**
+  It asks first, inline (the `/kitchen` removals' `x-confirm-panel`, not a browser
+  dialog), and the question says which day is recorded: *"Mark Big batch minestrone done
+  for the Mon 12 Jan prep block? It counts from that day. It adds 6 portions of Frozen
+  minestrone to the freezer count."* (or *"…done today, ahead of its Mon 12 Jan prep
+  block?"* before it) — because a mis-tap adds a whole batch and there is no undo; a wrong
+  count is fixed on `/kitchen` and a wrong date on the project editor.
+
+  **The day recorded is the block's, not the tap's (changed in the MM-12 review, B1).**
+  The first version recorded the day of the tap, and the next due date counts from it:
+  weekly hummus made on Monday night's block and tapped on Tuesday morning became due
+  next Tuesday, missed next Monday's block and landed a fortnight out, with nothing
+  saying why. `DoneDay` now records **the prep block's date when "done" is tapped on the
+  block's day or after it**, and **the day it was made when that is before the block**
+  (made early, it is due early, which can only bring the next block nearer). Of the two
+  options the review offered this one was chosen over "measure due against the block's
+  week", because it keeps `ProjectCadence` a plain "every X days from a date" and the
+  stored `last_done_on` a real date the household can read and edit. **"Done" is refused
+  before the shop that buys for the block** — the ingredients are not in the house, and
+  the next shop's block can be a week away, so it is a mis-tap; `/plan` shows "Done can be
+  marked once it is made, from the Sun 11 Jan shop on." instead of the button — **and once
+  the block's window is over** ("Set when it was last made on its page under Kitchen"),
+  since the page no longer shows it. Dates are the kitchen's (at 11:30 pm in Toronto it is
+  still today).
+
+  `KitchenProjects::markDone()` does it **in one transaction, on rows read under a lock**:
+  the project first, so which freezer meal it fills is read under its lock and inside the
+  transaction (*review*: the first version read it before), then that freezer meal (the
+  planner takes it before it writes a placement, so the two cannot deadlock), then the
+  placement; and adds `produces_portions` to `portions_left`, stopping at 99. **The second
+  of two phones** waits, reads `done_on` already set, and is refused in a sentence through
+  `App\Review\Refusal` (`ProjectException`): *"Nothing changed. Big batch minestrone was
+  already marked done on Mon 12 Jan, so its portions are in the freezer count once."* (for
+  a fridge project, just the first clause). A refusal is decided inside the transaction
+  and thrown after it. A placement whose project was deleted on the other phone is a
+  `ModelNotFoundException`, which `Refusal` already words.
+
+- **A retired freezer meal is still restocked by "done".** MM-15 left this half-open:
+  its "Still out" said MM-12 should skip a retired item, while the warning it shows on
+  removal says the project "will go on doing so until you change that project". The
+  warning is what the household was told, and it is also physically right: the soup is
+  in the freezer, and the count is what is there (MM-15 kept a retired item's count for
+  the same reason). So "done" adds the portions and says *"Frozen minestrone is out of
+  the stash, so nothing is planned around it until you bring it back."* What a retired
+  item does **not** do is run low: `StashLevel` never flags it, so it never pulls its
+  project forward.
+
+- **The picker, the hand-pick and the stash recency agree after a restock, with no new
+  code in them.** The picker reads `portions_left` fresh in `MealPool::fromVault()` on
+  every roll; MM-19's `chooseMeal()` reads it under a lock and `handPickChoicesFor()`
+  reads it on every poll; and a restock is a plain `portions_left` write under the same
+  row lock the planner spends under. MM-18's recency is read from the nights holding a
+  portion, which "done" does not touch, so **a batch made is not a portion eaten**: soup
+  spent last night still draws as eaten last night. `ProjectDoneTest` pins all four.
+
+- **The threshold is MM-4's `low_freezer_stash_portions`, not a new setting.** The ticket
+  asked for one "(default 2 portions)"; MM-4 had already added exactly that, seeded at 2,
+  on the Settings page since MM-4, and its "Starting settings" row says "used by MM-12".
+  Its hint was "Warn when the stash drops to this many portions. Zero means never warn",
+  so the rule follows the words: **at or below**, and **0 means never** — which
+  `FreezerItem::isRunningLow()` did not honour before (`0 <= 0` was low). It now goes
+  through `StashLevel`, so the dashboard's "low" agrees. The hint now says what the value
+  also does: *"Flag a freezer meal as low when it drops to this many portions, and put
+  the kitchen project that makes it on the next prep block that is planned. Zero means
+  never."* No new setting, so no seeder change.
+
+- **What `/plan` shows, and what a poll costs.** Under the nights: **Prep block** (the
+  block's date and time, each project with why it is on — "Never done before", "Due since
+  Fri 9 Jan", "On early: Frozen minestrone is running low" — what it makes, and Done or
+  "Done Mon 12 Jan"); a window with no block says when the next one is and which shop
+  buys it. Then **Freezer stash**: every freezer meal in the vault, its count, "Low", and
+  either the project that will restock it or "no kitchen project makes it". The page is
+  now drawn inside `HouseholdSettings::readingOnce()` (MM-14's tool), and the time zone the
+  view printed is read inside it too, so **a poll is 17 statements, down from 49** (35 of
+  them were one-setting reads). The kitchen half is at most 7, the same with one project
+  and with sixteen (`PlanPageProjectsTest`).
+
+- **The dashboard's MM-12 spot is filled, still with nothing to tap.** "Projects due"
+  became **"On the prep block"**: the projects the plan put on the next prep block, done
+  ones included; before that block's shop is planned, what planning it will put there
+  (the same rule, over the projects as they stand) and *"On the list once the Sun 11 Jan
+  shop is planned."* Whether that shop is planned is read off the nights the board has
+  already loaded, and the projects and their placements are one joined query, so the
+  board is still at most 10 queries a refresh (`KitchenDashboardTest`), plus the
+  session's read and write (MM-27).
+
+- **`milly:plan` says what went on the block:** *"Prep block Mon 12 Jan: Big batch
+  minestrone (Due Mon 12 Jan), Hummus (Never done before). Their ingredients are on the
+  list."* — and `--dry-run` what would ("…would be on the list"). `milly:groceries`, `--text` and MM-9's post carry the ingredients with no change
+  of their own, because they render the list.
+
+- **Removing a project takes its placements with it, history included, and says so.**
+  Something on a plan now points at a project, by a cascading foreign key, so a done
+  placement on a past plan — the record of when it was made — goes too. The review asked
+  for either a refusal (as recipes are refused) or a plain warning; **the warning was
+  chosen**, because projects have no "retire", so a refusal would mean a project made once
+  could never be removed. The `/kitchen` removal now says *"It comes off the prep block on
+  Mon 12 Jan, and its ingredients off that shop's list."* for a plan still running, and
+  *"The record that it was made on Mon 5 Jan goes with it. The portions it made stay
+  counted."* (`KitchenPageTest`).
+
+- **`/plan` wording (review):** the prep block reads *"Mon 12 Jan, 8:00–9:00 pm, bought for
+  on the Sun 11 Jan shop, like that night's dinner."*, so a block on a shopping day shows
+  which shop buys it. A time range that crosses noon is written *"10:00 am–1:00 pm"*
+  (`NextBlocks::timeRange()`, which the dashboard uses too). A window with no block says
+  when the next one is **counted from the window on screen**, not from now, so the next
+  shop's tab never names a block that falls in the window being cooked out of.
+
+- **Known and accepted, not fixed here:**
+  - **"Done" has no undo.** A mis-tap is guarded by the confirmation; past it, the count
+    is corrected on `/kitchen` and the date on the project editor. An undo would have to
+    take portions back that the picker may already have planned.
+  - **The stash form still refuses a count over 99**, and "done" stops there, so a very
+    large freezer is under-counted rather than unsavable. 99 is MM-15's bound.
+  - **A missed prep block in a one-shop-a-week household** (where each window holds a
+    block) can wait a week: the next plan was made while the missed block was still
+    upcoming, so "one block at a time" kept the project off it. With shops twice a week
+    the next block's plan is made after the missed one.
+  - **The low-stash flag is on the pages, not in Slack.** Nothing *pushes* "the soup is
+    low" to anyone; MM-13 owns the posts. *MM-13: the prep block reminder now carries
+    it, see "What MM-13 added".*
+  - **Not seen on a phone or the tablet**: the walk was in a desktop browser.
+  - **The dashboard's "before its shop is planned" list** is the cadence rule over the
+    projects as they stand (`ProjectCadence::reasonBy()`), not the whole of
+    `BlockPlacements`: it does not know about a project waiting on another plan's block,
+    which only arises when two upcoming windows each hold a block.
+
+- **What is proved, and where.** `tests/Unit/Kitchen/ProjectCadenceTest.php` (when a
+  project is due: cadence, never done, low stash, the reason's order, a clock change),
+  `BlockPlacementsTest.php` (placing it: due by the block, a done one kept, an undone one
+  re-judged, one upcoming block at a time, taking the block from another plan, a block or
+  a plan gone by, a window with no block), `PrepBlockPlacementTest.php` (where the block
+  falls, the window that buys it — a shopping-day block included — and the next block
+  after a window), `DoneDayTest.php` (the day recorded, and the two refusals), `StashLevelTest.php` (the threshold:
+  at or below, 0 never, retired never, the restock cap), `ProjectCardTest.php` (the
+  wording). `tests/Unit/Grocery/GroceryBasketTest.php` (project needs after the dinners,
+  merged by MM-7's key, labelled), `AmountLimitsTest.php` (the widened bound),
+  `tests/Unit/Review/RefusalTest.php` (the done-twice sentence).
+  `tests/Feature/Kitchen/PrepBlockPlacementsTest.php` (the planner placing, re-judging,
+  keeping a done one, one block at a time, the dry run, `milly:plan`),
+  `ProjectGroceriesTest.php` (the list, `milly:groceries` and `--text`, a done project's
+  lines staying with no stamp, a tick through a re-roll, a removed project),
+  `ProjectDoneTest.php` (the date, the stash, done twice, the interleaved race with the
+  locking reads captured, nothing read before the locks, a retired item, the cap, the
+  picker, the hand-pick and the recency agreeing, and B1: done the morning after puts it
+  on the very next block; done before the shop and after the window refused). `tests/Feature/PlanPageProjectsTest.php` (the page, the confirm, two
+  phones, the refusals, the stash counts and flag, the poll's queries),
+  `KitchenDashboardTest.php` (the spot, before and after the plan, the zero threshold,
+  the query bound, a block across noon), `KitchenPageTest.php` (removal says the history
+  goes), `ProjectEditorTest.php` (the 41st project refused),
+  `SettingsPageTest.php` (the hint).
+
+## What MM-13 added (the daily reminders in Slack)
+
+Slack now says, without anybody opening the app, what to start ahead, when to shop,
+what is on the prep block, and what is for dinner tonight. Demo:
+[`docs/demos/MM-13.md`](demos/MM-13.md).
+
+- **Four reminders, each one Slack message, each at most once per kitchen day.**
+  `App\Enums\ReminderKind`, stored as strings:
+
+  | Kind (`--kind`) | Due from | Until | What it says | Not sent when |
+  | --- | --- | --- | --- | --- |
+  | `prep` | `prep_reminder_time` (8:00 am) | midnight | every soak, marinade and thaw that has to **start** from where the last prep reminder sent stopped (normally 8:00 am today) until 8:00 am tomorrow, for a dinner still to come, in the dashboard's words: *"Soak the beans — Start by 6:00 pm today · for Chili tomorrow"*, *"Move Frozen minestrone from the freezer to the fridge — Start by 6:00 pm today · for dinner tomorrow"* | nothing starts in that span |
+  | `shop` | the shop's own time, on a shopping day | midnight | "Shopping now, 10:00 am", or "Shopping today, 10:00 am — this reminder is late" when sent 5 or more minutes after it; the nights the list buys for (`NightRuns`), the kitchen projects on that plan's prep block, the link | never: a shop with no plan says there is no list yet, and where to make one |
+  | `prep_block` | the block's start | the block's end | each project on the block with why it is there and what it makes (`ProjectCard`), and every freezer meal running low (`StashLine`) | never: an empty block says why (nothing due, or its shop has no plan) |
+  | `dinner` | `daily_dinner_reminder_time` (3:00 pm) | `dinner_time` | tonight's dinner, the cook and the time, the kid off-ramp, the planner's note (with MM-11's raw split) and the household's reason | never (below) |
+
+  The rule is `App\Reminders\ReminderTiming`, plain values, unit-tested; the wording is
+  `App\Reminders\ReminderMessage`, also plain; `App\Reminders\DailyReminders` is the one
+  door that reads the database for them.
+
+- **The once-only key is the kind and the kitchen day: `reminder_posts (kind, day)`,
+  unique.** `prep` + the day it is sent, `shop` + the shopping date, `prep_block` + the
+  block's date, `dinner` + the night. No subject is needed, because each kind is at most
+  one message a day. It is a table of its own rather than rows in `shopping_day_posts`,
+  which is keyed by the shopping date alone and carries the post's own columns.
+
+- **MM-9's claim is shared, not copied.** The claim itself moved into
+  `App\Slack\PostClaim` (table + key): one `INSERT … IGNORE`, the `UPDATE … WHERE
+  claimed_at IS NULL` fallback, `release()` only while nothing was confirmed,
+  `releaseStale()` for `--resend`, `markPosted()`. `ShoppingDayPost` now delegates to it
+  with no change in behaviour (its tests are untouched), and `ReminderPost::claimOn()`
+  uses it. `App\Slack\ReminderSender` applies MM-9's rules to a reminder: Slack not set
+  up is refused before anything is claimed; the claim is taken before Slack is called;
+  it is given back on `PlanNotPosted` (Slack said no, or the connection was never made —
+  `SlackBot::nothingWasSent()`), and **kept** on `PlanPostUnconfirmed`, with the
+  sentence naming `milly:remind --kind=… --date=… --resend`, which asks first, refuses a
+  confirmed reminder and one claimed in the last two minutes (`PlanPost::IN_FLIGHT_MINUTES`).
+  Every post goes through `SlackBot::post()`, so the reminders get its escaping, mention
+  guard, connect-phase rule and length guard; `post()` now takes what is being posted
+  ("the prep reminder for Tue 13 Jan") for its sentences, defaulting to MM-9's "the plan".
+  The exceptions keep MM-9's names.
+
+- **Late, never early, as the post.** Each reminder is due from its time until it is no
+  use: the dinner reminder until dinner (a reminder set at or after dinner time is due
+  until midnight rather than never), the prep block until its end, the prep and shop
+  reminders until midnight. None runs past midnight, so the only day a moment can be due
+  for is the **kitchen's date** (`CalendarDate::in($now, time_zone)`): at 7:30 pm in
+  Toronto, already tomorrow in UTC, it is still today's. A time the clocks skip is an hour
+  late; a doubled one is the first, and the record stops the second. All pinned in
+  `ReminderTimingTest`.
+
+- **The prep reminder starts where the last one sent stopped, and runs to the prep time
+  tomorrow** (*changed in the MM-13 review, B1*). Listing a day's starts at 8:00 am would
+  miss a 12-hour overnight soak starting at 6:00 am; listing today and tomorrow, as the
+  tablet does, would say everything twice. The first version listed "from today's prep
+  time to tomorrow's", recomputed from the setting each day, and the review found the
+  gap: Monday's 8:00 am reminder covered to Tuesday 8:00 am, the household moved the time
+  to 8:00 pm, Tuesday's covered from 8:00 pm, and Wednesday's chili soak (Tuesday 6:00 pm)
+  was never sent. Moving the time earlier listed the overlap twice, and a missed day lost
+  the small hours after it. Now each prep reminder records the moment its list ran to,
+  **`reminder_posts.covers_until`**, written with the claim (so a send Slack never
+  confirmed counts too; one given back does not), and the next one starts there
+  (`ReminderTiming::prepCovers()`, unit-tested; `ReminderPost::lastPrepCoverBefore()`):
+  - **so every start is in exactly one prep reminder that was claimed for sending**, and
+    none is skipped across a changed time or a missed day. With none sent before, it
+    starts at today's prep time;
+  - **a start already gone by when the reminder is sent says so**: *"Soak the beans —
+    Overdue: it should have started by 6:00 pm today · for Chili tomorrow"*. That is what
+    moving the time later past a start, or the machine being off, costs, and late is
+    better than never for a soak whose dinner is still ahead;
+  - **only starts for a dinner still to come are listed**, so after a week off the reminder
+    does not recite last week's soaks. It never reaches back more than
+    `ReminderTiming::LOOK_BACK_DAYS` (8: the longest lead and a day), which bounds the read;
+  - a day with nothing to start records nothing, so the next one also covers that day's
+    span: a soak a re-roll added there later is still said.
+  The tasks are MM-14's rule (`AheadOfDinner` over `PrepReminders`, which the tablet shows)
+  cut to that span, and worded with `forWhat()`, so a soak that starts the day before says
+  "for Chili tomorrow" — `DueAhead::isAheadOfTheDay()`'s case in words. Because the text
+  depends on when it is sent (overdue or not), the preview composes each reminder at its
+  own time, and chains the prep reminders the way sending them would.
+  **Why 8:00 am:** a new setting, `prep_reminder_time`, on the Settings page beside the
+  daily reminder. The AppPlan example is "soak beans tonight for tomorrow's chili", and a
+  24-hour soak or thaw for a 6:00 pm dinner starts at 6:00 pm the day before, so the
+  reminder must come before that on that day; the morning gives the whole day to plan
+  around it. An evening time would tell the household a day and a half early. It is a
+  Setting, so a household that prefers otherwise moves it.
+
+- **What each says when there is no dinner** (decided here, each tested):
+  - *nothing planned tonight:* sent — *"Tonight, Thu 15 Jan: nothing is planned yet."* and
+    the link. It is the evening the household most needs to know, and with the default
+    week MM-9's post plans every window, so an unplanned night means something went wrong.
+    It does **not** plan one: the reminders only read (below);
+  - *a night off:* sent, one line, *"Tonight, Mon 12 Jan: Nobody cooking — Out for
+    dinner"*, so the other partner knows too;
+  - *nothing fits:* sent, with the cook and time, the picker's reason and *"Add something
+    that fits, or put a dinner on by hand:"* and the link;
+  - *nothing to start ahead:* the prep reminder is not sent ("nothing to soak" is not
+    news), and nothing is claimed, so a soak added by a re-roll later that day still goes
+    out (late, never early).
+
+- **Slack says what the tablet says, because it is built from the same parts.** Tonight
+  is `NightCardBuilder::for($night, Pick::fromPlanNight($night, rules)->withSplitNote(…))`
+  with `MealPlanner::splitNotesFor()`, exactly as `/dashboard` builds it: the cook under the
+  household's name, `timeLabel()` (never the budget alone), the kid off-ramp, then
+  `Pick::explain()` (the planner's note and MM-11's raw-split note) and
+  `NightCard::householdNote()` ("Just this date: …") as two lines — MM-20's rule that the
+  planner's words and the household's are two things. The shop's projects are
+  `KitchenProjects::onPlan()`, `/plan`'s; the block's are its `plan_projects` rows as
+  `ProjectCard`s; the stash is `KitchenProjects::stash()`.
+
+- **The low freezer meal is in the prep block reminder** (MM-12's idea, use case moved to
+  built): under the projects, *"Freezer stash running low: • Frozen minestrone — 1
+  portion. Big batch minestrone is on this block."*, or `StashLine::lowNote()` when the
+  project that makes it is not on this block, or when nothing makes it. It fits there
+  because the block is when the household can do something about it. There is no
+  separate "stash is low" post: a count can drop on any re-roll, and a message per drop
+  would be noise.
+
+- **`milly:remind` runs every minute, on its own lock.** Like `milly:post-plan`: it reads
+  the times from Settings on each run (a change takes effect the next minute), catches a
+  missed time up, and logs to `storage/logs/remind.log` (a quiet run prints nothing).
+  `withoutOverlapping(5)`, and its own command rather than a step inside
+  `milly:post-plan`, so a post waiting 15 seconds on Slack does not hold a reminder up, nor
+  the other way round. `--kind=dinner --date=YYYY-MM-DD` sends one now (still once);
+  `--dry-run` prints what is due and claims nothing; one reminder's failure does not stop
+  the next.
+
+- **`milly:reminders` lists the next seven days without sending, claiming or planning
+  anything.** Today and the six days after, each reminder at its time, its text as it
+  would be sent, and where it stands: sent, being sent, never confirmed (with the
+  `--resend` command), gone by, due now, or "goes out then, or late until …". It calls
+  `DailyReminders::compose()`, the code the sender calls, and composing only reads.
+  `RemindCommandTest` pins both halves: the week's preview, then the scheduler run a
+  minute before and at each reminder's time, which must send nothing and then exactly the
+  preview's text; and a listener that sees no insert, update or delete during a preview.
+  The preview is the plan as it stands now: a night re-rolled on Thursday changes Friday's
+  reminder, which is the point.
+  A reminder already sent (or claimed and never confirmed) shows its state and not its
+  text: composed again from today's plan and settings, it could say something it never
+  said (found re-walking the review's fix).
+
+- **The reminders stay out of MM-10's missed-post alert.** That check's schedule is the
+  plan post's (the post time the evening before each shop, given to the service as cron),
+  and a ping means "this shop's post was confirmed". A reminder pinging it would either
+  vouch for a post that never went out or, between ticks, mean nothing; a second check
+  for the reminders would be a second ping URL in `.env` and a second schedule to keep in
+  step with four settings by hand. The post's check already proves twice a week that the
+  machine, the scheduler and the bot work, which is what a reminder failing would mostly
+  mean. A reminder Slack refuses is retried every minute and said in `remind.log`, as the
+  post's are. If the household wants a daily heartbeat, a ping after the confirmed dinner
+  reminder is the place, with its own URL; it is left as an idea.
+
+- **The MM-14 review's three items:**
+  - *(a) The clock changes.* `AheadOfDinner::startBy()` is now **the earlier of** the lead
+    in real hours and the same kitchen-clock time counted back. Spring forward (Sun 8 Mar
+    2026): a 24-hour soak starts at 5:00 pm Saturday (real hours; the beans still get 24).
+    Fall back (Sun 1 Nov 2026): a 24-hour thaw starts at 6:00 pm Saturday, by Saturday's
+    dinner, where real hours alone said 7:00 pm. So a task always gets at least its hours,
+    and never starts later on the kitchen clock than counting back says; an hour longer to
+    soak or thaw is harmless. Both pinned in `AheadOfDinnerTest`, and nothing else moved.
+  - *(b) One function.* `App\Settings\TimeOfDay::on($time, $date, $zone)` is the one place a
+    stored "HH:MM" becomes a moment; `HouseholdSettings::at()`, `AheadOfDinner::dinnerOn()`,
+    `NextBlocks`, `PlanPostTiming` and `ReminderTiming` all call it.
+  - *(c)* `RecipePrepStep::isAheadOfTheDay()` is removed, with the three test lines that
+    exercised it.
+
+- **Known and accepted, not fixed here:**
+  - A plan changed after a reminder went out is not re-sent: a Wednesday re-rolled at 4:00
+    pm keeps the 3:00 pm dinner reminder in the channel. The dashboard and `/plan` are
+    current; a correction post would be a new kind with its own key.
+  - The shop reminder is at the shop's time, as the ticket asked, not before it; MM-9's post
+    the evening before is the one that carries the list. It stays due until midnight, so a
+    machine back in the evening still says what was bought for which nights; past
+    `ReminderMessage::ON_TIME_MINUTES` (5) after the shop it says "Shopping today, 10:00 am —
+    this reminder is late" rather than "now" (MM-13 review). Ending it at the shop was the
+    alternative; the late wording was chosen because the projects on the list are still news.
+  - **A soak a re-roll adds after that day's prep reminder went out is not sent** when its
+    start falls inside the span already sent: the next reminder starts where that one
+    stopped. (Added on a day whose reminder had nothing to send, it is sent, because that
+    day recorded nothing.) The dashboard shows it. Fixing it means remembering each start
+    that was said, not a span; recorded rather than built (MM-13 review).
+  - *(Fixed in MM-27: the thaw is now a task in `PrepReminders`, on the tablet and in the
+    prep reminder the day before.)* The frozen half of a raw split (MM-11: *"Thaw it the night before"*) is in that night's
+    dinner reminder only, not in the prep reminder the day before. `PrepReminders` makes
+    tasks from prep steps and freezer meals, not from splits, so the tablet has the same gap.
+    Closing it means a split-thaw task in `PrepReminders::tasksFrom()` with the window's
+    splits read beside the nights; found while walking this ticket and left for its own.
+  - MM-9's accepted gap holds: a Slack 5xx counts as not posted, so in rare cases a
+    reminder could arrive twice.
+  - **Slack's `msg_too_long` is answered once with a short form** (the first line and *"The
+    rest of this post did not fit in one Slack message. Everything is on the plan: …"*), as
+    MM-9's post does, rather than given back and refused every minute (MM-13 review). It
+    is a guard: the text is already cut to `SlackBot::TEXT_LIMIT` before sending.
+  - Not walked against a real Slack channel or on a phone; that is the household's (the
+    demo lists the steps).
+
+- **What is proved, and where.** `tests/Unit/Reminders/ReminderTimingTest.php` (each kind's
+  span, a minute either side of every time, 7:30 pm Toronto against UTC, a late-evening
+  reminder, a reminder set after dinner, changed settings, the spring gap, the autumn day,
+  the key), `ReminderMessageTest.php` (each message, a night off, nothing fits, nothing
+  planned, the soak and the thaw, a start after midnight, nothing to start, the shop with
+  and without a plan, the block with projects, a done one, the low stash and an empty
+  block), `AheadOfDinnerTest.php` (the autumn thaw and both clock changes), and
+  `tests/Unit/TimeOfDayTest.php` (`on()`). `tests/Feature/Reminders/RemindCommandTest.php`:
+  the soak and the thaw on their days and not a minute early, nothing sent for nothing to
+  start, the dinner reminder, once-only over three runs, a run refused while another holds
+  the claim, tonight across midnight UTC, the night off / nothing fits / nothing planned,
+  the raw split and the household's reason, the shop and the block (with the low stash, and
+  nothing after the block), a refusal and a connect failure given back, an unanswered send
+  kept and `--resend` (no, yes, then refused), a placeholder token claiming nothing, bad
+  flags, `--dry-run`, the times read from Settings, the schedule entry, and the preview
+  (the week's contents, no writes, sent and unconfirmed states, and the preview against
+  the sender at every reminder's time). `ReminderPostTest.php`: the claim on the new table.
+  From the review: `ReminderTimingTest` (where a prep reminder starts after a send, a moved
+  time either way, a missed day, the look-back bound, an empty span), `ReminderMessageTest`
+  (overdue wording, the late shop, the short form), and `RemindCommandTest` (8:00 am to
+  8:00 pm after a send still sends the 6:00 pm soak; 8:00 pm to 8:00 am sends it once; a
+  missed day still sends the 6:00 am start; a dinner gone by is left out; `covers_until`
+  recorded; the late shop; `msg_too_long` answered once).
+
+## What MM-25 added (loose ends from the MM-15 review)
+
+Five small things MM-15's review left. Four are fixed with a test; the fifth is the
+household's to answer. Demo: [`docs/demos/MM-25.md`](demos/MM-25.md).
+
+- **A model's clean-up no longer stops the listeners after it.** `Recipe` and
+  `KitchenProject` delete their polymorphic ingredients in a `deleting` listener that
+  was an arrow function, so it returned the delete count. `deleting` is a halting event:
+  Eloquent stops at the first listener that returns anything but null, and a count is
+  never null (0 included). So any `deleting` listener registered after it — an observer,
+  a package, a later ticket — silently never ran. Both now return nothing.
+  `RecipeTest` and `KitchenProjectTest` register a second listener and see it run, with
+  ingredients and with none.
+
+- **"That name is on the list twice" is one rule, `App\Support\ListedOnce`,** used by the
+  bulk ingredients, the freezer stash and the kid foods through `EditsRows::notListedTwice()`.
+  The three copies compared names by case only. The three tables are
+  `utf8mb4_unicode_ci`, where accents do not count either, so "Crème fraîche" and
+  "Creme fraiche" as two new rows passed the form and broke the save on the unique
+  index: a server error (walked: `UniqueConstraintViolationException`, nothing written).
+  The rule now compares the way the column does — case and accents ignored, trimmed, a
+  space in the middle still counts, "ß" as "ss" — and marks both rows, as before. It is
+  a close copy of the collation, not the collation; the save is one transaction, so a
+  pair that ever slipped past would still write nothing. `ListedOnceTest` (unit) and
+  `ListedOnceEditorsTest` (each page).
+
+- **A new freezer meal's thaw time is a setting, `default_thaw_lead_time_hours`, 24 to
+  start.** It is on `/settings` → "Planning rules" as "Thaw time for a new freezer meal
+  (hours)", in MM-4/MM-22's shape: one form, one transaction, the same 0–168 range as a
+  freezer meal's own thaw time (`AheadOfDinner::LONGEST_LEAD_HOURS`, so both refuse the
+  same numbers in the same words), and a hint that says what it does not do. **It only
+  pre-fills a new row on `/kitchen`.** Each freezer meal keeps its own
+  `thaw_lead_time_hours`, which is what MM-13's thaw reminder and MM-14's dashboard read,
+  so changing the setting changes no existing meal and no reminder (`KitchenPageTest`).
+  `HouseholdDefaultsSeeder` adds the row on the next boot without touching the others
+  (walked: `make seed` on a database from before MM-25 added it at 24). The 24 written
+  into the factory and the example seeder stays: those are sample data, not a default.
+
+- **The 7-day cadence a new kitchen project starts with stays in the code. Decided, not a
+  setting.** A thaw time is a property of the household's freezer and how they thaw, so
+  one usual value makes sense. A cadence is a property of each project — stock monthly,
+  hummus weekly — and there is no household-wide "usual" to set. Seven is also the
+  shortest cadence that means anything: there is one prep block a week (MM-4), so any
+  cadence under seven days lands on the next block exactly as seven does. "Every prep
+  block" is the honest starting guess, and the field is required and edited per project.
+  If the household ever gets two prep blocks a week (the gap in `docs/use-cases.md`),
+  revisit it then.
+
+- **A raw split's fridge-life range is kept in one place, `BulkPack`.**
+  `SHORTEST_FRIDGE_LIFE_DAYS = 1` and `LONGEST_FRIDGE_LIFE_DAYS = 14`. The Settings page
+  (the default) and the bulk-ingredient editor (a pack's own) validate against them, put
+  them on the box's `min`/`max`, and name the longest in the refusal; before, each wrote 14
+  down for itself. MM-11 reads them too: **`BulkPack::fromModel()` reads a stored value
+  outside the range as its nearest end** (`keepableDays()`), and so does
+  `BulkIngredient::fridgeLifeDays()`. Only SQL or an import (MM-5) can store one, since
+  both pages refuse it; the pairing then works to the numbers the pages enforce rather
+  than keep beef raw for a month, and the page still shows the stored value and refuses
+  it until it is fixed. `BulkPackTest`, `BulkIngredientTest`, `FridgeLifeBoundsTest`.
+  MM-5's import should validate against the same constants.
+
+- **Decided by the household in MM-5: a recipe with no ingredients is refused** (see
+  "What MM-5 decided", below).
+
+## What MM-5 decided (asked of the household)
+
+- **A recipe needs at least one ingredient.** The recipe editor refuses the save with
+  "Add at least one ingredient", and MM-5's import (and MM-29's recipe file, which it
+  reads recipes through) must refuse it too, naming the recipe. The household's reason:
+  a meal made only from the cupboard still has ingredients, they are just "check for
+  them" rather than "go buy", which is the existing *Something we probably already have*
+  tick (`pantry_basic`) and the list's **Check you have** section. Kitchen projects are
+  not covered: soaking beans buys nothing, so an empty project list stays allowed.
+  Recipes already stored without ingredients are not touched or hidden from the picker;
+  the editor asks for one the next time they are saved. If a real use for an empty
+  recipe turns up, the household will say so. `RecipeEditorTest`.
+- **Loading the household's data leaves the sample recipes in place.** The import adds
+  and updates by name and never deletes; the household retires the samples from
+  `/recipes` themselves when they are ready.
+- **MM-5 closed without an artisan import.** The household will load its recipes as
+  recipe files written by the recipe agent (MM-32) and uploaded on `/recipes` (MM-29),
+  so MM-29's file and validator are the one way in for recipes, and they keep the two
+  rules above: at least one ingredient, and never delete. Kid foods, kitchen projects
+  and the freezer stash are few enough to type in on their own pages (MM-15); no file
+  format exists for them. A bulk import for those is a new ticket if it is ever wanted.
+
+
+## What MM-27 added (the review leftovers from MM-11, MM-13, MM-14 and MM-22)
+
+Twenty non-blocking findings from four independent reviews. Each is fixed with a test, or
+settled here with the reason it stays. Demo: [`docs/demos/MM-27.md`](demos/MM-27.md).
+
+### The frozen half of a raw split is thawed the evening before (from MM-13)
+
+- **It is a prep task now, so the tablet and Slack both say it in time.** MM-11's note on
+  the second night says *"Thaw it the night before"*, but only that night's own dinner
+  reminder carried it. `PrepReminders::halvesToThaw($splits)` turns every half that has
+  to be frozen into an `AheadTask::thawHalf()` (*"Ground beef: move the frozen half from
+  the freezer to the fridge"*, *"for White Boy Tacos tomorrow"*), and `AheadOfDinner`
+  places it like any thaw. `tasksFrom($nights, $splits)` takes the splits beside the
+  nights; `dueOn()` reads them with `MealPlanner::splitsAcross($nights)`, which is also
+  what `splitNotesFor()` now words, so the dashboard reads the splits once for its notes
+  and its prep. Cost: the one "any pack?" question, plus four only when a dinner has a
+  pack, as MM-11 measured for the notes.
+- **The lead is 24 hours, `RawSplit::FROZEN_HALF_THAW_HOURS`, and it is not a setting.**
+  It is the number in the note's own sentence: 24 hours before dinner is dinner time the
+  evening before, which is "the night before" on every day of the year, and the
+  `AheadOfDinner` rule keeps it so across both clock changes (5:00 pm Saturday in spring,
+  6:00 pm in autumn) and on the kitchen's date (`SplitThawTest`). The note and the task
+  cannot disagree because they are one number. `default_thaw_lead_time_hours` (MM-25) was
+  not borrowed: it is "what a new freezer meal starts with" and its hint says it changes no
+  reminder. If the household wants a different time for a frozen half, that is a setting
+  for its own ticket, and the note's words would have to follow it.
+- Tested: `SplitThawTest` (unit: the task, none when the raw half keeps, both halves, the
+  evening before, 7:30 pm dinner past midnight UTC, both clock changes); `RawSplitTest`
+  (the tablet's "Prep tomorrow", then "Prep today"); `RemindCommandTest` (Tuesday's 8:00 am
+  prep reminder for Wednesday's tacos, and nothing on Monday).
+
+### Bulk-buy pairing (from MM-11)
+
+- **A locked night holding a retired recipe now counts in the draw.** `WindowPicker::pick()`
+  takes `keptMeals`, the kept nights' recipes built from the nights (packs included) by
+  `MealPlanner::plannedMealsOf()`, and a single re-roll builds its window from the sibling
+  nights the same way. The pool no longer decides what the window holds, so a re-plan
+  cannot put the second half of a split past the fridge life behind a retired bulgogi's
+  back. `RawSplitTest`: 30 re-plan seeds and 30 re-roll seeds, never past it.
+- **When the first dinner is itself past the fridge life, the pack is frozen on the
+  shopping day.** Only a hand-pick or a lock can do it. Neither half keeps raw to its
+  night, so "use half, then freeze the second half" was wrong advice. `RawSplit` now
+  knows `firstKeepsRaw`, and says: *"Ground beef: raw, it only keeps until Thu 15 Jan, so
+  freeze it in two halves on the shopping day, Wed 14 Jan, one for this dinner and one for
+  White Boy Tacos on Sat 17 Jan. Thaw this half the night before."* and on the second
+  night *"Ground beef: half of the pack frozen on the shopping day, Wed 14 Jan (the other
+  half is for Beef Bulgogi on Fri 16 Jan). Thaw it the night before."* Both list labels
+  say "from frozen", and `halvesToThaw()` gives both nights a thaw.
+- **A half that has to be frozen for the very next night is frozen at the shop too**
+  (MM-27 review, B1). The first dinner on the raw pack's last good day and the second the
+  next night: the thaw starts at the first dinner, the very moment "use half, then freeze
+  the second half" put it into the freezer, and by 7 pm the board called it overdue. (The
+  first version of this ticket's demo walked into exactly that and called it the fix.)
+  Now, whenever the thaw would start at or before the first dinner
+  (`RawSplit::$frozenAtTheShop`: the nights at most `FROZEN_HALF_THAW_HOURS` worth of days
+  apart, which on a dinner time shared by every night is the same thing), the half that
+  will not keep is frozen on the shopping day: *"Ground beef: freeze half on the shopping
+  day, Sun 11 Jan, for White Boy Tacos on Wed 14 Jan, and use the rest. Raw, it only keeps
+  until Tue 13 Jan."*, the second night *"…half of the pack frozen on the shopping day, Sun
+  11 Jan (the other half is for Beef Bulgogi on Tue 13 Jan). Thaw it the night before."*,
+  the list *"White Boy Tacos Wed from frozen"*, and the thaw stays at Tuesday's dinner.
+  With a night between them, nothing changes: freeze after the first dinner, thaw the
+  evening before the second. `RawSplitPairingTest`, `SplitThawTest` (the note, the label
+  and the task agree), `RawSplitTest` (the reviewer's soup/bulgogi/tacos week, on `/plan`,
+  the list and the board).
+- **What a split says never depends on the day it is read** (MM-27 re-review, B2). The
+  first fix for B1 worded "freeze half today" from the date the note was read, so every
+  split frozen at the shop said so on every day after the shop, beside the tablet's "take
+  it out at 6:00 pm" — B1 again — and `milly:reminders` worded each future day's post
+  against the real today. The note now always names the day: the shopping day, or the
+  first dinner. `RawSplitTest` reads one plan on Mon 9:00 am, Tue 9:00 am and 7:00 pm and
+  Wed, and gets the same notes each time.
+- **Known limit, left as it is: a split formed after the day its half had to be frozen
+  still says to freeze it then.** A late hand-pick, a re-roll, a lock, or a change to a
+  neighbouring night that re-pairs the pack can make a split after the shopping day (for a
+  half frozen at the shop) or after the first dinner. Its note still reads "freeze … on the
+  shopping day" or "then freeze the second half", and the thaw still appears, for a half
+  nobody froze. **The household should check the fridge** when they change a night after
+  the shop. Detecting it needs a record of when a split formed; a per-night "dinner last
+  written" stamp was tried in review (07d6e9a) and removed, because every path rewrites the
+  dinner columns (a re-roll that keeps its meal, a re-pick after a retirement, a hand-pick
+  of the same meal, a re-plan drawing the same recipe), so it flagged splits that had been
+  frozen as told and took their thaw away, and a change to a third night re-paired a split
+  without touching the stamp at all. Left for a follow-up ticket if the household hits it.
+- **Halves in different units are two lines that name each other.** Units never convert
+  (MM-7), so a pound and 500 g stay two lines; each now says whose the other half is:
+  `Ground beef — 1 lb (Beef Bulgogi Mon, one pack with White Boy Tacos Tue)` and
+  `Ground beef — 500 g (White Boy Tacos Tue, one pack with Beef Bulgogi Mon)`
+  (`GroceryBasket::splitLabel()`). One unit, one line, nothing added.
+- **What ships relabels some stored lists once, and that shows the after-the-shop warning
+  once.** Two of the labels above are new: the ", one pack with …" on halves in different
+  units, and " from frozen" on the *first* half when a pack is frozen on the shopping day.
+  A stored list that already has either relabels on its next read, which stamps
+  `grocery_list_changed_at`; on a window already shopped and not yet over, `/plan`, `--text`
+  and the Slack post then say *"The plan changed after the shop. Anything unticked may still
+  need buying."* once, for a list whose amounts did not move. Accepted, as MM-11 accepted
+  its own relabel: it happens once per list, and a "the meals moved" change has always
+  stamped. Ticks are kept, because no amount grew.
+- **`/plan` reads the window once per click, for the list.** The sentences after an
+  override, a return to the week and a re-roll only need the meal, the cook and the time,
+  never the split note, so they use `MealPlanner::nightPick()` (no window read) instead of
+  `pickFor()`. `PlanChangesTest` counts the pack reads of a click: the page's own drawing
+  plus the list's rebuild, where it was three more.
+- **The feature tests the review asked for:** a night off taking a split away (note and
+  list label), a night locked past the fridge life unlocked and re-planned inside it, and
+  one half retired — re-picked and the note gone, or kept by a lock and the note kept
+  (`RawSplitTest`).
+- **The preference is the household's: `raw_split_preference`, 10 to start, 1 to 50.**
+  On `/settings` → "How dinners are picked", with the "Right now:" line and a hint, in
+  MM-22's shape (one form, one transaction, `HouseholdSettings::defaults()` and so the
+  seeder, `PlanningRules`).
+  - **1 means "no preference", and there is nothing lower.** At 1 a dinner that shares a
+    pack draws exactly like any other, seed for seed (`PairingPickerTest`). 0 is refused
+    rather than read as "pairing off": the only thing below "no preference" is
+    "avoid pairs", which nobody asked for, and "off" would suggest the fridge-life rule
+    goes too. **It does not:** a second half past the fridge life is still left out while
+    anything else fits, whatever the dial says, because that is about the beef keeping,
+    and the fridge life is its own dial.
+  - **50 is the ceiling:** past it a pair is all but certain whenever one fits (50/53
+    against three dinners never cooked), so a bigger number changes nothing a person
+    would notice.
+  - Pinned with ratios: at 1 a quarter, at 4 about 57%, at 10 about 77%, at 20 about 87%
+    (`PairingPickerTest`), and the planner reads it (`RawSplitTest`). Like the lookback, it
+    changes the next draw, not a plan already out.
+  - `PlanningRules::fromSettings()` now reads its four settings in one query
+    (`readingOnce`), so adding the fourth did not add a query to the hand-pick list.
+
+### The kitchen dashboard (from MM-14)
+
+- **A stale board says so.** The board carries a hidden *"Last updated 9:38 am. The app
+  could not be reached since, so this may be out of date."* bar. The kiosk script shows it
+  once three polls in a row have failed, either way (an error answer or no answer), or when
+  no poll has got through for that long (a hung connection); the next poll that gets
+  through redraws it hidden. Three is the board's `data-stale-after-polls`, a screen
+  behaviour like the 30-second poll, not a household value. Walked: database stopped, the
+  bar was up within two minutes, and gone about a minute after it started again.
+- **A reload during an outage recovers by itself.** `errors/500` and `errors/503` give
+  `/dashboard` a kiosk page of their own (*"The kitchen board cannot reach the app just
+  now."*) that asks for the board every 30 seconds and loads it when it answers; it reads
+  nothing that could be down (no database, session or built assets). Every other page
+  keeps Laravel's own error page. Only with `APP_DEBUG=false`, as at home (MM-10); a tablet
+  that cannot reach the machine at all sees its browser's own page, which the app cannot
+  change. Walked both: before, Laravel's "Server Error" stayed up; after, the kiosk page
+  reloaded into the board once the database was back.
+- **"Nine queries a refresh" was "at most nine".** Settings 1, the nights 1 and what hangs
+  off them up to 3 (an eager load is skipped when no night needs it), the next shop's plan
+  and nights 2, projects 1, stash 1; MM-11's "any pack?" 1 and four more with a pack
+  dinner. On a real poll the database session adds its read and write, which
+  `KitchenDashboardTest` cannot see (the tests' session is in memory). Corrected in place
+  above and in `how-it-works.md`.
+- **`KitchenBoard::hasAnyPlan()` is gone**: nothing called it.
+- **A retired dinner on a locked night reads "Out of the vault"** under tonight and beside
+  its row in the week, `NightCard::retiredLabel()`, the badge `/plan` shows. Not the
+  plan's longer sentence about unlocking: the board has nothing to tap.
+- **A start that has gone by is dimmed and says so** in the prep reminder's words: *"Overdue:
+  it should have started by 4:00 pm"* (`DueAhead::isOverdueAt()` / `startLabelAt()`,
+  which `ReminderMessage` now uses too, so the tablet and Slack share one rule: on the
+  minute is on time).
+- **A lead time over 168 hours is read as 168,** in `AheadTask`, so it shows a week ahead
+  rather than falling outside what is read. The editors refuse more, so only SQL or an
+  import (MM-5) can store it; read as the nearest end, like MM-25's fridge life.
+
+### The Settings page (from MM-22)
+
+- **"Check you have" is refused on the walk** — *"“Check you have” is always last on the
+  list: it is what to look for at home, not an aisle."* — because the pantry basics are
+  their own section after everything (MM-7), so naming it would change nothing
+  (`StoreWalk::hasAFixedPlace()`).
+- **"Other" is accepted, because it is not fixed.** It is where lines with no section go,
+  and `GrocerySectionOrder` ranks the walk first, so a walk that names it moves those lines
+  (`GrocerySectionOrderTest` already pinned it; `SettingsPageTest` now saves one). The
+  review's premise was wrong for this one, and nothing changed.
+- **The sections offered are the ones a list can show.** Kitchen projects' sections are
+  offered (MM-12 put their ingredients on the list), and the page now says *"Your recipes
+  and kitchen projects use these"*; a section only a retired recipe uses is not, since
+  that recipe is never planned again — unless a night still to come holds it as its
+  dinner (`selection` a recipe, as the list reads it) (a lock keeps
+  a retired dinner, and its ingredients are on that list), in which case it is offered
+  until that night has gone by (MM-27 review). They are distinct byte for byte
+  (`collate utf8mb4_bin`), so "Épicerie" and "Epicerie", two headings to the list, are two
+  buttons, and `GrocerySectionOrder::unnamed()` folds the rest the list's way.
+- **`/recipes/bulk-ingredients` says what a save does:** *"Split notes and list labels on
+  plans already out change straight away. Dinners already planned stay put until someone
+  re-plans or re-rolls."* — true because MM-11 works both out on read (`BulkIngredientsPageTest`
+  shortens a pack's fridge life over a planned window and sees the note turn to "freeze").
+- **The dead `storeSectionOrder.*` `string` rule is gone,** with its message:
+  `StoreWalk::rows()` makes every row a string on each update, so it could never fail
+  (MM-22's shape tests still post a list and an object as a row).
+
+### Out of scope
+
+- A recipe with no ingredients (MM-25's open question) is still the household's.
+
+## What MM-31 added (Slack on the Settings page)
+
+The household can see from `/settings` whether Slack works, change the channel there,
+and send a test post, instead of editing `.env` and waiting for 7:00 pm. Demo:
+[`docs/demos/MM-31.md`](demos/MM-31.md).
+
+- **The token stays in `.env`; the channel moves to Settings** (decided with the
+  household). The bot token is a secret, and secrets live in `.env` (AGENTS.md), so the
+  page says where it lives, which line to add and how to get one, and never shows,
+  stores or edits it. The page's state never holds it either (`SlackSettingsTest`
+  checks the rendered page and Livewire's snapshot). The channel is a household value,
+  so it is a setting, `slack_channel`.
+- **`.env`'s channel is the fallback, not the source.** `HouseholdSettings::slackChannel()`
+  is the saved channel, or `SLACK_BOT_USER_DEFAULT_CHANNEL` while none is saved. The
+  starting default is empty, so a household already posting keeps posting where it did
+  with no migration. **An empty field stays empty** (*changed in the MM-31 review, B2*):
+  the field shows only what is saved (`HouseholdSettings::savedSlackChannel()`), with the
+  `.env` channel as its placeholder and in its hint ("Left empty, they go to
+  SLACK_BOT_USER_DEFAULT_CHANNEL in .env, which is #meal-plan"), so saving any other
+  setting never copies the `.env` channel in. The first version filled the field with the
+  channel in use, so the first save, or the next save after clearing it, stored the `.env`
+  channel in Settings and a later edit of `.env` silently did nothing. A channel typed and
+  saved wins; emptied and saved, `.env` again. Every post reads the channel through
+  `SlackBot::channel()`: the plan post, the reminders, the test post, and `milly:doctor`.
+- **A channel is tidied, then checked by shape** (`App\Slack\SlackChannel`, unit-tested):
+  "Meal-Plan", "meal-plan" and " #meal-plan " are all stored as `#meal-plan` (Slack's
+  names are lowercase); a channel ID like `C024BE91L` is kept as typed, and `#C024BE91L`
+  is read as that ID, not lowercased into a name. One word of
+  letters, numbers, `-` and `_`, up to Slack's 80 characters; a space, a comma, an
+  `@person` or a link is refused in words, and the whole save with it, as every other
+  field. Whether the channel exists is Slack's to say, on the test post.
+- **Checking the connection does not slow the page.** A token that cannot work (missing,
+  the `.env.example` placeholder, not `xoxb-`) is said when the page is drawn, with no
+  call. A token that might work is checked once the page has drawn (`wire:init`), and
+  again from **Check connection**. **The whole check, every call in it, gets 8 seconds**
+  (`SlackBot::CHECK_SECONDS`, *MM-31 review*): Livewire queues a Save behind the check,
+  and the first version gave `auth.test` and each of five channel pages 10 seconds apiece,
+  so a slow Slack could hold a Save for a minute. Each call gets what is left (5 s at most
+  to connect), and no call starts with under a second left. The page
+  says *"Connected as milly to the Krebs Kitchen workspace."*, or *"Token rejected: Slack
+  did not accept the bot token in .env (invalid_auth)."* with how to get a new one, or
+  *"Slack unreachable: this machine could not connect to slack.com."*, or that Slack had
+  trouble (a 5xx, an answer that is not Slack's, or Slack's keys with the wrong shapes, such
+  as an `error` that is a list: read as trouble, never cast to a string). The sentences are
+  `App\Slack\SlackConnection`, built from plain values and unit-tested.
+- **Whether the bot is in the channel, only if Slack says.** After a good `auth.test`, the
+  check asks `users.conversations` for the bot's channels (up to 5 pages of 200) and says
+  "The bot is in #meal-plan" or "Slack does not list #meal-plan among the bot's channels"
+  with the `/invite @bot` line, **only when Slack has listed all of them**. That call needs
+  `channels:read` (and `groups:read` for a private channel), which a bot that only posts
+  does not have; then Slack answers `missing_scope` and the page names the scope Slack's
+  own `needed` says is missing, and that the test post will tell. Anything else short of a
+  full list is "Slack did not say" (null), never "not in the channel": a refusal such as
+  `ratelimited` (HTTP 429), an answer that is not Slack's, more pages than the 5 read, or
+  the 8 seconds running out.
+  **The README's setup still asks for `chat:write` only**: adding a scope to read the
+  channel list is the household's choice, and the test post answers the same question.
+- **The test post goes through `SlackBot`, to the saved channel, and claims nothing.**
+  `SlackBot::testPost()` refuses as the posts do when Slack is not set up, then calls
+  `post()`, so it gets the same escaping, mention guard and failure sentences, with
+  "Press Send a test post to try again" in place of "The next run tries again" (a new
+  optional argument to `post()`). A channel typed but not saved is not tried on the
+  side: the page says to save first, because the point is to test where the plan goes.
+  It uses up no plan post and no reminder. Once a different channel is saved, the
+  status's line about the bot and the channel is replaced with *"The channel is now
+  #dinner-crew. Press Check connection to see whether the bot is in it."*, rather than
+  calling Slack from Save, which has to work with Slack down. `slackStatus` and
+  `slackTestPost` are `#[Locked]`, so a hand-built request cannot set them.
+- **No restart after editing `.env`.** Nothing passes the Slack values into the containers
+  (compose sets only TZ, the backup paths and the port), the entrypoint clears the config
+  cache, and the scheduler runs `schedule:run` afresh each minute, so the app reads `.env`
+  on every page and every run. Walked: commenting the token out and reloading `/settings`
+  changed the status with no restart. The page says so, rather than telling the household
+  to restart.
+- **Where the Slack times are.** Not duplicated: the section has one line read off the
+  form, *"The plan at 7:00 pm the evening before each shop, what to start ahead at 8:00 am,
+  tonight's dinner at 3:00 pm, and the shop and the prep block at their own times."*, and
+  a link to "When things happen", where the inputs stay.
+- **The suite cannot reach real Slack** (and nothing else outside). `phpunit.xml` forces
+  both Slack values empty, so a machine's real token in `.env` is never read by a test,
+  and `tests/TestCase.php` calls `Http::preventStrayRequests()`, so a request nobody faked
+  fails the test instead of leaving the machine. Every `Http::swap()` in the suite now
+  swaps in a factory that also prevents stray requests (*MM-31 review*: the shared Slack
+  fakes in `tests/Pest.php` and the alert and backup tests had dropped the guard), and
+  `NoStrayRequestsTest` checks it holds after the shared fakes.
+- **`milly:doctor` keeps going when the database is down** (*MM-31 review, B1*). The
+  channel is a setting now, so the doctor reads the database for it, and after a power cut
+  or a password mismatch that read failed and stopped the doctor before the missed-post
+  and backup sections. It now says *"Could not read the Slack channel from Settings, so
+  this checked the one in .env, #meal-plan. (…)"*, checks that one, and goes on.
+  `DoctorCommandTest` runs it against a database it cannot log in to.
+- **Sentences that named `.env` for the channel now name the Settings page**:
+  `SlackBot::problemWith()` (*"No Slack channel is set. Name the household channel on the
+  Settings page, under Slack, like #meal-plan."*) and Slack's `channel_not_found`.
+- **What is proved, and where.** `tests/Unit/Slack/SlackChannelTest.php` (tidying, IDs,
+  refusals, finding the channel among the bot's) and `SlackConnectionTest.php` (each
+  status sentence). `tests/Feature/SlackSettingsTest.php`, Slack faked: no token and the
+  placeholder (no call), no call to draw the page, connected and in the channel, not in
+  it, paged, `missing_scope`, token rejected and never shown, unreachable, the rest of
+  Settings saving with no token or a bad one, the channel from `.env`, saved and tidied,
+  cleared back to `.env`, refused, none anywhere, and the test post sent, refused
+  (`not_in_channel`, `channel_not_found`), unreachable, without a token and with an
+  unsaved channel. `PlanPostCommandTest` and `RemindCommandTest`: the saved channel is
+  where `milly:post-plan` and `milly:remind` post, and no channel anywhere is refused.
+- **Not walked:** a real token, a real channel and a real test post. That is the
+  household's, and the demo note lists the steps.
+
+## What MM-29 added (uploading a recipe file)
+
+The household's own recipes come in as **recipe files**, one JSON file per recipe,
+uploaded on `/recipes`. Their recipe agent in Claude writes the files (MM-32). The app
+publishes the format and accepts files written to it, and never calls the agent. Demo:
+[`docs/demos/MM-29.md`](demos/MM-29.md). Spec: [`docs/recipe-file-format.md`](recipe-file-format.md).
+
+- **JSON, `"format": "milly-recipe/1"`, not YAML.** MM-2's derived default left "YAML or
+  JSON" open. JSON wins for four reasons:
+  - JSON Schema is native to it, so the format has one machine-checkable contract.
+  - PHP reads it with no new dependency.
+  - Claude writes it reliably.
+  - It has none of YAML's surprises: `no` read as `false`, `1:30` read as a number,
+    meaningful indentation.
+
+  The `format` field is required, so a stray JSON file is refused as "not a format
+  this app reads" instead of half-read.
+
+- **One source of truth, generated, not copied.**
+  - **The bounds** shared with the recipe editor live in `App\Vault\RecipeRules`. The
+    editor's Laravel rules, `EditsIngredients`, the bulk-ingredients page and the file
+    reader all read them, so a file can't store a recipe the editor would refuse to
+    save. The constants are the name (120), kid off-ramp (1000), source (500), the 80
+    ingredient rows and the amount ceiling (from `AmountLimits`), unit (40), store
+    section (60), the 0.01 minimum and two decimals, 20 prep steps of 255 characters,
+    the 168-hour lead (from `AheadOfDinner`), and a pack's name (120) and the 60 packs.
+    The "same name and unit twice" key is `RecipeRules::ingredientKey()`, which the
+    editor now calls too.
+  - **The values** of the format (units, cooks, tiers, fields that can wait) live in
+    `App\Vault\RecipeFile\RecipeFileFormat`.
+  - **The schema.** `RecipeFileFormat::schema()` builds the JSON Schema from both, and
+    `php artisan milly:recipe-schema` (`make recipe-schema`) writes it to
+    `docs/recipe-file.schema.json`. `RecipeFileSchemaTest` fails when the committed
+    file differs by a byte. It also fails when the spec's unit lists or its example
+    drift from the code. And it checks, with `opis/json-schema` (a new dev
+    dependency), that the schema and the reader refuse the same 48 broken files.
+  - **The rule for later tickets.** A format change regenerates the schema, updates
+    the spec, and updates the agent's copy (MM-32), all in the same commit.
+
+- **The parser and validator is one plain class, `RecipeFileReader`.** It takes text
+  in and returns a `RecipeDraft` or throws `RecipeFileRefused`, with no database and
+  no framework, unit-tested in `tests/Unit/Vault/RecipeFileReaderTest.php`.
+  `RecipeFileImport` is the only door from a draft to the database. Any later import
+  (an artisan command, say) calls these two rather than writing them again.
+  - **Every problem at once, named by its field** as the file spells it, counting from
+    0, with the row's name: `ingredients[3].unit (Lime): "handful" is not a unit. Use
+    one of: g, kg, …`.
+  - **The headline names the recipe:** "Chicken Fajitas was not saved. The file has 2
+    problems:". An empty ingredient list is refused in MM-5's words:
+    `ingredients: the recipe has none. A recipe needs at least one: something already
+    in the cupboard counts, with "pantry_basic": true.`
+
+- **Three rules the file has and the editor doesn't**, because an agent guessing is
+  not a person typing:
+  - **Units come from a closed list:** `g kg oz lb ml l tsp tbsp cup count clove slice
+    bunch head stalk can jar bottle tub packet bag box loaf`. The grocery list only
+    adds up amounts whose units are spelled the same (MM-7), and an agent left alone
+    writes "tbsp", "Tbsp" and "tablespoons". The list is part of the contract the
+    agent carries a copy of, so it is a format constant and not a Setting. The editor's
+    unit box stays free text.
+  - **An amount and a unit come together, or not at all.** "lb" with no amount is
+    nothing to buy, and "3" with no unit merges with nothing. `count` is the unit for
+    things you count.
+  - **Unknown fields are refused**, so `"ammount"` is reported rather than dropped.
+    Every ingredient row has to carry all five keys, even when a value is null.
+
+- **The household's calls (asked in MM-29):**
+  - **A name already in the vault asks.** Names are compared as the column compares
+    them (case and accents ignored), and retired recipes count. The page offers
+    **Replace it with this file**, **Save as a different recipe** under a name typed
+    there (refused if blank, too long or also taken), or **Cancel**. Nothing is written
+    until they answer. Replacing keeps the row, so its history, the nights it is
+    planned on, its name and its retired state stay. Fields, ingredients, prep steps
+    and pack tags are rewritten, as an editor save rewrites them. Nothing is deleted
+    (MM-5).
+  - **Fields an agent can't know are saved and flagged, not refused.** A file lists
+    them in `waiting_on_household` (`cookable_by`, `effort_tier`, `kid_off_ramp`), and
+    may leave them null or give a suggestion. `"amount_guessed": true` marks a guessed
+    amount. The recipe is saved with the editor's starting values (Both, 30-min) where
+    none is given, and the household lands straight on its editor with each such field
+    marked. The household asked for this so they fill those fields in as the recipe
+    comes in. **Until they save it there, the picker skips it**: `MealPool::fromVault()`
+    reads `Recipe::checked()`, so the picker never guesses who cooks a dinner. Saving in
+    the editor counts as checking it. A hand-pick on `/plan` still offers it, because a
+    hand-pick is the household's own choice (MM-19). When a file replaces a recipe, a
+    field it leaves open keeps the household's existing answer and isn't asked again.
+
+- **New columns** (`2026_12_08_000001_add_recipe_file_columns`):
+  - **`recipes.source`** (500, nullable): where the recipe came from. The model had
+    nowhere for it. It is now also a box in the editor.
+  - **`recipes.to_check`** (JSON, nullable): what is left to check, as field names,
+    plus `amounts`. Null means planned as usual.
+  - **`ingredients.quantity_guessed`** (bool): the agent's guess, shown as "Amount
+    guessed — check it." until the editor saves. Kitchen projects share the table and
+    never set it.
+
+- **Packs and store sections match what is already there.**
+  - **A pack** is looked up by name through the column's collation, so "ground beef"
+    is the "Ground beef" pack. A new one is created with no fridge life of its own (the
+    Settings default applies). A new pack past the 60 the bulk page allows refuses the
+    whole file.
+  - **A store section** takes the spelling already in use, compared like
+    `ListedOnce`. So "produce" lands under "Produce" rather than heading a second
+    aisle.
+
+- **MM-28 can add a per-row bulk mark without breaking a file.** Keep `bulk_packs` at
+  recipe level. A later optional `"bulk_pack": true` on an ingredient row would mean
+  "this row is a bulk pack named like the row", and the recipe's packs would be the
+  union of the two lists.
+  - **It is an addition, so the format stays `milly-recipe/1`** and every existing
+    file still uploads. Only a change that makes an old file wrong moves it to `/2`,
+    and the app should then go on reading `/1`.
+  - **The agent block already asks for matching names** (a pack named exactly like its
+    ingredient row), so files written today line up with that mark.
+
+- **The format is readable in the app**, at `/recipes/file-format`. It is the spec
+  rendered, with download buttons for the schema and both examples, taken from a fixed
+  list. The household can copy the agent's instructions from a phone.
+
+- **The button's method is `uploadRecipe()`, not `upload()`.** In the browser,
+  `wire:submit="upload"` reaches Livewire's own `$wire.upload()` file helper, so the
+  button only threw in the console. The Livewire tests call the method directly and
+  passed. Walking it in Chrome is what found it.
+
+- **Fixed in the MM-29 review:**
+  - **A replace only keeps an answer the household gave.** A field still in the
+    existing recipe's `to_check` holds a placeholder or a suggestion nobody has read,
+    so it is asked again. Before this, uploading a video file, walking away, then
+    replacing it with a revised file kept the placeholder "both" as "your answer".
+    That cleared `to_check` and put the recipe in the picker unchecked. A file with
+    no `source` keeps the recipe's.
+  - **Two uploads of one new name at once** deadlocked on the gap locks of the
+    missing row (or of a missing pack), and one phone saw a database error.
+    `RecipeFileImport` now tries a save up to three times on a deadlock, a lock-wait
+    timeout or a unique clash (`DatabaseErrors::isLockConflict()`). A retry reads
+    what the other save committed, so it asks about the duplicate or reuses the
+    pack. When it still doesn't clear, the household is told to upload again, and
+    nothing is written. The 60-pack cap is counted under a lock on every pack row,
+    so two uploads can't both take the 60th.
+  - **The duplicate question can't be tampered with.** `RecipeUpload::$pending`,
+    `$duplicateId` and `$duplicateName` are `#[Locked]`. The replace also refuses
+    inside its transaction when the recipe's name no longer matches the file's
+    (compared as the column compares), because a rename in the editor between
+    question and answer means the yes was about another recipe.
+  - **The schema and the reader agree both ways.** A test now checks the accept
+    direction too, over 16 edge cases: what the schema accepts, the reader accepts,
+    which MM-32's contract tests rely on. It also checks 48 refusals. The
+    differences found were settled toward the schema:
+    - `null` for a list is refused (use `[]`);
+    - text length counts as written, end spaces included;
+    - names must have a visible character and no control characters. This is
+      `RecipeRules::tidyText()` and `hasControlCharacter()` in PHP, and the
+      `NAME_PATTERN` in the schema. The pattern is written with the characters
+      themselves (JSON-escaped), not regex `\u` escapes, which PCRE refuses. It
+      reads the same in PCRE, ECMAScript and Python, all checked.
+
+    The editor now trims invisible space the same way, so a name of one no-break
+    space is refused there too.
+  - **Versioning with closed objects:** the app moves first, and the agent's copy
+    follows in the same commit. `milly-recipe/1` names a family of schemas that only
+    grow. See the spec's "Changing the format".
+  - **Smaller ones:**
+    - The upload's `max:200` and the reader's limit are both 200 × 1024 bytes.
+    - The temporary upload is deleted once read.
+    - Nothing to check is always `null`, stored and read, and `checked()` also takes
+      a stray `[]`.
+    - `/recipes` counts only the recipes the picker can choose, and says how many
+      wait for a check.
+    - `/plan`'s hand-pick list marks such a recipe "(still to check: …)" and still
+      offers it.
+    - `ingredientKey()` collapses inner spaces as the grocery list does.
+    - `hours_ahead: 1e30` says "more than a week".
+    - The Replace panel says a planned night's list follows the new ingredients.
+    - Factory states: `Recipe::factory()->toCheck()`, `->fromSource()`,
+      `Ingredient::factory()->guessed()`.
+
+- **Known and accepted:**
+  - One file per upload.
+  - No cooking method is stored: the vault never had one, and `source` points at it.
+  - Names in a file are whatever the agent writes, so "Diced tomatoes" in one recipe
+    and "Chopped tomatoes" in another are two grocery lines. The agent block asks for
+    plain North American names, and MM-32 can pin a vocabulary if this bites.
+  - Amounts never convert, so a file's `500 g` of ground beef and a typed `1 lb` are
+    two lines (MM-7).
 
 ## Decided after MM-10: the app is reached over Tailscale, with no login
 

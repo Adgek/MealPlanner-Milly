@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Kitchen\StashLevel;
 use App\Models\Concerns\Retirable;
 use App\Settings\HouseholdSettings;
 use Carbon\CarbonImmutable;
@@ -58,10 +59,17 @@ class FreezerItem extends Model
 
     /**
      * Has the stash of this item dropped to the level worth warning about (MM-12)?
+     *
+     * The rule is StashLevel's: at or below `low_freezer_stash_portions`, never
+     * when that is 0 ("zero means never warn"), and never for a retired item.
      */
-    public function isRunningLow(): bool
+    public function isRunningLow(?int $threshold = null): bool
     {
-        return $this->portions_left <= HouseholdSettings::lowFreezerStashPortions();
+        return StashLevel::isLow(
+            $this->portions_left,
+            $threshold ?? HouseholdSettings::lowFreezerStashPortions(),
+            $this->isRetired(),
+        );
     }
 
     /**

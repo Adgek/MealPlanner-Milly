@@ -13,7 +13,7 @@ COMPOSE := docker compose
 EXEC    := $(COMPOSE) exec app
 
 .DEFAULT_GOAL := help
-.PHONY: help dev up down logs install test lint format build watch migrate fresh seed shell db check backup restore-check restore doctor
+.PHONY: help dev up down logs install test lint format build watch migrate fresh seed shell db check backup restore-check restore doctor recipe-schema
 
 help: ## List the available targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -66,6 +66,9 @@ fresh: ## Drop every table, migrate, then seed defaults + example data (destruct
 
 seed: ## Install the starting settings and cook schedule (safe: only ever adds)
 	$(EXEC) php artisan db:seed --class=Database\\Seeders\\HouseholdDefaultsSeeder
+
+recipe-schema: ## Regenerate docs/recipe-file.schema.json from the app's rules (MM-29)
+	$(EXEC) php artisan milly:recipe-schema
 
 shell: ## Open a shell in the app container
 	$(EXEC) bash

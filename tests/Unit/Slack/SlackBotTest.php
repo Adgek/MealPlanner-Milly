@@ -31,7 +31,7 @@ it('refuses a value that is not a bot token', function () {
 
 it('says the channel is not set when the token is fine', function () {
     expect(SlackBot::problemWith('xoxb-123-456-abc', ''))
-        ->toBe('SLACK_BOT_USER_DEFAULT_CHANNEL is not set in .env. Name the household channel there, like #meal-plan.');
+        ->toBe('No Slack channel is set. Name the household channel on the Settings page, under Slack, like #meal-plan.');
 });
 
 it('accepts a real-looking token and a channel', function () {

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\RecipeFileDownloads;
 use App\Livewire\BulkIngredients;
 use App\Livewire\KidFoods;
 use App\Livewire\Kitchen;
@@ -7,6 +8,7 @@ use App\Livewire\KitchenDashboard;
 use App\Livewire\Plan;
 use App\Livewire\ProjectEditor;
 use App\Livewire\RecipeEditor;
+use App\Livewire\RecipeFileFormatPage;
 use App\Livewire\Recipes;
 use App\Livewire\Settings;
 use Illuminate\Support\Facades\Route;
@@ -41,6 +43,15 @@ Route::get('/recipes', Recipes::class)->name('recipes');
 Route::get('/recipes/new', RecipeEditor::class)->name('recipes.new');
 Route::get('/recipes/bulk-ingredients', BulkIngredients::class)->name('recipes.bulk-ingredients');
 Route::get('/recipes/{recipe}/edit', RecipeEditor::class)->name('recipes.edit');
+
+/*
+ * The recipe file format (MM-29): the spec, and the schema and examples the
+ * household's recipe agent is given. Uploading is on /recipes itself.
+ */
+Route::get('/recipes/file-format', RecipeFileFormatPage::class)->name('recipes.file-format');
+Route::get('/recipes/file-format/{file}', RecipeFileDownloads::class)
+    ->whereIn('file', array_keys(RecipeFileDownloads::FILES))
+    ->name('recipes.file-format.download');
 
 Route::get('/kitchen', Kitchen::class)->name('kitchen');
 Route::get('/kitchen/projects/new', ProjectEditor::class)->name('kitchen.projects.new');

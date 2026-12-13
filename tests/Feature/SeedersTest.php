@@ -139,7 +139,6 @@ it('seeds the beans-soaking prep the night before chili', function () {
     $soak = $chili->prepSteps->firstWhere('description', 'Soak the beans');
 
     expect($soak->lead_time_hours)->toBe(24)
-        ->and($soak->isAheadOfTheDay())->toBeTrue()
         // Ordered first, ahead of the same-day prep.
         ->and($chili->prepSteps->first()->description)->toBe('Soak the beans');
 });

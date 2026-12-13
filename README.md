@@ -25,15 +25,30 @@ Working today:
 
 - **The household's own rules**, on **Settings** (`/settings`): the two cooks' names,
   who cooks each night and how long they have, the shopping days and times, the prep
-  block, dinner time, the two reminder times, the time zone, the raw-split fridge
-  life and the low-stash warning — and how the picker leans (MM-22): how soon a
+  block, dinner time, the plan-post, dinner-reminder and prep-reminder times, the time zone, the raw-split fridge
+  life, the low-stash warning and the thaw time a new freezer meal starts with (MM-25) — and how the picker leans (MM-22): how soon a
   favourite comes back round, how much time she has on her own, whether the freezer
-  is kept for her solo nights and 15-minute nights, and the household's walk round
+  is kept for her solo nights and 15-minute nights, how strongly two dinners that share a
+  bulk pack are preferred (MM-27; 1 means not at all), and the household's walk round
   the store, which the grocery list follows.
+- **Slack, from Settings** (MM-31): Settings → Slack says whether the bot is connected
+  (*"Connected as milly to the Krebs Kitchen workspace"*, or *"Token rejected"* /
+  *"Slack unreachable"* / which `.env` line to add), lets you change the channel the plan
+  and reminders go to, and sends a test post. The bot token stays in `.env` and is never
+  shown. Not yet tried with the household's real token and channel.
 - **The vault and the inventories**: **Recipes** (`/recipes`) for the recipes, their
   ingredients, their upstream prep and their bulk packs; **Kitchen** (`/kitchen`) for
   the recurring projects and the freezer stash; **Kid foods** (`/kid-foods`) for the
   backup inventory. Each list page is also where something gets retired or removed.
+- **Loading your own recipes from a file** (MM-29): on **Recipes**, **Upload a recipe
+  file** takes one `.json` recipe file and saves it whole, or lists every problem by
+  its field and saves nothing. A name already in the vault asks first: replace that
+  recipe (its history and planned nights stay) or save this one under another name.
+  When the file leaves who cooks it (or the effort, or the kid off-ramp) to you, or
+  guessed an amount, the recipe opens in the editor with those marked, and the picker
+  leaves it out until you save it there. The format, and instructions to paste into a
+  Claude project so it writes these files for you, are at `/recipes/file-format`
+  ([`docs/recipe-file-format.md`](docs/recipe-file-format.md)).
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
   they have, narrowing a solo night (and printing the time it narrowed it to), holding
@@ -55,6 +70,14 @@ Working today:
   freezer meal with no portion left is not offered, and a meal taken out of the vault is
   refused in words (MM-19). Both phones on home wifi see the same ticks, and a change made
   after the shop gets a warning. Not yet tried on two real phones.
+- **Kitchen projects and the freezer stash** (MM-12): when a project's "every X days"
+  comes round (or it has never been done), the next plan puts it on the prep block in
+  that window and its ingredients on that shop's list — `Carrots — 500 g (Mon prep: Big
+  batch minestrone)`. On `/plan`, tap **Done** when it is made: the date is recorded and
+  its portions go in the freezer count, once, however many phones tap it. Under the prep
+  block, the freezer stash counts, with any meal at or under the low-stash warning in
+  Settings (2 portions to start) flagged — and its project goes on the next prep block
+  planned, ahead of its cadence. `milly:plan` says which projects went on the block.
 - **The shopping-day post** (MM-9): the evening before each shop, the plan goes to the
   household Slack channel: each night's dinner, who cooks, how long they have, the kid
   off-ramp, the grocery list, and a link to `/plan`. It goes out once per shop, however
@@ -66,9 +89,11 @@ Working today:
   dinner, who is cooking and how the kids get fed, in letters you can read across the
   room; the rest of the week, with the shops marked; what to prep or thaw today and
   tomorrow ("Soak the beans — start by 6:00 pm, for Chili tomorrow"); the next shop and
-  prep block; the projects that are due and the freezer stash. Nothing to tap and nothing
+  prep block; the projects on that prep block, done or not, and the freezer stash. Nothing to tap and nothing
   to sign in to: it redraws itself every 30 seconds, rolls over to the new day at
-  midnight, and reloads itself if the app was down. Open it on the tablet in the
+  midnight, and reloads itself if the app was down — and says "Last updated …" when it
+  has not been able to reach the app for a while (MM-27). The frozen half of a split pack
+  shows the day before, under prep, to move to the fridge. Open it on the tablet in the
   browser's full-screen or kiosk mode with the screen set to stay awake. Not yet tried on
   the real tablet.
 - **Running it at home** (MM-10): a home deploy that is on the home wifi or your tailnet only and comes
@@ -78,14 +103,20 @@ Working today:
   shopping-day post does not go out; and `make doctor`, which says what is left to set up.
   Choosing the machine, giving it its address, the alert service and where the backups
   go are the household's: see [Running it at home](#running-it-at-home).
+- **The daily reminders in Slack** (MM-13): every morning at 8:00, what has to be
+  started ahead ("Soak the beans — Start by 6:00 pm today · for Chili tomorrow", the
+  freezer meal to move to the fridge for tomorrow's dinner, and the frozen half of a split
+  bulk pack, MM-27); at the shop's time, which
+  nights the list buys for and the kitchen projects on it; at the prep block, what is on
+  it and which freezer meals are running low; and at 3:00 pm, tonight's dinner, who is
+  cooking and the kid off-ramp. The times are on the Settings page. Each goes out once,
+  late if the machine was off but never early, and `milly:reminders` lists the coming
+  week's without sending anything. Not yet tried in a real channel: see
+  [Slack](#the-daily-reminders-slack).
 
-Not here yet:
-
-- **The daily dinner and prep reminders in Slack** (MM-13) are ahead. The prep and thaw
-  rule MM-13 will post is already the one the dashboard shows. The scheduled jobs today
-  are the shopping-day post and the daily backup.
-- **Kitchen projects reaching the plan and the list** (MM-12) are not in the picker
-  yet.
+Not here yet: the packaged recipe agent (MM-32), which turns a YouTube video as well
+as a web page into a recipe file. Until then, the instructions on `/recipes/file-format`
+pasted into a Claude project do the web-page half.
 
 [`docs/use-cases.md`](docs/use-cases.md) is the full map — diagram by diagram, with
 the route or command behind every "built", and the gaps nobody owns at the bottom.
@@ -134,6 +165,8 @@ Everything runs inside the containers. `make <target>` is a wrapper — the plai
 | **test** — run the Pest suite | `make test` | `docker compose exec app php artisan test` |
 | preview the Slack post, sending nothing | — | `docker compose exec app php artisan milly:post-plan --dry-run` |
 | send the plan now, for testing | — | `docker compose exec app php artisan milly:post-plan --now` |
+| list the next 7 days of reminders, sending nothing | — | `docker compose exec app php artisan milly:reminders` |
+| send one reminder now, for testing | — | `docker compose exec app php artisan milly:remind --kind=dinner --date=YYYY-MM-DD` |
 | **lint** — check formatting | `make lint` | `docker compose exec app ./vendor/bin/pint --test` |
 | **build** — build front-end assets | `make build` | `docker compose exec app npm run build` |
 | install dependencies | `make install` | `docker compose exec app composer install` and `… npm ci` |
@@ -151,6 +184,7 @@ Everything runs inside the containers. `make <target>` is a wrapper — the plai
 | a shell in the app container | `make shell` | `docker compose exec app bash` |
 | a MySQL prompt | `make db` | `docker compose exec db mysql …` |
 | rebuild assets on change | `make watch` | `docker compose exec app npm run watch` |
+| regenerate the recipe file schema | `make recipe-schema` | `docker compose exec app php artisan milly:recipe-schema` |
 
 `make test`, `make lint` and `make build` use `docker compose exec`, so start the
 stack first (`make up`). Inside the container the same checks are available as
@@ -183,12 +217,21 @@ nothing was sent, and the next minute tries again.
    `chat:write` bot scope. Install it to the workspace and copy the **Bot User OAuth
    Token**, which starts with `xoxb-`.
 2. In Slack, invite the bot to the household channel: `/invite @` followed by the bot's name.
-3. In `.env`, paste the token into `SLACK_BOT_USER_OAUTH_TOKEN`, and name the channel in
-   `SLACK_BOT_USER_DEFAULT_CHANNEL`. **Quote the channel**, as in `"#meal-plan"`: an
-   unquoted `#` starts a comment in `.env`, and the channel would be read as empty.
+3. In `.env`, paste the token into `SLACK_BOT_USER_OAUTH_TOKEN`. The token stays there:
+   no page shows or edits it.
+4. Open **Settings → Slack** (`/settings#slack`). It says *"Connected as … to the …
+   workspace"*, or what is wrong and how to fix it. Name the channel there and **Save
+   settings**, then **Send a test post** and look for it in the channel.
 
 Laravel reads `.env` on each run, so nothing needs restarting. Until the token is real,
-every command that would post says so in one sentence and sends nothing.
+every command that would post says so in one sentence and sends nothing, and the Settings
+page says which `.env` line to add.
+
+The channel in `.env`, `SLACK_BOT_USER_DEFAULT_CHANNEL`, is only the fallback (MM-31):
+while the Channel field on the Settings page is empty, the posts go there, and the field
+shows it greyed out. A channel typed into the field and saved wins from then on; empty the
+field and save to follow `.env` again. If you use it, **quote it**, as in `"#meal-plan"`:
+an unquoted `#` starts a comment in `.env`, and the channel would be read as empty.
 
 **Trying it.** `--dry-run` prints the post exactly as it would be sent, and needs no token.
 `--now` sends the next window's plan at once, and `--shopping-date=YYYY-MM-DD` sends the
@@ -214,6 +257,44 @@ post started, in case it is still on its way. The runs' messages are in
 wifi and nowhere else. The link is built from `APP_URL` in `.env`, so set that to the
 machine's LAN address (for example `http://192.168.1.50:8000`) before the household uses
 the post. Left as `http://localhost:8000`, the link points at the phone itself.
+
+## The daily reminders (Slack)
+
+`milly:remind` sends the reminders to the same channel, with the same bot (MM-13). The
+scheduler runs it every minute and it decides what is due, from the times on the Settings
+page ("When things happen"):
+
+| Reminder | When | What it says |
+| --- | --- | --- |
+| Prep | `Prep reminder`, 8:00 am | Everything to start from where the last one stopped until 8:00 am tomorrow: soaks, marinades, thaws, with the time to start by, and "Overdue" on one already late. Each start is said once, even when the time is changed or a day is missed. Not sent when there is nothing |
+| Shopping | the shop's own time | The nights the list buys for, the kitchen projects on it, the link |
+| Prep block | the block's start | The projects on it, why, what they make; freezer meals running low |
+| Dinner | `Daily reminder`, 3:00 pm | Tonight's dinner, who is cooking, the time, the kid off-ramp, the notes. Also a night off, a night nothing fits, or a night nothing is planned |
+
+Each one is sent once (`reminder_posts`). A machine that was off at the time sends it when
+it is back, until it stops being useful: the dinner reminder until dinner, the prep block
+one until the block ends, the others until midnight (a shopping reminder that late says so).
+
+**Seeing them before they go.** `milly:reminders` lists today and the next six days, each
+with its text exactly as it would be sent, and whether it went out. It sends, saves and
+plans nothing. `milly:remind --dry-run` prints what is due right now.
+
+**Trying it in the channel.** Once Slack is set up as above,
+`milly:remind --kind=dinner --date=YYYY-MM-DD` sends that day's dinner reminder at once
+(`--kind` is `prep`, `shop`, `prep_block` or `dinner`). That uses up the reminder: the
+scheduler will not send it again that day.
+
+**When one never arrived.** As with the plan: if Slack never answered, the reminder is not
+sent again on a guess, and every run names the command. Look in the channel; if it is not
+there, run
+
+```sh
+docker compose exec app php artisan milly:remind --kind=dinner --date=2026-01-13 --resend
+```
+
+which asks first. The runs' messages are in `storage/logs/remind.log`. The outside
+missed-post alert watches the plan post only, not the reminders (`docs/decisions.md`,
+"What MM-13 added", says why).
 
 ## Running it at home
 
@@ -421,8 +502,9 @@ backup.
 The secrets live in `.env` and nowhere else: never commit it, and don't paste it into a
 chat.
 
-- **The Slack bot token, the channel, the ping URLs:** edit `.env`. They are read on
-  every run, so nothing needs restarting.
+- **The Slack bot token, the ping URLs:** edit `.env`. They are read on every run, so
+  nothing needs restarting. Settings → Slack → **Check connection** says whether the new
+  token works. (The Slack channel is on the Settings page since MM-31.)
 - **A database password.** MySQL reads `DB_PASSWORD` and `DB_ROOT_PASSWORD` only when its
   volume is new, so editing `.env` alone locks the app out. Change it in MySQL first; the
   script asks for the new one twice, so it is never in your shell history:
@@ -513,8 +595,9 @@ into a real moment in the household's zone.
 
 Scheduled work is declared in `routes/console.php`. The shopping-day post is there
 (`milly:post-plan`, every minute, see [the Slack section](#the-shopping-day-post-slack)),
-and so is the daily backup (`milly:backup --if-due`, every fifteen minutes, see
-[Backups](#backups)); MM-13 adds the reminders.
+the reminders (`milly:remind`, every minute, see [the reminders](#the-daily-reminders-slack)),
+and the daily backup (`milly:backup --if-due`, every fifteen minutes, see
+[Backups](#backups)).
 
 ### The database
 
@@ -547,7 +630,7 @@ There is no `users` table: there is no login.
 `make fresh` rebuilds all of it from scratch. `docker compose exec app php artisan
 db:seed` additionally loads `ExampleDataSeeder` — the Bulgogi/tacos/chili sample
 set from `AppPlan.md`, useful in development. The household's own recipes are
-loaded by MM-5, not by a seeder.
+uploaded as recipe files (MM-29), not loaded by a seeder.
 
 Tests run against a **separate database** on the same server, `<DB_DATABASE>_test`
 (so `milly_test` by default), created the first time the `db` volume initialises.

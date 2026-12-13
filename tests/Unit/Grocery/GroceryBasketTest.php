@@ -273,6 +273,40 @@ it('marks the half that has to be frozen on the list', function () {
     expect($list->lineFor('Ground beef', 'lb')->mealsLabel())->toBe('Beef Bulgogi Mon, White Boy Tacos Wed from frozen');
 });
 
+it('ties the two lines of a split pack together when its halves are in different units', function () {
+    // MM-27, from the MM-11 review: units never convert (MM-7), so a pound for the
+    // bulgogi and 500 g for the tacos are two lines. One pack is still what is bought,
+    // and each line says whose the other half is, so nobody buys two.
+    $needs = theVaultsNeeds();
+    $needs[2][0] = aNeed('Ground beef', 500, 'g', 'Meat');
+
+    $list = (new GroceryMerge)->merge(GroceryBasket::needs([
+        Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi')),
+        Pick::recipe(aNight('2026-01-13'), aRecipe(2, name: 'White Boy Tacos')),
+    ], $needs, [], bulgogiAndTacosSplit()));
+
+    expect($list->lineFor('Ground beef', 'lb')->mealsLabel())->toBe('Beef Bulgogi Mon, one pack with White Boy Tacos Tue')
+        ->and($list->lineFor('Ground beef', 'g')->mealsLabel())->toBe('White Boy Tacos Tue, one pack with Beef Bulgogi Mon')
+        // One unit, one line: nothing to tie.
+        ->and((new GroceryMerge)->merge(GroceryBasket::needs([
+            Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi')),
+            Pick::recipe(aNight('2026-01-13'), aRecipe(2, name: 'White Boy Tacos')),
+        ], theVaultsNeeds(), [], bulgogiAndTacosSplit()))->lineFor('Ground beef', 'lb')->mealsLabel())
+        ->toBe('Beef Bulgogi Mon, White Boy Tacos Tue');
+});
+
+it('ties a frozen half’s line to its partner when the units differ', function () {
+    $needs = theVaultsNeeds();
+    $needs[2][0] = aNeed('Ground beef', 500, 'g', 'Meat');
+
+    $list = (new GroceryMerge)->merge(GroceryBasket::needs([
+        Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi')),
+        Pick::recipe(aNight('2026-01-14'), aRecipe(2, name: 'White Boy Tacos')),
+    ], $needs, [], bulgogiAndTacosSplit('2026-01-14')));
+
+    expect($list->lineFor('Ground beef', 'g')->mealsLabel())->toBe('White Boy Tacos Wed from frozen, one pack with Beef Bulgogi Mon');
+});
+
 it('changes only the label of a split line, never its amount', function () {
     // AmountLimits::worstLine() bounds a line by the recipes' own amounts (MM-24).
     // A split adds no need and no quantity, so the bound holds as it was.
@@ -289,4 +323,55 @@ it('changes only the label of a split line, never its amount', function () {
     expect($amounts($split))->toBe($amounts($plain))
         ->and(count(GroceryBasket::needs($picks, theVaultsNeeds(), [], bulgogiAndTacosSplit())))
         ->toBe(count(GroceryBasket::needs($picks, theVaultsNeeds())));
+});
+
+// ---------------------------------------------------------------------
+// Kitchen projects on the prep block (MM-12)
+// ---------------------------------------------------------------------
+
+it('adds a project on the window’s prep block to the list, after the dinners and before the kid backups', function () {
+    $needs = GroceryBasket::needs(
+        [Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi'))],
+        theVaultsNeeds(),
+        [aNeed('Chicken nuggets', 1, 'bag', meal: IngredientNeed::KID_BACKUP)],
+        projectNeeds: [
+            aNeed('Garlic', 2, 'clove', 'Produce', meal: 'Mon prep: Big batch minestrone'),
+            aNeed('Carrots', 4, null, 'Produce', meal: 'Mon prep: Big batch minestrone'),
+        ],
+    );
+
+    expect(array_map(fn (IngredientNeed $need) => [$need->name, $need->meal], $needs))->toBe([
+        ['Ground beef', 'Beef Bulgogi'],
+        ['Garlic', 'Beef Bulgogi'],
+        ['Garlic', 'Mon prep: Big batch minestrone'],
+        ['Carrots', 'Mon prep: Big batch minestrone'],
+        ['Chicken nuggets', IngredientNeed::KID_BACKUP],
+    ]);
+});
+
+it('merges a project’s ingredient into the dinners’ line by the same rule, adding the amounts', function () {
+    $list = (new GroceryMerge)->merge(GroceryBasket::needs(
+        [Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi'))],
+        theVaultsNeeds(),
+        projectNeeds: [aNeed('garlic', 2, 'clove', 'Produce', meal: 'Mon prep: Big batch minestrone')],
+    ));
+
+    expect($list->lineFor('Garlic', 'clove')->amount())->toBe('5 clove')
+        ->and($list->lineFor('Garlic', 'clove')->meals)->toBe(['Beef Bulgogi', 'Mon prep: Big batch minestrone']);
+});
+
+it('buys for a project even in a window with no dinner to buy for', function () {
+    $needs = GroceryBasket::needs(
+        [Pick::nightOff(aNight('2026-01-12', cook: CookAssignment::Nobody))],
+        theVaultsNeeds(),
+        projectNeeds: [aNeed('Dried chickpeas', 500, 'g', 'Dry goods', meal: 'Mon prep: Hummus')],
+    );
+
+    expect($needs)->toHaveCount(1)
+        ->and($needs[0]->name)->toBe('Dried chickpeas');
+});
+
+it('labels a project’s needs with the prep block it is on', function () {
+    expect(GroceryBasket::projectLabel('Big batch minestrone', aDate('2026-01-12')))
+        ->toBe('Mon prep: Big batch minestrone');
 });

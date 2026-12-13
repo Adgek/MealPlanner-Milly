@@ -24,7 +24,9 @@ use Illuminate\Support\Facades\Schedule;
 |   - MM-10 ping the outside missed-post check once each shop is posted. Part of
 |           milly:post-plan's scheduled run, not a job of its own (MissedPostAlert).
 |   - MM-10 the daily mysqldump backup (milly:backup --if-due).
-|   - MM-13 the reminder times themselves
+|   - MM-13 the Slack reminders (milly:remind): what to start ahead, the shop, the
+|           prep block and tonight's dinner. Every minute, deciding for itself from
+|           Settings, like the post; each reminder is sent once (ReminderPost).
 |
 | Read the times from Settings (MM-4) rather than hard-coding them, and prefer
 | Schedule::command(...) over closures so each job can be tested on its own.
@@ -57,3 +59,14 @@ Schedule::command('milly:backup --if-due')
     ->everyFifteenMinutes()
     ->withoutOverlapping(30)
     ->appendOutputTo(storage_path('logs/backup.log'));
+
+// The Slack reminders (MM-13): the prep to start ahead, the shop, the prep block and
+// tonight's dinner. Every minute, and it decides for itself what is due, from the
+// times on the Settings page, as milly:post-plan does: a change there takes effect on
+// the next minute, and a reminder the machine was off for goes out late, never early.
+// Each is sent once (reminder_posts). Its own command and its own lock, so a post
+// waiting on Slack does not hold a reminder up, nor the other way round.
+Schedule::command('milly:remind')
+    ->everyMinute()
+    ->withoutOverlapping(5)
+    ->appendOutputTo(storage_path('logs/remind.log'));

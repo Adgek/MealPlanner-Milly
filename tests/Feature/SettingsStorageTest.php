@@ -71,12 +71,19 @@ it('offers a typed default for every starting setting', function () {
         'dinner_time',
         'plan_post_time',
         'daily_dinner_reminder_time',
+        'prep_reminder_time',
         'raw_split_fridge_life_days',
         'low_freezer_stash_portions',
         'variety_lookback_days',
         'partner_solo_effort_cap',
         'freezer_meals_on_solo_or_chaos_nights_only',
         'store_section_order',
+        // MM-25: what a new freezer meal's thaw time starts at.
+        'default_thaw_lead_time_hours',
+        // MM-27: how strongly the picker prefers a raw split (MM-11's constant).
+        'raw_split_preference',
+        // MM-31: the Slack channel, empty for "the one in .env".
+        'slack_channel',
     ]);
 });
 
@@ -88,6 +95,7 @@ it('reads the starting settings without any rows in the table', function () {
         ->and(HouseholdSettings::dinnerTime())->toBe('18:00')
         ->and(HouseholdSettings::planPostTime())->toBe('19:00')
         ->and(HouseholdSettings::dailyDinnerReminderTime())->toBe('15:00')
+        ->and(HouseholdSettings::prepReminderTime())->toBe('08:00')
         ->and(HouseholdSettings::rawSplitFridgeLifeDays())->toBe(2)
         ->and(HouseholdSettings::lowFreezerStashPortions())->toBe(2)
         ->and(HouseholdSettings::varietyLookbackDays())->toBe(21)
@@ -95,7 +103,11 @@ it('reads the starting settings without any rows in the table', function () {
         ->and(HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly())->toBeTrue()
         // Empty until the household writes their walk round the store down: the
         // grocery list is alphabetical by section in the meantime (MM-7).
-        ->and(HouseholdSettings::storeSectionOrder())->toBe([]);
+        ->and(HouseholdSettings::storeSectionOrder())->toBe([])
+        // A day out of the freezer: the thaw reminder the night before (MM-13).
+        ->and(HouseholdSettings::defaultThawLeadTimeHours())->toBe(24)
+        // Ten times the tickets, as MM-11 measured it.
+        ->and(HouseholdSettings::rawSplitPreference())->toBe(10);
 });
 
 it('reads the two shopping windows as weekdays and times', function () {

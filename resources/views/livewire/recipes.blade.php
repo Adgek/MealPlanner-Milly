@@ -23,9 +23,11 @@
         </x-button>
     </div>
 
+    <livewire:recipe-upload />
+
     <x-settings-section
         title="In the vault"
-        description="These are the recipes the picker can choose for a night. {{ $vault->count() }} of them."
+        :description="$vaultDescription"
     >
         @forelse ($vault as $recipe)
             <article wire:key="recipe-{{ $recipe->id }}" class="rounded-lg border border-stone-200 p-3">
@@ -46,6 +48,12 @@
                         &middot; no kid off-ramp yet
                     @endunless
                 </p>
+
+                @if ($recipe->isWaitingToBeChecked())
+                    <p class="mt-2 rounded-md bg-amber-50 px-2 py-1 text-sm text-amber-900">
+                        To check: {{ \App\Vault\RecipeFile\RecipeFileSaved::fieldList($recipe->to_check) }}. Not planned until you save it.
+                    </p>
+                @endif
 
                 <div class="mt-3 flex flex-col gap-2 sm:flex-row">
                     <x-button as="a" href="{{ route('recipes.edit', $recipe) }}" wire:navigate>

@@ -54,6 +54,26 @@ final class DueAhead
     }
 
     /**
+     * Has the moment to start by gone by? Not on the minute itself: at 6:00 pm a
+     * 6:00 pm start is on time. One rule for the tablet and Slack (MM-27).
+     */
+    public function isOverdueAt(DateTimeInterface $now): bool
+    {
+        return $this->startBy->lessThan($now);
+    }
+
+    /**
+     * "Start by 6:00 pm", or once that has gone by, "Overdue: it should have
+     * started by 6:00 pm": the prep reminder's words (MM-13), on the tablet too.
+     */
+    public function startLabelAt(DateTimeInterface $now): string
+    {
+        return $this->isOverdueAt($now)
+            ? 'Overdue: it should have started by '.$this->startBy->format('g:i a')
+            : $this->startByLabel();
+    }
+
+    /**
      * Which dinner it is for, from where today stands: "for Chili tomorrow",
      * "for Beef Bulgogi tonight", "for Chili on Fri 16 Jan". A thaw names the
      * meal already, so it says "for dinner tomorrow".

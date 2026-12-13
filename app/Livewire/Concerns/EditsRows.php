@@ -2,6 +2,9 @@
 
 namespace App\Livewire\Concerns;
 
+use App\Support\ListedOnce;
+use Closure;
+
 /**
  * The shape the short lists are edited in (MM-15): the bulk ingredients, the
  * freezer stash, the kid backup foods.
@@ -95,6 +98,30 @@ trait EditsRows
         ));
 
         $this->removing = null;
+    }
+
+    /**
+     * The validation rule for a row's name: no other row on the form has it.
+     *
+     * Two new rows of the same name would both pass the `unique` rule — neither
+     * is in the database yet — and then collide on the index halfway through
+     * saving. The comparison is ListedOnce's, which reads names the way the
+     * column does (MM-25: one rule, where the three editors each had a copy).
+     */
+    protected function notListedTwice(): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail): void {
+            $row = (int) explode('.', $attribute)[1];
+
+            $names = array_map(
+                fn (mixed $row): mixed => is_array($row) ? ($row['name'] ?? null) : null,
+                $this->rows,
+            );
+
+            if (ListedOnce::isRepeated($names, $row)) {
+                $fail(ListedOnce::MESSAGE);
+            }
+        };
     }
 
     /**

@@ -7,6 +7,7 @@ use Database\Factories\KitchenProjectFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Carbon;
 
@@ -47,8 +48,11 @@ class KitchenProject extends Model
     protected static function booted(): void
     {
         // Ingredients are polymorphic, so there is no foreign key for MySQL to
-        // cascade. See the same note on Recipe.
-        static::deleting(fn (self $project) => $project->ingredients()->delete());
+        // cascade. See the same note on Recipe, which is also why this returns
+        // nothing: a returned count would halt the event for later listeners.
+        static::deleting(function (self $project): void {
+            $project->ingredients()->delete();
+        });
     }
 
     /**
@@ -76,6 +80,16 @@ class KitchenProject extends Model
     public function producesFreezerItem(): BelongsTo
     {
         return $this->belongsTo(FreezerItem::class, 'produces_freezer_item_id');
+    }
+
+    /**
+     * Where it has been put on a prep block (MM-12), one row per plan.
+     *
+     * @return HasMany<PlanProject, $this>
+     */
+    public function placements(): HasMany
+    {
+        return $this->hasMany(PlanProject::class);
     }
 
     /**

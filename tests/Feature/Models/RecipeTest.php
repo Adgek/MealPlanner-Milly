@@ -79,8 +79,7 @@ it('reads back its prep steps in order', function () {
     $steps = $recipe->refresh()->prepSteps;
 
     expect($steps->pluck('description')->all())->toBe(['Soak the beans', 'Dice the onions'])
-        ->and($steps->first()->isAheadOfTheDay())->toBeTrue()
-        ->and($steps->last()->isAheadOfTheDay())->toBeFalse();
+        ->and($steps->pluck('lead_time_hours')->all())->toBe([24, 0]);
 });
 
 it('shares a bulk ingredient with another recipe', function () {
@@ -130,9 +129,53 @@ it('takes its ingredients and prep steps with it when deleted', function () {
         ->and(BulkIngredient::count())->toBe(1);
 });
 
+it('lets every later deleting listener run after its own clean-up (MM-25)', function (int $ingredients) {
+    // Eloquent stops a halting event at the first listener that returns
+    // anything but null. The clean-up used to return the delete count, so a
+    // listener added after it never ran — with no ingredients as well, since
+    // a count of 0 is not null either.
+    $recipe = Recipe::factory()->withIngredients($ingredients)->create();
+    $seen = [];
+
+    Recipe::deleting(function (Recipe $deleting) use (&$seen): void {
+        $seen[] = $deleting->name;
+    });
+
+    $recipe->delete();
+
+    expect($seen)->toBe([$recipe->name])
+        ->and(Ingredient::count())->toBe(0)
+        ->and(Recipe::count())->toBe(0);
+})->with(['with ingredients' => 2, 'with none' => 0]);
+
 it('builds a partner solo-night recipe from the factory', function () {
     $recipe = Recipe::factory()->partnerSolo()->create();
 
     expect($recipe->cookable_by)->toBe(CookableBy::Partner)
         ->and($recipe->effort_tier)->toBe(EffortTier::Chaos15);
+});
+
+it('stores nothing left to check as null, so the picker and the page agree (MM-29 review)', function () {
+    $recipe = Recipe::factory()->toCheck([])->create();
+
+    expect($recipe->fresh()->getRawOriginal('to_check'))->toBeNull()
+        ->and($recipe->fresh()->isWaitingToBeChecked())->toBeFalse()
+        ->and(Recipe::query()->checked()->pluck('id')->all())->toContain($recipe->id);
+});
+
+it('reads a stored empty list as nothing to check, in the query as on the model', function () {
+    $recipe = Recipe::factory()->create();
+    DB::table('recipes')->where('id', $recipe->id)->update(['to_check' => '[]']);
+
+    expect($recipe->fresh()->isWaitingToBeChecked())->toBeFalse()
+        ->and(Recipe::query()->checked()->pluck('id')->all())->toContain($recipe->id);
+});
+
+it('has factory states for a file\'s recipe', function () {
+    $recipe = Recipe::factory()->toCheck(['cookable_by'])->fromSource('YouTube: x')->create();
+    $row = Ingredient::factory()->guessed()->for($recipe, 'ingredientable')->create();
+
+    expect($recipe->to_check)->toBe(['cookable_by'])
+        ->and($recipe->source)->toBe('YouTube: x')
+        ->and($row->quantity_guessed)->toBeTrue();
 });

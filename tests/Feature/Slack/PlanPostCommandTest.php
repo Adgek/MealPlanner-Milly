@@ -166,6 +166,32 @@ it('says so when the token is missing altogether', function () {
         ->and($output)->toContain('SLACK_BOT_USER_OAUTH_TOKEN is not set in .env');
 });
 
+it('posts to the channel saved on the Settings page, not the one in .env (MM-31)', function () {
+    postPlanVault();
+    HouseholdSettings::set(HouseholdSettings::KEY_SLACK_CHANNEL, '#dinner-crew');
+
+    [$status, $output] = postPlanRun('--now');
+
+    expect($status)->toBe(0)
+        ->and($output)->toContain('Posted the plan for the shop on Sun 11 Jan to #dinner-crew');
+
+    Http::assertSent(fn (Request $request) => $request->url() === SlackBot::ENDPOINT
+        && $request['channel'] === '#dinner-crew');
+});
+
+it('refuses, and plans nothing, with no channel on the Settings page or in .env (MM-31)', function () {
+    postPlanVault();
+    config(['services.slack.notifications.channel' => '']);
+
+    [$status, $output] = postPlanRun('--now');
+
+    expect($status)->toBe(1)
+        ->and($output)->toContain('No Slack channel is set. Name the household channel on the Settings page');
+
+    Http::assertNothingSent();
+    expect(Plan::count())->toBe(0);
+});
+
 it('gives the claim back when Slack refuses, so the shop can be sent again', function () {
     postPlanVault();
     postPlanSlackAnswers(['ok' => false, 'error' => 'not_in_channel']);
@@ -192,7 +218,7 @@ it('keeps the claim when Slack never answers, so nothing is sent twice on a gues
     postPlanVault();
 
     $attempts = 0;
-    Http::swap(new Factory);
+    Http::swap((new Factory)->preventStrayRequests());
     Http::fake([
         SlackBot::ENDPOINT => function () use (&$attempts) {
             $attempts++;

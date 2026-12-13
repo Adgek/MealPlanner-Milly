@@ -1,5 +1,6 @@
 <?php
 
+use App\Kitchen\ProjectException;
 use App\Models\FreezerItem;
 use App\Models\PlanNight;
 use App\Planning\Exceptions\PlanningException;
@@ -96,4 +97,17 @@ it('treats a deadlock as a lock conflict, so both phones get the same sentence (
     expect(Refusal::isLockConflict($deadlock))->toBeTrue()
         ->and(Refusal::of($deadlock))->toContain('Both phones were changing the plan')
         ->and(Refusal::listNotMade($deadlock))->toContain('being made again just then');
+});
+
+it('passes a kitchen project’s refusal on in words: done twice from two phones (MM-12)', function () {
+    $refusal = Refusal::of(ProjectException::alreadyDone('Big batch minestrone', CarbonImmutable::parse('2026-01-12')));
+
+    expect($refusal)->toBe(
+        'Nothing changed. Big batch minestrone was already marked done on Mon 12 Jan, '
+        .'so its portions are in the freezer count once.'
+    );
+
+    // A project that stocks the fridge has no portions to speak of.
+    expect(Refusal::of(ProjectException::alreadyDone('Fresh hummus', CarbonImmutable::parse('2026-01-12'), fillsTheFreezer: false)))
+        ->toBe('Nothing changed. Fresh hummus was already marked done on Mon 12 Jan.');
 });

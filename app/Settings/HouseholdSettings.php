@@ -7,6 +7,8 @@ use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\Weekday;
 use App\Models\Setting;
+use App\Planning\PlanningRules;
+use App\Slack\SlackChannel;
 use Closure;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
@@ -40,6 +42,8 @@ class HouseholdSettings
 
     public const KEY_DAILY_DINNER_REMINDER_TIME = 'daily_dinner_reminder_time';
 
+    public const KEY_PREP_REMINDER_TIME = 'prep_reminder_time';
+
     public const KEY_RAW_SPLIT_FRIDGE_LIFE_DAYS = 'raw_split_fridge_life_days';
 
     public const KEY_LOW_FREEZER_STASH_PORTIONS = 'low_freezer_stash_portions';
@@ -51,6 +55,12 @@ class HouseholdSettings
     public const KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY = 'freezer_meals_on_solo_or_chaos_nights_only';
 
     public const KEY_STORE_SECTION_ORDER = 'store_section_order';
+
+    public const KEY_DEFAULT_THAW_LEAD_TIME_HOURS = 'default_thaw_lead_time_hours';
+
+    public const KEY_RAW_SPLIT_PREFERENCE = 'raw_split_preference';
+
+    public const KEY_SLACK_CHANNEL = 'slack_channel';
 
     /**
      * The starting settings from docs/decisions.md, with their defaults.
@@ -97,6 +107,12 @@ class HouseholdSettings
 
             self::KEY_DAILY_DINNER_REMINDER_TIME => '15:00',
 
+            // 8:00 am: the Slack reminder of what to start ahead (MM-13). It lists
+            // every soak, marinade and thaw that starts from then until the same
+            // time tomorrow, so "soak the beans by 6:00 pm for tomorrow's chili"
+            // arrives in the morning of the day it has to be done.
+            self::KEY_PREP_REMINDER_TIME => '08:00',
+
             // How long the raw second half of a bulk pack keeps, for a bulk
             // ingredient that doesn't record its own fridge life.
             self::KEY_RAW_SPLIT_FRIDGE_LIFE_DAYS => 2,
@@ -127,6 +143,29 @@ class HouseholdSettings
             // Empty to begin with, because nobody can guess a store's layout —
             // then the list is alphabetical, with the odds and ends last.
             self::KEY_STORE_SECTION_ORDER => [],
+
+            // The thaw time a new freezer meal starts with on the Kitchen page,
+            // in hours (MM-25; it was a 24 written into the page). A day: out of
+            // the freezer the evening before, which is the thaw reminder MM-13
+            // sends. Each freezer meal keeps its own `thaw_lead_time_hours`, so
+            // this only pre-fills a row that does not exist yet.
+            self::KEY_DEFAULT_THAW_LEAD_TIME_HOURS => 24,
+
+            // How strongly the picker prefers a dinner that splits a bulk pack with
+            // one already on the window, inside its fridge life (MM-11): that many
+            // times its tickets. Ten was MM-11's constant, measured there: a pair
+            // about 77% of the time against three dinners never cooked, while a
+            // partner eaten last night still loses to variety. 1 means no
+            // preference (MM-27). The fridge life is not this dial: a second half
+            // past it is left out while anything else fits, whatever this says.
+            self::KEY_RAW_SPLIT_PREFERENCE => PlanningRules::STARTING_RAW_SPLIT_PREFERENCE,
+
+            // The Slack channel the plan and the reminders go to (MM-31). Empty
+            // means the one in .env, SLACK_BOT_USER_DEFAULT_CHANNEL, for as long as
+            // it stays empty: a household already posting keeps posting where it did
+            // until it names another here. The bot token is not a setting: it stays
+            // in .env.
+            self::KEY_SLACK_CHANNEL => '',
         ];
     }
 
@@ -271,6 +310,14 @@ class HouseholdSettings
     }
 
     /**
+     * When the daily "what to start ahead" reminder goes out, as "HH:MM" (MM-13).
+     */
+    public static function prepReminderTime(): string
+    {
+        return (string) self::get(self::KEY_PREP_REMINDER_TIME);
+    }
+
+    /**
      * The shopping windows, as a list of ['weekday' => Weekday, 'time' => 'HH:MM'],
      * in weekday order: Monday first, Sunday last.
      *
@@ -337,6 +384,24 @@ class HouseholdSettings
     }
 
     /**
+     * The thaw time, in hours, a new freezer meal starts with (MM-25). Only a
+     * pre-fill: a freezer meal's own thaw time is what the reminders read.
+     */
+    public static function defaultThawLeadTimeHours(): int
+    {
+        return (int) self::get(self::KEY_DEFAULT_THAW_LEAD_TIME_HOURS);
+    }
+
+    /**
+     * How many times its tickets the picker gives a dinner that would split a bulk
+     * pack inside its fridge life (MM-11, a setting since MM-27). 1 is no preference.
+     */
+    public static function rawSplitPreference(): int
+    {
+        return (int) self::get(self::KEY_RAW_SPLIT_PREFERENCE);
+    }
+
+    /**
      * How many days back "cooked recently" reaches, for the picker's variety rule.
      */
     public static function varietyLookbackDays(): int
@@ -381,6 +446,38 @@ class HouseholdSettings
     }
 
     /**
+     * The Slack channel every post goes to (MM-31): the one saved on the Settings
+     * page, or, while none is, SLACK_BOT_USER_DEFAULT_CHANNEL from .env. Empty when
+     * neither names one, which SlackBot refuses in words.
+     */
+    public static function slackChannel(): string
+    {
+        return self::savedSlackChannel() ?: self::slackChannelFromEnv();
+    }
+
+    /**
+     * The channel saved on the Settings page, or "" when none is, which means the
+     * one in .env. The page shows this, so an empty field stays empty and keeps
+     * following .env however often the page is saved (MM-31 review, B2).
+     */
+    public static function savedSlackChannel(): string
+    {
+        $stored = self::get(self::KEY_SLACK_CHANNEL);
+
+        return SlackChannel::tidy(is_string($stored) ? $stored : '');
+    }
+
+    /**
+     * The channel in .env, which is only the starting point now (MM-31).
+     */
+    public static function slackChannelFromEnv(): string
+    {
+        $fromEnv = config('services.slack.notifications.channel');
+
+        return SlackChannel::tidy(is_string($fromEnv) ? $fromEnv : '');
+    }
+
+    /**
      * Turn one of the stored "HH:MM" settings into an instant on a given date,
      * in the household time zone.
      *
@@ -396,16 +493,6 @@ class HouseholdSettings
      */
     public static function at(string $time, DateTimeInterface $date): Carbon
     {
-        [$hour, $minute] = array_pad(explode(':', $time, 2), 2, '0');
-
-        return Carbon::create(
-            (int) $date->format('Y'),
-            (int) $date->format('n'),
-            (int) $date->format('j'),
-            (int) $hour,
-            (int) $minute,
-            0,
-            self::timeZone(),
-        );
+        return Carbon::instance(TimeOfDay::on($time, $date, self::timeZone()));
     }
 }

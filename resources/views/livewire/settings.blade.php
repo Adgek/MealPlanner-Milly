@@ -169,6 +169,7 @@
         </x-settings-section>
 
         <x-settings-section
+            id="when-things-happen"
             title="When things happen"
             description="Every time on this page is a time on the kitchen clock. The app stores instants in UTC and renders them in the zone below, so these stay right across a time change."
         >
@@ -180,7 +181,7 @@
                 hint="The clock the household reads, and the one the reminders fire on."
             />
 
-            <div class="grid gap-4 sm:grid-cols-3">
+            <div class="grid gap-4 sm:grid-cols-2">
                 <x-form.input
                     field="dinnerTime"
                     label="Dinner"
@@ -202,9 +203,100 @@
                     label="Daily reminder"
                     type="time"
                     :value="$dailyDinnerReminderTime"
-                    hint="Tonight's dinner, who is cooking, and the kid off-ramp."
+                    hint="Tonight's dinner, who is cooking, and the kid off-ramp, in Slack. Sent until dinner time."
+                />
+
+                <x-form.input
+                    field="prepReminderTime"
+                    label="Prep reminder"
+                    type="time"
+                    :value="$prepReminderTime"
+                    hint="What to start ahead — soak, marinate, thaw — in Slack, up to this time the next day. Each start is said once, and late rather than never if this time moves past it."
                 />
             </div>
+        </x-settings-section>
+
+        {{-- MM-31: is Slack working, where it posts, and a test post. The token stays in .env. --}}
+        <x-settings-section
+            id="slack"
+            title="Slack"
+            description="The plan and the reminders go to the household's Slack channel. The bot token that lets the app post lives in .env on the machine, not here, and this page never shows it."
+        >
+            @php($slack = $this->slackConnection())
+
+            <div
+                role="status"
+                aria-live="polite"
+                @if ($slack === null) wire:init="checkSlack" @endif
+                @class([
+                    'rounded-lg border px-4 py-3 text-sm',
+                    'border-stone-200 bg-stone-50 text-stone-700' => $slack === null,
+                    'border-emerald-200 bg-emerald-50 text-emerald-900' => $slack?->connected(),
+                    'border-amber-200 bg-amber-50 text-amber-950' => $slack !== null && ! $slack->connected(),
+                ])
+            >
+                @if ($slack === null)
+                    <p wire:loading.remove wire:target="checkSlack">The connection has not been checked yet.</p>
+                    <p wire:loading wire:target="checkSlack">Asking Slack…</p>
+                @else
+                    <p class="font-medium">{{ $slack->headline }}</p>
+
+                    @if ($slack->fix)
+                        <p class="mt-1">{{ $slack->fix }}</p>
+                    @endif
+
+                    @if ($slack->envLine)
+                        <code class="mt-2 block overflow-x-auto rounded bg-white px-2 py-1 font-mono text-sm text-stone-900 ring-1 ring-stone-200">{{ $slack->envLine }}</code>
+                    @endif
+
+                    @if ($slack->channelNote)
+                        <p class="mt-1">{{ $slack->channelNote }}</p>
+                    @endif
+                @endif
+            </div>
+
+            <x-button wire:click="checkSlack" wire:loading.attr="disabled" wire:target="checkSlack">
+                <span wire:loading.remove wire:target="checkSlack">Check connection</span>
+                <span wire:loading wire:target="checkSlack">Checking…</span>
+            </x-button>
+
+            <x-form.input
+                field="slackChannel"
+                label="Channel"
+                :value="$slackChannel"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+:placeholder="$this->slackChannelPlaceholder()"
+                :hint="$this->slackChannelHint()"
+            />
+
+            <div class="space-y-2">
+                <x-button wire:click="sendSlackTestPost" wire:loading.attr="disabled" wire:target="sendSlackTestPost">
+                    <span wire:loading.remove wire:target="sendSlackTestPost">Send a test post</span>
+                    <span wire:loading wire:target="sendSlackTestPost">Sending…</span>
+                </x-button>
+
+                @if ($slackTestPost)
+                    <p
+                        role="status"
+                        @class([
+                            'text-sm',
+                            'text-emerald-800' => $slackTestPost['ok'],
+                            'text-red-700' => ! $slackTestPost['ok'],
+                        ])
+                    >{{ $slackTestPost['message'] }}</p>
+                @endif
+
+                <p class="text-xs text-stone-500">
+                    Posts a short message to the saved channel, so you can see it land. It does not use up a plan post or a reminder.
+                </p>
+            </div>
+
+            <p class="text-sm text-stone-600">
+                When Slack hears from the app: {{ $this->slackTimings() }}
+                <a href="#when-things-happen" class="font-medium text-stone-900 underline underline-offset-2">Change the times under When things happen</a>.
+            </p>
         </x-settings-section>
 
         <x-settings-section
@@ -237,6 +329,20 @@
                 />
             </div>
 
+            <div class="grid gap-4 sm:grid-cols-2">
+                <x-form.input
+                    field="rawSplitPreference"
+                    label="Prefer dinners that share a bulk pack (times as likely)"
+                    type="number"
+                    inputmode="numeric"
+                    :min="\App\Planning\PlanningRules::LEAST_RAW_SPLIT_PREFERENCE"
+                    :max="\App\Planning\PlanningRules::MOST_RAW_SPLIT_PREFERENCE"
+                    step="1"
+                    :value="$rawSplitPreference"
+                    hint="A dinner that would split a bulk pack with another on the same shop, while the raw half still keeps, gets this many times its usual chance. 1 means no preference. Whatever this says, a second half that would be past its fridge life is left out while anything else fits."
+                />
+            </div>
+
             <x-form.checkbox
                 field="freezerMealsOnSoloOrChaosNightsOnly"
                 :label="'Keep freezer meals for '.$this->partnerName().'’s solo nights and 15-minute nights'"
@@ -255,8 +361,8 @@
                     label="Raw-split fridge life (days)"
                     type="number"
                     inputmode="numeric"
-                    min="1"
-                    max="14"
+                    :min="\App\Planning\BulkPack::SHORTEST_FRIDGE_LIFE_DAYS"
+                    :max="\App\Planning\BulkPack::LONGEST_FRIDGE_LIFE_DAYS"
                     step="1"
                     :value="$rawSplitFridgeLifeDays"
                     hint="How long the raw second half of a bulk pack keeps, counted from the shop. Past that, the plan says freeze it. An ingredient that records its own fridge life wins."
@@ -271,14 +377,26 @@
                     max="99"
                     step="1"
                     :value="$lowFreezerStashPortions"
-                    hint="Warn when the 80%-prepped stash drops to this many portions. Zero means never warn."
+                    hint="Flag a freezer meal as low when it drops to this many portions, and put the kitchen project that makes it on the next prep block that is planned. Zero means never."
+                />
+
+                <x-form.input
+                    field="defaultThawLeadTimeHours"
+                    label="Thaw time for a new freezer meal (hours)"
+                    type="number"
+                    inputmode="numeric"
+                    min="0"
+                    :max="\App\Reminders\AheadOfDinner::LONGEST_LEAD_HOURS"
+                    step="1"
+                    :value="$defaultThawLeadTimeHours"
+                    hint="What a new freezer meal on the Kitchen page starts with. Each meal keeps its own thaw time, so changing this changes none of them. 0 means it goes straight in the pot."
                 />
             </div>
         </x-settings-section>
 
         <x-settings-section
             title="Your walk round the store"
-            description="The grocery list’s sections in the order you meet them. A section you leave out still appears on the list, after these, A to Z."
+            description="The grocery list’s sections in the order you meet them. A section you leave out still appears on the list, after these, A to Z. “Check you have” is always last."
         >
             <p class="text-sm text-stone-600">
                 Right now: <span class="font-medium text-stone-900">{{ $this->storeWalkSummary() }}</span>
@@ -352,7 +470,7 @@
                 <div class="rounded-lg bg-stone-50 p-3">
                     <p class="text-sm text-stone-700">
                         <span class="font-medium">Not on your walk yet.</span>
-                        Your recipes use these, so the list shows them after your walk, A to Z. Tap one to put it at the end.
+                        Your recipes and kitchen projects use these, so the list shows them after your walk, A to Z. Tap one to put it at the end.
                     </p>
 
                     <div class="mt-3 flex flex-wrap gap-2">

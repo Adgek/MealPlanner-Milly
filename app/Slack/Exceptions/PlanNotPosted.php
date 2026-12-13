@@ -7,6 +7,7 @@ use Throwable;
 
 /**
  * Nothing of the post reached the channel, so it may be sent again (MM-9).
+ * SlackBot throws it for every post, MM-13's reminders included; the name is MM-9's.
  *
  * Thrown when Slack answered that it did not post, or when the connection to Slack
  * was never made. The claim on the shop is given back, so the next run sends it.

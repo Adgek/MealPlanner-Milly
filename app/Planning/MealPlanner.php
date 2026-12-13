@@ -6,6 +6,8 @@ use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\NightSelection;
 use App\Grocery\GroceryListBuilder;
+use App\Kitchen\KitchenProjects;
+use App\Kitchen\ProjectCard;
 use App\Models\FreezerItem;
 use App\Models\MealHistoryEntry;
 use App\Models\Plan;
@@ -67,6 +69,7 @@ final class MealPlanner
         private readonly ?WeeklyCookSchedule $schedule = null,
         private readonly ?WindowPicker $picker = null,
         private readonly ?GroceryListBuilder $groceries = null,
+        private readonly ?KitchenProjects $kitchen = null,
     ) {}
 
     // -----------------------------------------------------------------
@@ -136,6 +139,12 @@ final class MealPlanner
      * "Still open" includes a night nothing fitted (PlanNight::needsPicking()):
      * its stored reason is advice, and taking the advice has to be enough.
      *
+     * The kitchen projects due by the window's prep block are put on it in the
+     * same transaction (MM-12, KitchenProjects::placeOn()): "once the meals and any
+     * due Kitchen Projects for the window are set" (AppPlan.md), the list is made.
+     * Called again for a plan already out, it adds a project that has come due
+     * since and takes off one that is not due any more; one already done stays.
+     *
      * Meal history is caught up first: variety is measured against what we
      * actually ate, and nothing else in the app does that yet. It is caught up
      * inside the plan's own transaction (MM-21), so a plan that fails to save
@@ -156,7 +165,13 @@ final class MealPlanner
             $this->syncNightsWith($plan, $window);
             $this->fillNights($plan, $seed, $replan);
 
-            return [$plan, $gaveNightsUp];
+            // The due kitchen projects go on the window's prep block as part of
+            // the plan (MM-12), after the dinners, so a plan that spends the stash
+            // down to the warning level puts the project that restocks it on its
+            // own block. A plan that gave its block up needs its list made again.
+            $gaveBlockUp = $this->kitchen()->placeOn($plan, $window);
+
+            return [$plan, [...$gaveNightsUp, ...$gaveBlockUp]];
         });
 
         $this->keepGroceriesInStep($plan, ...$gaveNightsUp);
@@ -177,10 +192,24 @@ final class MealPlanner
      */
     public function previewWindow(?ShoppingWindow $window = null, ?int $seed = null, bool $replan = false): array
     {
+        return $this->previewWindowAndBlock($window, $seed, $replan)[0];
+    }
+
+    /**
+     * The same preview, with the kitchen projects the plan would put on its prep
+     * block (MM-12), so a dry run can show them too. Both are plain values, so
+     * they outlive the rollback.
+     *
+     * @return array{0: array<int, Pick>, 1: array<int, ProjectCard>}
+     */
+    public function previewWindowAndBlock(?ShoppingWindow $window = null, ?int $seed = null, bool $replan = false): array
+    {
         DB::beginTransaction();
 
         try {
-            return $this->picksFor($this->planWindow($window, $seed, $replan));
+            $plan = $this->planWindow($window, $seed, $replan);
+
+            return [$this->picksFor($plan), $this->kitchen()->onPlan($plan)->all()];
         } finally {
             DB::rollBack();
         }
@@ -243,6 +272,21 @@ final class MealPlanner
     }
 
     /**
+     * One saved night as a pick, without its window: the meal, the cook and the
+     * time the rules allow (MM-20), but no raw-split note (MM-11).
+     *
+     * For a caller that wants mealKey(), describe() or timeLabel() — the sentences
+     * /plan says after a change — and never explain(). pickFor() reads the night's
+     * whole window for the split note; asked two or three times per click, that
+     * was the window read two or three times over for words that never print it
+     * (MM-27).
+     */
+    public function nightPick(PlanNight $night): Pick
+    {
+        return Pick::fromPlanNight($night, $this->nightPicker()->rules());
+    }
+
+    /**
      * The raw splits on a saved window (MM-11): which dinners share a bulk pack, and
      * whether the raw half keeps for the second, counted from the plan's shopping
      * day.
@@ -273,6 +317,19 @@ final class MealPlanner
      * belong to, keyed "YYYY-MM-DD" (MM-11). For a reader that shows nights rather
      * than a window — MM-14's dashboard — so it says the same as `/plan`.
      *
+     * @param  iterable<PlanNight>  $nights
+     * @return array<string, string>
+     */
+    public function splitNotesFor(iterable $nights): array
+    {
+        return RawSplitPairing::notesByDate($this->splitsAcross($nights));
+    }
+
+    /**
+     * The raw splits of the windows any saved nights belong to (MM-11), across
+     * however many plans that is: what splitNotesFor() words, and what MM-27's
+     * thaw-the-frozen-half task is made from (PrepReminders), from one read.
+     *
      * A fixed number of reads whatever the data: one to ask whether any of these
      * nights' recipes has a pack at all, which is where a board with no bulk-pack
      * dinner on it stops, and then four for the windows — their plans, the plans'
@@ -280,9 +337,9 @@ final class MealPlanner
      * `plan_id`, `selection` and `recipe_id`.
      *
      * @param  iterable<PlanNight>  $nights
-     * @return array<string, string>
+     * @return array<int, RawSplit>
      */
-    public function splitNotesFor(iterable $nights): array
+    public function splitsAcross(iterable $nights): array
     {
         $planIds = [];
         $recipeIds = [];
@@ -313,7 +370,7 @@ final class MealPlanner
             array_push($splits, ...$this->splitsOfLoaded($plan));
         }
 
-        return RawSplitPairing::notesByDate($splits);
+        return $splits;
     }
 
     // -----------------------------------------------------------------
@@ -722,6 +779,15 @@ final class MealPlanner
     }
 
     /**
+     * The kitchen projects and the stash (MM-12): what goes on a window's prep
+     * block when it is planned.
+     */
+    public function kitchen(): KitchenProjects
+    {
+        return $this->kitchen ?? new KitchenProjects;
+    }
+
+    /**
      * The grocery list, which this planner keeps in step with the plan (MM-7).
      *
      * It is handed this planner, so the list reads the window through the same
@@ -932,7 +998,7 @@ final class MealPlanner
      */
     private function fillNights(Plan $plan, ?int $seed, bool $replan): void
     {
-        $nights = $plan->nights()->get();
+        $nights = $plan->nights()->with('recipe.bulkIngredients')->get();
 
         $toRoll = $nights->filter(
             fn (PlanNight $night) => ! $night->is_locked
@@ -946,8 +1012,8 @@ final class MealPlanner
         }
 
         $rules = $this->nightPicker()->rules();
-        $keep = $nights
-            ->reject(fn (PlanNight $night) => in_array($night->getKey(), $rollingIds, true))
+        $kept = $nights->reject(fn (PlanNight $night) => in_array($night->getKey(), $rollingIds, true));
+        $keep = $kept
             ->map(fn (PlanNight $night) => Pick::fromPlanNight($night, $rules))
             ->values()
             ->all();
@@ -958,8 +1024,10 @@ final class MealPlanner
             random: SeededRandom::fromSeed($seed),
             keep: $keep,
             // The draw prefers dinners that split a bulk pack inside its fridge
-            // life, counted from this shop (MM-11).
+            // life, counted from this shop (MM-11), with the kept nights' recipes
+            // read from the nights, so a retired one on a lock still pairs (MM-27).
             shoppingDate: $plan->shopping_date,
+            keptMeals: $this->plannedMealsOf($kept),
         );
 
         $byDate = $toRoll->keyBy(fn (PlanNight $night) => $night->date->toDateString());
@@ -983,22 +1051,20 @@ final class MealPlanner
         $pool = $this->pool();
 
         // The other nights of the same window still hold their meals, so this roll
-        // cannot repeat one of them — and can pair with one of them (MM-11).
+        // cannot repeat one of them — and can pair with one of them (MM-11). Their
+        // recipes are read from the nights, not the pool, so a retired one a lock
+        // kept still pairs (MM-27): its beef is still bought.
         $rules = $this->nightPicker()->rules();
         $plan = $this->planOf($night);
-        $window = $plan === null ? null : new WindowMeals($plan->shopping_date);
+        $siblings = $this->siblingNightsOf($night);
 
-        foreach ($this->siblingNightsOf($night) as $sibling) {
+        foreach ($siblings as $sibling) {
             if (($key = Pick::fromPlanNight($sibling, $rules)->mealKey()) !== null) {
                 $pool->markUsed($key);
-
-                $option = $pool->option($key);
-
-                if ($window !== null && $option instanceof RecipeOption) {
-                    $window = $window->with(new PlannedMeal($sibling->date, $option));
-                }
             }
         }
+
+        $window = $plan === null ? null : new WindowMeals($plan->shopping_date, array_values($this->plannedMealsOf($siblings)));
 
         $pick = $this->nightPicker()->pick(
             $this->briefFor($night),
@@ -1214,15 +1280,29 @@ final class MealPlanner
      */
     private function splitsOfLoaded(Plan $plan): array
     {
+        return RawSplitPairing::pairs($this->plannedMealsOf($plan->nights), $plan->shopping_date);
+    }
+
+    /**
+     * The recipes on these nights as the raw-split rule reads them, packs and all,
+     * from the nights themselves: a retired recipe a lock kept is still dinner and
+     * its pack is still bought, so it pairs like any other (MM-11, MM-27). Expects
+     * `recipe.bulkIngredients` loaded. The fridge-life setting is read once, and
+     * only when a dinner has a pack.
+     *
+     * @param  iterable<PlanNight>  $nights
+     * @return array<int, PlannedMeal>
+     */
+    private function plannedMealsOf(iterable $nights): array
+    {
         $fridgeLife = null;
         $meals = [];
 
-        foreach ($plan->nights as $night) {
+        foreach ($nights as $night) {
             if ($night->selection !== NightSelection::Recipe || $night->recipe === null) {
                 continue;
             }
 
-            // Read once, and only when a dinner has a pack to keep.
             if ($fridgeLife === null && $night->recipe->bulkIngredients->isNotEmpty()) {
                 $fridgeLife = HouseholdSettings::rawSplitFridgeLifeDays();
             }
@@ -1230,7 +1310,7 @@ final class MealPlanner
             $meals[] = new PlannedMeal($night->date, RecipeOption::fromModel($night->recipe, null, $fridgeLife));
         }
 
-        return RawSplitPairing::pairs($meals, $plan->shopping_date);
+        return $meals;
     }
 
     private function mealNameOf(PlanNight $night): ?string
@@ -1246,6 +1326,7 @@ final class MealPlanner
         return PlanNight::query()
             ->where('plan_id', $night->plan_id)
             ->whereKeyNot($night->getKey())
+            ->with('recipe.bulkIngredients')
             ->get();
     }
 

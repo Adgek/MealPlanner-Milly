@@ -10,6 +10,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * One piece of upstream prep for a recipe — "soak the beans", 24 hours ahead.
  *
+ * Which day a step falls on is not the step's to say: it depends on the night and
+ * on dinner time, so it is App\Reminders\AheadOfDinner's rule (MM-14), and
+ * DueAhead::isAheadOfTheDay() answers "is it the day before". The old
+ * lead >= 24 hours shortcut that stood here was removed in MM-13.
+ *
  * @property string $description
  * @property int $lead_time_hours
  * @property int $position
@@ -34,17 +39,6 @@ class RecipePrepStep extends Model
             'lead_time_hours' => 'integer',
             'position' => 'integer',
         ];
-    }
-
-    /**
-     * Does this step happen on an earlier day than the meal itself?
-     *
-     * Anything a day or more ahead is what the upstream prep nudge in MM-13 is
-     * for; a 20-minute marinade is just part of cooking.
-     */
-    public function isAheadOfTheDay(): bool
-    {
-        return $this->lead_time_hours >= 24;
     }
 
     /**

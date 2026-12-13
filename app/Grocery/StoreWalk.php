@@ -96,6 +96,19 @@ final class StoreWalk
     }
 
     /**
+     * Is this a name the list keeps a fixed place for, so a walk that named it
+     * would change nothing (MM-27)? Only "Check you have": the pantry basics,
+     * always last (MM-7), which is what to look for at home rather than an aisle.
+     *
+     * "Other", the home of lines with no section, is not one: the walk moves it
+     * like any other aisle (GrocerySectionOrder ranks the walk first).
+     */
+    public static function hasAFixedPlace(string $name): bool
+    {
+        return MergeKey::normalise($name) === MergeKey::normalise(GrocerySection::PANTRY_BASICS);
+    }
+
+    /**
      * Is this aisle on the walk already, however it was capitalised?
      *
      * @param  array<int, string>  $walk

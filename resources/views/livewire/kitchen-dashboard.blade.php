@@ -27,6 +27,21 @@
 @endphp
 
 <div wire:poll.30s.keep-alive class="flex h-dvh flex-col gap-4 overflow-hidden px-6 py-4">
+    {{--
+        Shown by the kiosk layout's script, never by the server: after a few polls in a
+        row fail (or none succeeds for as long), the board says how old it is. A poll
+        that gets through redraws this hidden again. The time is this board's own.
+    --}}
+    <p
+        data-stale-marker
+        data-stale-after-polls="3"
+        hidden
+        role="status"
+        class="fixed inset-x-0 top-0 z-10 bg-amber-300 px-6 py-3 text-2xl font-semibold text-stone-950"
+    >
+        Last updated {{ $board->clock() }}. The app could not be reached since, so this may be out of date.
+    </p>
+
     <header class="flex items-baseline justify-between">
         <p class="text-3xl font-semibold tracking-tight text-stone-100">{{ $board->dateLine() }}</p>
         <p class="text-3xl font-semibold tabular-nums text-stone-100" data-clock>{{ $board->clock() }}</p>
@@ -52,6 +67,11 @@
                     <p class="mt-1 text-6xl font-semibold leading-tight {{ $card->nothingFits ? 'text-amber-900' : '' }}">
                         {{ $card->dinner }}
                     </p>
+
+                    {{-- A retired dinner a lock kept, labelled as /plan labels it (MM-27). --}}
+                    @if ($card->retiredLabel())
+                        <p class="mt-1 text-xl font-semibold uppercase tracking-wider text-amber-900">{{ $card->retiredLabel() }}</p>
+                    @endif
 
                     {{-- Under the household's own name for the cook (MM-4), with the time the picker allowed (MM-20). --}}
                     <p class="mt-2 text-2xl font-medium text-stone-800">
@@ -105,6 +125,9 @@
                                     <span class="min-w-0 leading-snug text-stone-300">Night off<span class="text-stone-500">{{ $night->overrideNote ? ' — '.$night->overrideNote : '' }}</span></span>
                                 @else
                                     <span class="min-w-0 font-semibold leading-snug {{ $night->nothingFits ? 'text-amber-300' : 'text-stone-50' }}">{{ $night->dinner }}</span>
+                                    @if ($night->retiredLabel())
+                                        <span class="shrink-0 text-base font-medium text-amber-300">{{ $night->retiredLabel() }}</span>
+                                    @endif
                                     <span class="ml-auto shrink-0 text-lg text-stone-400">{{ $night->cookAndTime() }}</span>
                                 @endif
                             </li>
@@ -130,10 +153,12 @@
                         @else
                             <ul class="mt-1 space-y-1.5">
                                 @foreach (array_slice($due, 0, $prepLimit) as $item)
-                                    <li>
-                                        <p class="text-2xl font-semibold leading-snug text-stone-50">{{ $item->what() }}</p>
-                                        <p class="text-lg text-stone-300">
-                                            {{ $item->startByLabel() }} · {{ $item->forWhat($board->today) }}
+                                    {{-- A start gone by is dimmed and says so, in the prep reminder's words (MM-27). --}}
+                                    @php($overdue = $item->isOverdueAt($board->now))
+                                    <li @if ($overdue) data-overdue @endif>
+                                        <p class="text-2xl font-semibold leading-snug {{ $overdue ? 'text-stone-500' : 'text-stone-50' }}">{{ $item->what() }}</p>
+                                        <p class="text-lg {{ $overdue ? 'text-stone-500' : 'text-stone-300' }}">
+                                            {{ $item->startLabelAt($board->now) }} · {{ $item->forWhat($board->today) }}
                                         </p>
                                     </li>
                                 @endforeach
@@ -172,15 +197,15 @@
 
             <div class="grid min-h-0 flex-1 grid-cols-2 gap-4">
                 {{--
-                    Read-only for now. MM-12 adds the "done" button that tops the stash
-                    up, and puts a due project on the next prep block and its
-                    ingredients on the grocery list; this is the spot for it.
+                    The kitchen projects on the next prep block (MM-12): what the plan put
+                    there, done or not, or — before its shop is planned — what planning it
+                    will put there. Still nothing to tap: "done" is on /plan.
                 --}}
                 <section aria-labelledby="projects" class="overflow-hidden rounded-2xl bg-stone-900 px-5 py-4">
-                    <h2 id="projects" class="text-lg font-semibold uppercase tracking-widest text-stone-400">Projects due</h2>
+                    <h2 id="projects" class="text-lg font-semibold uppercase tracking-widest text-stone-400">On the prep block</h2>
 
-                    @if ($board->projectsDue === [])
-                        <p class="mt-1 text-xl text-stone-500">No kitchen projects due.</p>
+                    @if ($board->prepProjects === [])
+                        <p class="mt-1 text-xl text-stone-500">Nothing due on the prep block.</p>
 
                         @if ($board->nextProject)
                             <p class="mt-1 text-base text-stone-400">
@@ -189,16 +214,22 @@
                         @endif
                     @else
                         <ul class="mt-1 space-y-1">
-                            @foreach (array_slice($board->projectsDue, 0, $projectLimit) as $project)
+                            @foreach (array_slice($board->prepProjects, 0, $projectLimit) as $project)
                                 <li>
-                                    <p class="text-xl font-semibold text-stone-50">{{ $project['name'] }}</p>
-                                    <p class="text-base text-stone-400">{{ $project['when'] }}</p>
+                                    <p class="text-xl font-semibold {{ $project['done'] ? 'text-stone-400' : 'text-stone-50' }}">{{ $project['name'] }}</p>
+                                    <p class="text-base {{ $project['done'] ? 'text-emerald-300' : 'text-stone-400' }}">{{ $project['status'] }}</p>
                                 </li>
                             @endforeach
                         </ul>
 
-                        @if (count($board->projectsDue) > $projectLimit)
-                            <p class="mt-1 text-base text-stone-400">and {{ count($board->projectsDue) - $projectLimit }} more</p>
+                        @if (count($board->prepProjects) > $projectLimit)
+                            <p class="mt-1 text-base text-stone-400">and {{ count($board->prepProjects) - $projectLimit }} more</p>
+                        @endif
+
+                        @if ($board->prepBlockUnplannedShop)
+                            <p class="mt-1 text-base text-stone-400">
+                                On the list once the {{ $board->prepBlockUnplannedShop->format('D j M') }} shop is planned.
+                            </p>
                         @endif
                     @endif
                 </section>

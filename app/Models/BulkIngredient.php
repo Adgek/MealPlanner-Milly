@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Planning\BulkPack;
 use App\Settings\HouseholdSettings;
 use Database\Factories\BulkIngredientFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -40,10 +41,12 @@ class BulkIngredient extends Model
      * ingredient doesn't record its own, which is the rule in the ticket: "if it
      * is not set, the Settings default applies". Read this rather than the column
      * when deciding whether a pairing fits in the window (MM-11).
+     *
+     * Read inside BulkPack's range, as the pairing reads it (MM-25).
      */
     public function fridgeLifeDays(): int
     {
-        return $this->fridge_life_days ?? HouseholdSettings::rawSplitFridgeLifeDays();
+        return BulkPack::keepableDays($this->fridge_life_days ?? HouseholdSettings::rawSplitFridgeLifeDays());
     }
 
     /**

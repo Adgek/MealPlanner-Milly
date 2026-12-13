@@ -65,3 +65,23 @@ it('is a plain value with a name and a fridge life', function () {
         ->and($pack->name)->toBe('Ground beef')
         ->and($pack->fridgeLifeDays)->toBe(2);
 });
+
+it('holds the one range a raw split’s fridge life can be (MM-25)', function () {
+    // A day at least, a fortnight at most: past that it is a freezer item. The
+    // Settings page, the bulk-ingredient editor and the pairing all read these.
+    expect(BulkPack::SHORTEST_FRIDGE_LIFE_DAYS)->toBe(1)
+        ->and(BulkPack::LONGEST_FRIDGE_LIFE_DAYS)->toBe(14);
+});
+
+it('reads a stored fridge life outside that range as its nearest end', function (int $stored, int $read) {
+    // Only SQL or an import can store one; the editors refuse it. The pairing
+    // then works to the same range the pages enforce, rather than keeping beef
+    // raw for a month or for no nights at all.
+    expect(BulkPack::keepableDays($stored))->toBe($read);
+})->with([
+    'none' => [0, 1],
+    'a day' => [1, 1],
+    'two days' => [2, 2],
+    'a fortnight' => [14, 14],
+    'a month' => [30, 14],
+]);

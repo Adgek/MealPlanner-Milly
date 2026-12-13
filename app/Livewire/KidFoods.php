@@ -5,7 +5,6 @@ namespace App\Livewire;
 use App\Grocery\AmountLimits;
 use App\Livewire\Concerns\EditsRows;
 use App\Models\KidBackupFood;
-use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -169,25 +168,5 @@ class KidFoods extends Component
     private function tidyAmount(float $value): string
     {
         return rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
-    }
-
-    /**
-     * Two rows of the same name would both pass the `unique` rule — neither is in
-     * the database yet — and then collide on the index halfway through saving.
-     */
-    private function notListedTwice(): Closure
-    {
-        return function (string $attribute, mixed $value, Closure $fail): void {
-            $name = mb_strtolower(trim((string) $value));
-            $index = (int) explode('.', $attribute)[1];
-
-            foreach ($this->rows as $other => $row) {
-                if ($other !== $index && mb_strtolower(trim((string) ($row['name'] ?? ''))) === $name) {
-                    $fail('That name is on the list twice.');
-
-                    return;
-                }
-            }
-        };
     }
 }

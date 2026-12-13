@@ -40,6 +40,15 @@ class IngredientFactory extends Factory
         ]);
     }
 
+    /**
+     * An amount a recipe file guessed (MM-29), flagged in the editor until the
+     * recipe is saved there.
+     */
+    public function guessed(): static
+    {
+        return $this->state(['quantity_guessed' => true]);
+    }
+
     public function named(string $name, ?float $quantity = null, ?string $unit = null): static
     {
         return $this->state(array_filter([

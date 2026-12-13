@@ -17,6 +17,19 @@ use DateTimeInterface;
  */
 final class BulkPack
 {
+    /**
+     * The range a raw split's fridge life can be, in days (MM-25: one place).
+     *
+     * At least a day, or there is no second dinner to split with; at most a
+     * fortnight, because past that it is not a raw split, it is a freezer item.
+     * The Settings default and a bulk ingredient's own value are the same
+     * quantity, so the Settings page and the bulk-ingredient editor validate
+     * against these, and fromModel() reads a stored value through them.
+     */
+    public const SHORTEST_FRIDGE_LIFE_DAYS = 1;
+
+    public const LONGEST_FRIDGE_LIFE_DAYS = 14;
+
     public function __construct(
         public readonly int $id,
         public readonly string $name,
@@ -35,8 +48,22 @@ final class BulkPack
         return new self(
             id: (int) $pack->getKey(),
             name: $pack->name,
-            fridgeLifeDays: $pack->fridge_life_days ?? $defaultFridgeLifeDays ?? $pack->fridgeLifeDays(),
+            fridgeLifeDays: self::keepableDays($pack->fridge_life_days ?? $defaultFridgeLifeDays ?? $pack->fridgeLifeDays()),
         );
+    }
+
+    /**
+     * A stored fridge life, read inside the range the pages enforce.
+     *
+     * The editors refuse anything outside it, so only SQL or an import can store
+     * one. Rather than pair beef kept raw for a month, or for no nights at all,
+     * the pairing reads it as the nearest end of the range — the same numbers the
+     * household sees refused on the page, where the stored value still shows and
+     * has to be fixed before that row saves again.
+     */
+    public static function keepableDays(int $days): int
+    {
+        return max(self::SHORTEST_FRIDGE_LIFE_DAYS, min(self::LONGEST_FRIDGE_LIFE_DAYS, $days));
     }
 
     /**

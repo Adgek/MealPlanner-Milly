@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\FreezerItem;
+use App\Models\Ingredient;
 use App\Models\KitchenProject;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
@@ -70,6 +71,23 @@ it('reads back its own ingredients', function () {
 
     expect($project->refresh()->ingredients)->toHaveCount(3);
 });
+
+it('lets every later deleting listener run after its own clean-up (MM-25)', function (int $ingredients) {
+    // The same as a recipe's: the clean-up returns nothing, so it never halts
+    // the event for a listener registered after it.
+    $project = KitchenProject::factory()->withIngredients($ingredients)->create();
+    $seen = [];
+
+    KitchenProject::deleting(function (KitchenProject $deleting) use (&$seen): void {
+        $seen[] = $deleting->name;
+    });
+
+    $project->delete();
+
+    expect($seen)->toBe([$project->name])
+        ->and(Ingredient::count())->toBe(0)
+        ->and(KitchenProject::count())->toBe(0);
+})->with(['with ingredients' => 3, 'with none' => 0]);
 
 it('keeps the freezer item when the project that made it goes away', function () {
     $soup = FreezerItem::factory()->create();

@@ -20,7 +20,7 @@ use App\Planning\WindowPicker;
  *
  * Pairing bends MM-6's seeded, weighted draw; it does not replace it. A dinner that
  * would split a pack with one already on the window, inside the pack's fridge life,
- * is NightPicker::PAIR_PREFERENCE times as likely as its recency alone makes it. A
+ * is the household's raw_split_preference (10 to start) times as likely as its recency alone makes it. A
  * dinner that would be the second half *past* the fridge life is left out of the draw
  * whenever any other recipe fits the night. And the freezer's share of the draw is
  * exactly what it would have been: pairing re-weights recipes against recipes, never
@@ -51,12 +51,13 @@ function bulgogiOnMonday(?array $meals = null): WindowMeals
 /**
  * @return array<string, int>
  */
-function drawCounts(NightBrief $night, array $recipes, array $freezerMeals = [], ?WindowMeals $window = null, int $rolls = 3000): array
+function drawCounts(NightBrief $night, array $recipes, array $freezerMeals = [], ?WindowMeals $window = null, int $rolls = 3000, ?int $rawSplitPreference = null): array
 {
     $counts = [];
+    $rules = $rawSplitPreference === null ? theRules() : theRules(rawSplitPreference: $rawSplitPreference);
 
     for ($seed = 1; $seed <= $rolls; $seed++) {
-        $pick = (new NightPicker(theRules()))->pick(
+        $pick = (new NightPicker($rules))->pick(
             $night,
             new MealPool($recipes, $freezerMeals),
             new SeededRandom($seed),
@@ -302,4 +303,49 @@ it('pairs whenever a first half is on the window and a partner fits the next nig
     // Tuesday's draw is the other beef dinner at ten tickets against two at one:
     // about 83% of the windows that could pair do.
     expect($tuesdayPartner / $mondayBeef)->toBeGreaterThan(0.77);
+});
+
+/*
+ * The preference is the household's dial (MM-27): `raw_split_preference` on the
+ * Settings page, 10 to start, as MM-11 measured it. 1 means no preference.
+ */
+
+it('takes the strength of the preference from the household’s rules', function (int $preference, float $low, float $high) {
+    $vault = [
+        beefDinner(1, 'White Boy Tacos'),
+        aRecipe(2, name: 'Lentil soup'),
+        aRecipe(3, name: 'Stir fry'),
+        aRecipe(4, name: 'Omelette'),
+    ];
+
+    $share = drawCounts(aNight('2026-01-13'), $vault, window: bulgogiOnMonday(), rawSplitPreference: $preference)['White Boy Tacos'] / 3000;
+
+    // The partner's share is p / (p + 3) against three dinners never cooked.
+    expect($share)->toBeGreaterThan($low)->toBeLessThan($high);
+})->with([
+    'no preference: a quarter, like any other' => [1, 0.21, 0.29],
+    'four times: 4 / 7, about 57%' => [4, 0.53, 0.61],
+    'the starting ten: 10 / 13, about 77%' => [10, 0.73, 0.81],
+    'twenty times: 20 / 23, about 87%' => [20, 0.84, 0.90],
+]);
+
+it('draws a partner seed for seed like any other dinner when the preference is 1', function () {
+    $vault = [beefDinner(1, 'White Boy Tacos'), aRecipe(2, name: 'Lentil soup'), aRecipe(3, name: 'Stir fry')];
+
+    for ($seed = 1; $seed <= 200; $seed++) {
+        $plain = (new NightPicker(theRules(rawSplitPreference: 1)))->pick(aNight('2026-01-13'), new MealPool($vault), new SeededRandom($seed));
+        $paired = (new NightPicker(theRules(rawSplitPreference: 1)))->pick(aNight('2026-01-13'), new MealPool($vault), new SeededRandom($seed), window: bulgogiOnMonday());
+
+        expect($paired->mealName)->toBe($plain->mealName);
+    }
+});
+
+it('still leaves out a second half past the fridge life when the preference is 1', function () {
+    // The dial is how much a pair is wanted; the fridge life is whether the beef keeps.
+    $counts = drawCounts(aNight('2026-01-14'), [
+        beefDinner(1, 'White Boy Tacos'),
+        aRecipe(2, name: 'Lentil soup'),
+    ], window: bulgogiOnMonday(), rolls: 300, rawSplitPreference: 1);
+
+    expect($counts)->toBe(['Lentil soup' => 300]);
 });

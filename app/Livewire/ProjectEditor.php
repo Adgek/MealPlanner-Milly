@@ -2,6 +2,8 @@
 
 namespace App\Livewire;
 
+use App\Grocery\AmountLimits;
+use App\Kitchen\StashLevel;
 use App\Livewire\Concerns\EditsIngredients;
 use App\Models\FreezerItem;
 use App\Models\KitchenProject;
@@ -55,7 +57,7 @@ class ProjectEditor extends Component
      */
     private const MAX_EVERY_DAYS = 365;
 
-    private const MAX_PORTIONS = 99;
+    private const MAX_PORTIONS = StashLevel::MOST_PORTIONS;
 
     public function mount(?KitchenProject $project = null): void
     {
@@ -140,6 +142,17 @@ class ProjectEditor extends Component
     {
         $this->tidyInput();
         $this->validate();
+
+        // A due project's ingredients join the grocery list's merged lines, and the
+        // list's column is sized for at most this many (AmountLimits, MM-12).
+        if ($this->projectId === null && KitchenProject::query()->count() >= AmountLimits::PROJECTS_MAX) {
+            $this->addError('name', sprintf(
+                'You already keep %d kitchen projects, which is as many as the app plans around. Remove one to add another.',
+                AmountLimits::PROJECTS_MAX,
+            ));
+
+            return;
+        }
 
         $project = DB::transaction(function (): KitchenProject {
             $project = KitchenProject::query()->findOrNew($this->projectId);

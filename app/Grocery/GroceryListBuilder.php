@@ -270,8 +270,8 @@ class GroceryListBuilder
     // -----------------------------------------------------------------
 
     /**
-     * Everything the window asks for, in night order, with the kid backup foods
-     * on the end.
+     * Everything the window asks for, in night order, then the kitchen projects on
+     * its prep block (MM-12), with the kid backup foods on the end.
      *
      * @return array<int, IngredientNeed>
      */
@@ -286,6 +286,9 @@ class GroceryListBuilder
             $this->needsByRecipe(GroceryBasket::recipeIds($picks)),
             $this->kidBackupNeeds(),
             $splits,
+            // The kitchen projects on the window's prep block (MM-12), done or
+            // not: either way their ingredients were bought for this shop.
+            $this->planner()->kitchen()->needsFor($plan),
         );
     }
 
@@ -304,9 +307,9 @@ class GroceryListBuilder
      * The ingredients of the recipes the window chose, keyed by recipe id.
      *
      * Recipes only. Ingredients are one polymorphic table shared with kitchen
-     * projects (MM-3) precisely so that MM-12 can add a due project's ingredients
-     * to the same merge — but a project is not a dinner, and MM-12 is the ticket
-     * that decides when one is due.
+     * projects (MM-3), and a project's join the same merge through
+     * KitchenProjects::needsFor() — which reads only the projects placed on this
+     * window's prep block, because a project is not a dinner (MM-12).
      *
      * @param  array<int, int>  $recipeIds
      * @return array<int, array<int, IngredientNeed>>

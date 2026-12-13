@@ -4,6 +4,7 @@ use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\Weekday;
+use App\Kitchen\KitchenProjects;
 use App\Livewire\KitchenDashboard;
 use App\Livewire\Plan as PlanPage;
 use App\Models\FreezerItem;
@@ -11,6 +12,7 @@ use App\Models\KitchenProject;
 use App\Models\MealHistoryEntry;
 use App\Models\Plan;
 use App\Models\PlanNight;
+use App\Models\PlanProject;
 use App\Models\Recipe;
 use App\Planning\MealPlanner;
 use App\Reminders\PrepReminders;
@@ -233,7 +235,9 @@ it('works prep times out from the dinner time in Settings', function () {
 // Projects and the stash
 // ---------------------------------------------------------------------
 
-it('shows the projects that are due and the stash counts, read-only', function () {
+it('shows what is due on the next prep block before its shop is planned, and the stash counts', function () {
+    // Monday 9:00 am, tonight's prep block, and no plan for the Sunday shop that
+    // buys for it: the board says what that plan will put on the block (MM-12).
     HouseholdSettings::set(HouseholdSettings::KEY_LOW_FREEZER_STASH_PORTIONS, 2);
 
     KitchenProject::factory()->create(['name' => 'Big batch minestrone', 'every_days' => 21, 'last_done_on' => null]);
@@ -247,18 +251,46 @@ it('shows the projects that are due and the stash counts, read-only', function (
     $text = theDashboardReads();
 
     expect($text)
-        // Oldest first: a project never done is due today; stock has been due since Friday.
-        ->toContain('Projects due Chicken stock due since Fri 9 Jan Big batch minestrone never done Freezer stash')
+        ->toContain('On the prep block Big batch minestrone Never done before Chicken stock Due since Fri 9 Jan')
+        ->toContain('On the list once the Sun 11 Jan shop is planned.')
         ->not->toContain('Hummus')
         ->toContain('Freezer stash Frozen dumplings 1 low Frozen minestrone 4')
         // A meal taken out of the stash is not counted on the board.
         ->not->toContain('Frozen lasagne');
 });
 
-it('says when no project is due, and which comes next', function () {
+it('shows the projects the plan put on the prep block, and the ones that are done (MM-12)', function () {
+    $soup = FreezerItem::factory()->create(['name' => 'Frozen minestrone', 'portions_left' => 1]);
+    KitchenProject::factory()->producing($soup, 6)
+        ->create(['name' => 'Big batch minestrone', 'every_days' => 21, 'last_done_on' => '2025-12-01']);
+    KitchenProject::factory()->create(['name' => 'Chicken stock', 'every_days' => 7, 'last_done_on' => null]);
+    theKitchenWeekIs();
+
+    expect(theDashboardReads())
+        ->toContain('On the prep block Big batch minestrone Due since Mon 22 Dec Chicken stock Never done before')
+        ->not->toContain('On the list once')
+        ->toContain('Frozen minestrone 1 low');
+
+    theKitchenClockSays('2026-01-12 20:40');
+    (new KitchenProjects)->markDone(PlanProject::query()->whereHas('project', fn ($q) => $q->where('name', 'Big batch minestrone'))->firstOrFail());
+
+    expect(theDashboardReads())
+        ->toContain('Big batch minestrone Done Mon 12 Jan')
+        ->toContain('Frozen minestrone 7')
+        ->not->toContain('Frozen minestrone 7 low');
+});
+
+it('says when nothing is on the prep block, and which project comes next', function () {
     KitchenProject::factory()->create(['name' => 'Hummus', 'every_days' => 7, 'last_done_on' => '2026-01-11']);
 
-    expect(theDashboardReads())->toContain('No kitchen projects due. Next: Hummus, due Sun 18 Jan.');
+    expect(theDashboardReads())->toContain('Nothing due on the prep block. Next: Hummus, due Sun 18 Jan.');
+});
+
+it('marks nothing low when the warning level is zero', function () {
+    HouseholdSettings::set(HouseholdSettings::KEY_LOW_FREEZER_STASH_PORTIONS, 0);
+    FreezerItem::factory()->create(['name' => 'Frozen dumplings', 'portions_left' => 1]);
+
+    expect(theDashboardReads())->toContain('Frozen dumplings 1')->not->toContain('Frozen dumplings 1 low');
 });
 
 // ---------------------------------------------------------------------
@@ -273,7 +305,7 @@ it('says plainly when nothing is planned at all', function () {
         ->toContain('Tomorrow Not planned yet')
         ->toContain('Nothing to prep or thaw today.')
         ->toContain('Nothing to prep or thaw tomorrow.')
-        ->toContain('No kitchen projects due.')
+        ->toContain('Nothing due on the prep block.')
         ->toContain('The freezer stash is empty.');
 });
 
@@ -413,4 +445,92 @@ it('asks the database the same few questions on every refresh, however much data
 
     // And what it drew is the full board, not an empty one.
     expect(theDashboardReads())->toContain('Prep today')->toContain('Start by')->not->toContain('No plan yet');
+});
+
+it('writes a prep block across noon so the morning cannot be mistaken for the evening (MM-12 review)', function () {
+    HouseholdSettings::set(HouseholdSettings::KEY_PREP_BLOCK, ['weekday' => 'tuesday', 'start' => '10:00', 'end' => '13:00']);
+
+    expect(theDashboardReads())->toContain('Prep block Tomorrow, 10:00 am–1:00 pm');
+});
+
+// ---------------------------------------------------------------------
+// MM-27, from the MM-14 review
+// ---------------------------------------------------------------------
+
+it('carries a hidden "last updated" marker the kiosk shows after a few failed polls', function () {
+    // The script cannot be run here; what it shows and when is walked in a browser
+    // (docs/demos/MM-27.md). This pins that the marker is drawn, hidden, with the
+    // time of the board it sits on, and that the kiosk layout looks after it.
+    $html = $this->get('/dashboard')->assertOk()->getContent();
+
+    expect($html)
+        ->toMatch('/<p[^>]*data-stale-marker[^>]*hidden[^>]*>\s*Last updated 9:00 am\./')
+        ->toContain('The app could not be reached since, so this may be out of date.')
+        ->toContain('data-stale-after-polls="3"');
+});
+
+it('labels a retired dinner on a locked night "Out of the vault", as the plan page does', function () {
+    $chili = aKitchenRecipe('Chili');
+    $plan = theKitchenWeekIs(aKitchenRecipe('Beef Bulgogi'), $chili);
+    $planner = new MealPlanner;
+    $planner->lockNight(theNight($plan, 0));
+    $planner->lockNight(theNight($plan, 1));
+    Recipe::query()->where('name', 'Beef Bulgogi')->sole()->retire();
+    $chili->retire();
+
+    expect(theDashboardReads())
+        ->toContain('Tonight Beef Bulgogi Out of the vault')
+        ->toContain('Tomorrow Chili Out of the vault');
+});
+
+it('dims a start that has gone by and says it is overdue, in Slack’s words', function () {
+    theKitchenWeekIs(
+        aKitchenRecipe('Beef Bulgogi', prep: [['Marinate the beef', 2]]),
+        aKitchenRecipe('Chili', prep: [['Soak the beans', 24]]),
+    );
+
+    theKitchenClockSays('2026-01-12 17:00');
+
+    expect(theDashboardReads())
+        ->toContain('Marinate the beef Overdue: it should have started by 4:00 pm · for Beef Bulgogi tonight')
+        ->toContain('Soak the beans Start by 6:00 pm · for Chili tomorrow');
+
+    $html = Livewire::test(KitchenDashboard::class)->html();
+
+    expect($html)->toMatch('/<li[^>]*data-overdue[^>]*>\s*<p class="[^"]*text-stone-500[^"]*">Marinate the beef/')
+        ->and(substr_count($html, 'data-overdue'))->toBe(1);
+});
+
+it('shows a lead time longer than a week a week ahead, rather than dropping it', function () {
+    // The editors refuse more than 168 hours; only SQL or an import (MM-5) can store
+    // it. Read as a week, like MM-25 reads an out-of-range fridge life: on the board,
+    // not lost off it.
+    $planner = new MealPlanner;
+    $planner->planWindow($planner->currentWindow());
+    $planner->planWindow($planner->windowFor(aDate('2026-01-14')));
+    $next = $planner->planWindow($planner->windowFor(aDate('2026-01-18')));
+    $ham = aKitchenRecipe('Brined ham', prep: [['Start the brine', 10]]);
+    $ham->prepSteps()->update(['lead_time_hours' => 400]);
+    $planner->chooseMeal($next->nights()->where('date', '2026-01-19')->sole(), $ham);
+
+    expect(theDashboardReads())->toContain('Prep today Start the brine Start by 6:00 pm · for Brined ham on Mon 19 Jan');
+});
+
+it('gives the tablet a page that recovers by itself when it reloads during an outage', function () {
+    // MM-14's recovery script lives on the board, so a reload while the database is
+    // down used to land on Laravel's error page and stay there.
+    config(['app.debug' => false]);
+    DB::beforeExecuting(fn () => throw new RuntimeException('The database has gone away.'));
+
+    $this->get('/dashboard')
+        ->assertStatus(500)
+        ->assertSee('The kitchen board cannot reach the app just now.')
+        ->assertSee('data-kiosk-recovery', false)
+        ->assertDontSee('The database has gone away.');
+
+    // The phone pages keep Laravel's own error page: a person is there to reload it.
+    $this->get('/plan')
+        ->assertStatus(500)
+        ->assertSee('Server Error')
+        ->assertDontSee('data-kiosk-recovery', false);
 });

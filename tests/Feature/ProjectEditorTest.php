@@ -1,5 +1,6 @@
 <?php
 
+use App\Grocery\AmountLimits;
 use App\Livewire\ProjectEditor;
 use App\Models\FreezerItem;
 use App\Models\KitchenProject;
@@ -302,4 +303,28 @@ it('keeps the ingredients of a recipe and a project apart in the same table', fu
     expect($project->ingredients)->toHaveCount(1)
         ->and($recipe->fresh()->ingredients)->toHaveCount(2)
         ->and($project->ingredients->first()->ingredientable->is($project))->toBeTrue();
+});
+
+it('refuses a forty-first project, in words, and keeps the ones there are (MM-12)', function () {
+    // A due project's ingredients join the grocery list's merged lines, so the
+    // list's column is sized with a ceiling on projects (AmountLimits::worstLine()).
+    KitchenProject::factory()->count(AmountLimits::PROJECTS_MAX)->create();
+
+    aProjectForm()
+        ->call('save')
+        ->assertHasErrors(['name'])
+        ->assertSee('You already keep 40 kitchen projects, which is as many as the app plans around. Remove one to add another.')
+        ->assertNoRedirect();
+
+    expect(KitchenProject::count())->toBe(AmountLimits::PROJECTS_MAX);
+});
+
+it('still saves an edit to a project when there are forty', function () {
+    $projects = KitchenProject::factory()->count(AmountLimits::PROJECTS_MAX)->create();
+
+    aProjectForm(['name' => 'Renamed'], $projects->first())
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($projects->first()->fresh()->name)->toBe('Renamed');
 });

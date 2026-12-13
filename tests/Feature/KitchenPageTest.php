@@ -8,8 +8,11 @@ use App\Models\Ingredient;
 use App\Models\KitchenProject;
 use App\Models\Plan;
 use App\Models\PlanNight;
+use App\Models\PlanProject;
 use App\Models\Recipe;
 use App\Planning\MealPlanner;
+use App\Settings\HouseholdSettings;
+use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 
 /*
@@ -70,6 +73,49 @@ it('adds a freezer meal', function () {
         ->and($item->thaw_lead_time_hours)->toBe(12)
         ->and($item->kid_off_ramp)->toBe('Cheese on top.')
         ->and($item->isAvailable())->toBeTrue();
+});
+
+it('starts a new freezer meal with the household’s thaw time from Settings (MM-25)', function () {
+    // Was a 24 written into the page. It is a household value now, with 24 as
+    // its starting default.
+    Livewire::test(Kitchen::class)
+        ->call('addRow')
+        ->assertSet('rows.0.thaw_lead_time_hours', '24');
+
+    HouseholdSettings::set(HouseholdSettings::KEY_DEFAULT_THAW_LEAD_TIME_HOURS, 12);
+
+    Livewire::test(Kitchen::class)
+        ->call('addRow')
+        ->assertSet('rows.0.thaw_lead_time_hours', '12')
+        ->set('rows.0.name', 'Frozen dumplings')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(FreezerItem::query()->firstWhere('name', 'Frozen dumplings')->thaw_lead_time_hours)->toBe(12);
+});
+
+it('leaves every freezer meal’s own thaw time alone when the default changes', function () {
+    FreezerItem::factory()->create(['name' => 'Frozen minestrone', 'thaw_lead_time_hours' => 24]);
+    FreezerItem::factory()->create(['name' => 'Frozen chili', 'thaw_lead_time_hours' => 0]);
+
+    HouseholdSettings::set(HouseholdSettings::KEY_DEFAULT_THAW_LEAD_TIME_HOURS, 6);
+
+    // The default only pre-fills a row that does not exist yet, so the page
+    // shows and saves each meal's own value, and the new row gets the 6.
+    Livewire::test(Kitchen::class)
+        ->assertSet('rows.0.thaw_lead_time_hours', '0')
+        ->assertSet('rows.1.thaw_lead_time_hours', '24')
+        ->call('addRow')
+        ->assertSet('rows.2.thaw_lead_time_hours', '6')
+        ->set('rows.2.name', 'Frozen dumplings')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(FreezerItem::query()->orderBy('name')->pluck('thaw_lead_time_hours', 'name')->all())->toBe([
+        'Frozen chili' => 0,
+        'Frozen dumplings' => 6,
+        'Frozen minestrone' => 24,
+    ]);
 });
 
 it('bumps the counts in one save', function () {
@@ -448,4 +494,26 @@ it('says so, and keeps the freezer meal, when both phones collide while the remo
         ->assertSee('Nothing changed. Both phones were changing the plan');
 
     expect($soup->fresh()->isRetired())->toBeFalse();
+});
+
+it('says plainly that removing a project takes its record of being made with it (MM-12 review)', function () {
+    // A project on a plan's prep block: done on an old window, waiting on the next.
+    Carbon::setTestNow(Carbon::parse('2026-01-10 19:00', 'America/Toronto'));
+    $soup = FreezerItem::factory()->portions(4)->create(['name' => 'Frozen minestrone']);
+    $project = KitchenProject::factory()->producing($soup, 6)->create(['name' => 'Big batch minestrone']);
+    $old = Plan::factory()->window('2026-01-04')->create();
+    PlanProject::factory()->for($old)->create(['kitchen_project_id' => $project->id, 'prep_date' => '2026-01-05', 'done_on' => '2026-01-05']);
+    $next = Plan::factory()->window('2026-01-11')->create();
+    PlanProject::factory()->for($next)->create(['kitchen_project_id' => $project->id, 'prep_date' => '2026-01-12']);
+
+    Livewire::test(Kitchen::class)
+        ->call('confirmRemoveProject', $project->id)
+        ->assertSee('It comes off the prep block on Mon 12 Jan, and its ingredients off that shop’s list.')
+        ->assertSee('The record that it was made on Mon 5 Jan goes with it. The portions it made stay counted.')
+        ->call('removeProject', $project->id);
+
+    expect(PlanProject::count())->toBe(0)
+        ->and($soup->fresh()->portions_left)->toBe(4);
+
+    Carbon::setTestNow();
 });

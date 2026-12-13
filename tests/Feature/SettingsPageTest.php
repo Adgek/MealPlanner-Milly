@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
 use App\Enums\NightSelection;
@@ -10,6 +11,7 @@ use App\Livewire\Settings;
 use App\Models\CookScheduleNight;
 use App\Models\Ingredient;
 use App\Models\KidBackupFood;
+use App\Models\KitchenProject;
 use App\Models\Plan;
 use App\Models\PlanNight;
 use App\Models\Recipe;
@@ -18,6 +20,7 @@ use App\Planning\MealPlanner;
 use App\Planning\PlanningRules;
 use App\Settings\HouseholdSettings;
 use Database\Seeders\HouseholdDefaultsSeeder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -86,6 +89,7 @@ function aFilledInForm(): array
         'dinnerTime' => '17:45',
         'planPostTime' => '20:00',
         'dailyDinnerReminderTime' => '14:30',
+        'prepReminderTime' => '07:15',
         'rawSplitFridgeLifeDays' => '3',
         'lowFreezerStashPortions' => '4',
         // MM-22: the picker's three dials and the walk round the store.
@@ -93,6 +97,10 @@ function aFilledInForm(): array
         'partnerSoloEffortCap' => EffortTier::Workhorse30->value,
         'freezerMealsOnSoloOrChaosNightsOnly' => false,
         'storeSectionOrder' => ['Produce', 'Meat', 'Dairy'],
+        // MM-25: the thaw time a new freezer meal starts with.
+        'defaultThawLeadTimeHours' => '36',
+        // MM-27: how strongly the picker prefers a raw split.
+        'rawSplitPreference' => '4',
     ];
 }
 
@@ -133,12 +141,15 @@ it('opens with the settings the household is running on', function () {
         ->assertSet('timeZone', 'America/Toronto')
         ->assertSet('planPostTime', '19:00')
         ->assertSet('dailyDinnerReminderTime', '15:00')
+        ->assertSet('prepReminderTime', '08:00')
         ->assertSet('rawSplitFridgeLifeDays', '2')
         ->assertSet('lowFreezerStashPortions', '2')
         ->assertSet('varietyLookbackDays', '21')
         ->assertSet('partnerSoloEffortCap', '15_min_chaos')
         ->assertSet('freezerMealsOnSoloOrChaosNightsOnly', true)
         ->assertSet('storeSectionOrder', [])
+        ->assertSet('defaultThawLeadTimeHours', '24')
+        ->assertSet('rawSplitPreference', '10')
         ->assertSet('prepBlock', ['weekday' => 'monday', 'start' => '20:00', 'end' => '21:00'])
         // Weekday order, Monday first, however the trips are stored (MM-16).
         ->assertSet('shoppingTimes', [
@@ -204,12 +215,15 @@ it('saves every setting on the page', function () {
         ->and(HouseholdSettings::dinnerTime())->toBe('17:45')
         ->and(HouseholdSettings::planPostTime())->toBe('20:00')
         ->and(HouseholdSettings::dailyDinnerReminderTime())->toBe('14:30')
+        ->and(HouseholdSettings::prepReminderTime())->toBe('07:15')
         ->and(HouseholdSettings::rawSplitFridgeLifeDays())->toBe(3)
         ->and(HouseholdSettings::lowFreezerStashPortions())->toBe(4)
         ->and(HouseholdSettings::varietyLookbackDays())->toBe(35)
         ->and(HouseholdSettings::partnerSoloEffortCap())->toBe(EffortTier::Workhorse30)
         ->and(HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly())->toBeFalse()
         ->and(HouseholdSettings::storeSectionOrder())->toBe(['Produce', 'Meat', 'Dairy'])
+        ->and(HouseholdSettings::defaultThawLeadTimeHours())->toBe(36)
+        ->and(HouseholdSettings::rawSplitPreference())->toBe(4)
         ->and(HouseholdSettings::prepBlock())->toBe([
             'weekday' => Weekday::Sunday,
             'start' => '19:00',
@@ -248,6 +262,7 @@ it('keeps the numbers as numbers, not as the strings a form posts', function () 
     expect(Setting::read(HouseholdSettings::KEY_RAW_SPLIT_FRIDGE_LIFE_DAYS))->toBe(3)
         ->and(Setting::read(HouseholdSettings::KEY_LOW_FREEZER_STASH_PORTIONS))->toBe(4)
         ->and(Setting::read(HouseholdSettings::KEY_VARIETY_LOOKBACK_DAYS))->toBe(35)
+        ->and(Setting::read(HouseholdSettings::KEY_RAW_SPLIT_PREFERENCE))->toBe(4)
         // A yes/no stays a yes/no, not "0" or "", so a reader that checks it
         // strictly gets the answer the household gave.
         ->and(Setting::read(HouseholdSettings::KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY))->toBeFalse()
@@ -417,6 +432,7 @@ it('refuses a time that is not a time', function (string $field) {
     'dinner' => 'dinnerTime',
     'plan post' => 'planPostTime',
     'daily reminder' => 'dailyDinnerReminderTime',
+    'prep reminder' => 'prepReminderTime',
     'prep block start' => 'prepBlock.start',
     'prep block end' => 'prepBlock.end',
     'a shopping trip' => 'shoppingTimes.0.time',
@@ -431,6 +447,7 @@ it('refuses a time that was left empty', function (string $field, string $messag
     ['dinnerTime', 'Give dinner a time.'],
     ['planPostTime', 'Give the plan post a time.'],
     ['dailyDinnerReminderTime', 'Give the daily reminder a time.'],
+    ['prepReminderTime', 'Give the prep reminder a time.'],
     ['prepBlock.start', 'Give the prep block a start time.'],
     ['prepBlock.end', 'Give the prep block an end time.'],
 ]);
@@ -496,6 +513,36 @@ it('refuses a raw-split fridge life that is not a sane number of days', function
     'words' => ['two', 'Give the fridge life as a whole number of days.'],
     'half a day' => ['2.5', 'Give the fridge life as a whole number of days.'],
 ]);
+
+it('refuses a new freezer meal’s thaw time that is not a sane number of hours (MM-25)', function (string $value, string $message) {
+    aSettingsForm(['defaultThawLeadTimeHours' => $value])
+        ->call('save')
+        ->assertHasErrors('defaultThawLeadTimeHours')
+        ->assertSee($message);
+
+    expect(Setting::query()->where('key', HouseholdSettings::KEY_DEFAULT_THAW_LEAD_TIME_HOURS)->exists())->toBeFalse();
+})->with([
+    'empty' => ['', 'Say how long a new freezer meal needs out of the freezer. Use 0 if it goes straight in the pot.'],
+    'negative' => ['-2', 'A thaw time cannot be negative.'],
+    'over a week' => ['169', 'A week out of the freezer is not thawing. Use 168 hours or fewer.'],
+    'words' => ['a day', 'Give the thaw time as a whole number of hours.'],
+    'half an hour' => ['1.5', 'Give the thaw time as a whole number of hours.'],
+]);
+
+it('lets a new freezer meal start with no thaw time at all', function () {
+    aSettingsForm(['defaultThawLeadTimeHours' => '0'])
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(HouseholdSettings::defaultThawLeadTimeHours())->toBe(0);
+});
+
+it('says the thaw time only starts a new freezer meal off', function () {
+    $this->get('/settings')
+        ->assertOk()
+        ->assertSee('Thaw time for a new freezer meal (hours)')
+        ->assertSee('What a new freezer meal on the Kitchen page starts with. Each meal keeps its own thaw time, so changing this changes none of them.');
+});
 
 it('refuses a negative freezer warning', function () {
     aSettingsForm(['lowFreezerStashPortions' => '-1'])
@@ -606,11 +653,12 @@ it('says what the picker is doing right now, in one line', function () {
 
     Livewire::test(Settings::class)
         ->set('cookNames.partner', 'Milly')
-        ->assertSee('Favourites come back round after about 21 days · Milly has 15 minutes on her own · Freezer meals are kept for Milly’s solo nights and 15-minute nights')
+        ->assertSee('Favourites come back round after about 21 days · Milly has 15 minutes on her own · Freezer meals are kept for Milly’s solo nights and 15-minute nights · A dinner that shares a bulk pack with another is 10 times as likely')
         ->set('varietyLookbackDays', '0')
         ->set('partnerSoloEffortCap', EffortTier::Workhorse30->value)
         ->set('freezerMealsOnSoloOrChaosNightsOnly', false)
-        ->assertSee('Any dinner can come back round straight away · Milly has 30 minutes on her own · A freezer meal can come up on any night');
+        ->set('rawSplitPreference', '1')
+        ->assertSee('Any dinner can come back round straight away · Milly has 30 minutes on her own · A freezer meal can come up on any night · A dinner that shares a bulk pack draws like any other');
 });
 
 it('lets the household stop caring how recently a dinner was cooked', function () {
@@ -674,14 +722,39 @@ it('hands the picker the household’s new rules', function () {
         'varietyLookbackDays' => '7',
         'partnerSoloEffortCap' => EffortTier::Project60->value,
         'freezerMealsOnSoloOrChaosNightsOnly' => false,
+        'rawSplitPreference' => '3',
     ])->call('save')->assertHasNoErrors();
 
     $rules = PlanningRules::fromSettings();
 
     expect($rules->varietyLookbackDays)->toBe(7)
         ->and($rules->partnerSoloEffortCap)->toBe(EffortTier::Project60)
-        ->and($rules->freezerMealsOnSoloOrChaosNightsOnly)->toBeFalse();
+        ->and($rules->freezerMealsOnSoloOrChaosNightsOnly)->toBeFalse()
+        ->and($rules->rawSplitPreference)->toBe(3);
 });
+
+it('lets the household turn the preference for a raw split down to none', function () {
+    // MM-27: 1 is "no preference": a dinner that shares a pack draws like any other
+    // (PairingPickerTest pins it seed for seed). A second half past the fridge life
+    // is still left out while something else fits, whatever this says.
+    aSettingsForm(['rawSplitPreference' => '1'])->call('save')->assertHasNoErrors();
+
+    expect(HouseholdSettings::rawSplitPreference())->toBe(1);
+});
+
+it('refuses a raw-split preference that is not a sane multiple', function (string $value, string $message) {
+    aSettingsForm(['rawSplitPreference' => $value])
+        ->call('save')
+        ->assertHasErrors('rawSplitPreference')
+        ->assertSee($message);
+})->with([
+    'empty' => ['', 'Say how strongly to prefer dinners that share a bulk pack. Use 1 for no preference.'],
+    'zero' => ['0', '1 means no preference; there is nothing lower. Use 1 to stop preferring a pair.'],
+    'negative' => ['-2', '1 means no preference; there is nothing lower. Use 1 to stop preferring a pair.'],
+    'too strong' => ['51', 'Past 50 a pair is all but certain anyway. Use 50 or fewer.'],
+    'words' => ['lots', 'Give it as a whole number of times.'],
+    'a fraction' => ['2.5', 'Give it as a whole number of times.'],
+]);
 
 /*
 |--------------------------------------------------------------------------
@@ -755,6 +828,76 @@ it('starts the walk from every section in use, in one tap', function () {
         ->call('addEveryUnplacedSection')
         ->assertSet('storeSectionOrder', ['Meat', 'Dairy', 'Produce'])
         ->assertDontSee('Not on your walk yet');
+});
+
+it('refuses "Check you have" on the walk, because it is always last', function () {
+    // MM-27, from the MM-22 review: the pantry basics are their own section at the
+    // end of the list (MM-7), so a walk that names it would change nothing.
+    aSettingsForm(['storeSectionOrder' => ['Produce', 'check you have']])
+        ->call('save')
+        ->assertHasErrors('storeSectionOrder.1')
+        ->assertSee('“check you have” is always last on the list: it is what to look for at home, not an aisle.');
+});
+
+it('takes "Other" on the walk, and moves the lines with no section there', function () {
+    aSettingsForm(['storeSectionOrder' => ['Other', 'Produce']])->call('save')->assertHasNoErrors();
+
+    expect(HouseholdSettings::storeSectionOrder())->toBe(['Other', 'Produce'])
+        ->and((new GrocerySectionOrder(HouseholdSettings::storeSectionOrder()))->sort(['Produce', 'Other', 'Dairy']))
+        ->toBe(['Other', 'Produce', 'Dairy']);
+});
+
+it('offers the sections the kitchen projects use, and says so', function () {
+    // MM-12 put a project's ingredients on the list, so its sections are aisles too.
+    $project = KitchenProject::factory()->create();
+    Ingredient::factory()->for($project, 'ingredientable')->create(['store_section' => 'Bulk bins']);
+    Ingredient::factory()->create(['store_section' => 'Produce']);
+
+    Livewire::test(Settings::class)
+        ->assertSee('Your recipes and kitchen projects use these')
+        ->assertSeeInOrder(['Add Bulk bins', 'Add Produce']);
+});
+
+it('does not offer a section only a retired recipe uses', function () {
+    // Out of the vault, it is never planned again (MM-15), so its aisle is never on a list.
+    $retired = Recipe::factory()->create();
+    Ingredient::factory()->for($retired, 'ingredientable')->create(['store_section' => 'Deli']);
+    $retired->retire();
+    Ingredient::factory()->create(['store_section' => 'Produce']);
+
+    Livewire::test(Settings::class)
+        ->assertSee('Add Produce')
+        ->assertDontSee('Add Deli');
+});
+
+it('still offers a retired recipe’s section while a lock keeps it on a plan still to come', function () {
+    // MM-27 review: a locked night keeps a retired dinner (MM-15), and its ingredients
+    // are on that window's list, so its aisle is still walked.
+    Carbon::setTestNow(Carbon::parse('2026-01-11 08:00', 'America/Toronto'));
+    theWeekIs();
+    $kept = Recipe::factory()->create(['cookable_by' => CookableBy::Both, 'effort_tier' => EffortTier::Workhorse30]);
+    Ingredient::factory()->for($kept, 'ingredientable')->create(['store_section' => 'Deli']);
+    $plan = (new MealPlanner)->planWindow();
+    (new MealPlanner)->chooseMeal($plan->nights()->orderBy('date')->first(), $kept, lock: true);
+    $kept->retire();
+
+    Livewire::test(Settings::class)->assertSee('Add Deli');
+
+    // Once that night has gone by, the aisle goes with it.
+    Carbon::setTestNow(Carbon::parse('2026-01-20 08:00', 'America/Toronto'));
+
+    Livewire::test(Settings::class)->assertDontSee('Add Deli');
+});
+
+it('offers an accented section apart from its plain spelling, as the list keeps them apart', function () {
+    // MySQL's DISTINCT under utf8mb4_unicode_ci called "Épicerie" and "Epicerie" one
+    // section; MergeKey, and so the list, calls them two headings.
+    Ingredient::factory()->create(['store_section' => 'Epicerie']);
+    Ingredient::factory()->create(['store_section' => 'Épicerie']);
+
+    Livewire::test(Settings::class)
+        ->assertSee('Add Epicerie')
+        ->assertSee('Add Épicerie');
 });
 
 it('will not add an aisle that is already on the walk', function () {
@@ -1027,4 +1170,9 @@ it('moves the time on a solo night with a dinner, and not on one nothing fitted'
         ->and($picks[0]->timeAvailable)->toBe(EffortTier::Workhorse30)
         ->and($picks[1]->selection)->toBe(NightSelection::NothingFits)
         ->and($picks[1]->timeAvailable)->toBe(EffortTier::Chaos15);
+});
+
+it('says what the low-stash level does now that it moves a project (MM-12)', function () {
+    Livewire::test(Settings::class)
+        ->assertSee('Flag a freezer meal as low when it drops to this many portions, and put the kitchen project that makes it on the next prep block that is planned. Zero means never.');
 });

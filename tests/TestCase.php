@@ -3,6 +3,7 @@
 namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 abstract class TestCase extends BaseTestCase
@@ -26,5 +27,10 @@ abstract class TestCase extends BaseTestCase
                 .'in "_test". Check the DB_CONNECTION value in phpunit.xml.'
             );
         }
+
+        // Nothing in the suite reaches a real server: Slack and the ping services are
+        // faked, and a request nobody faked fails the test instead of leaving the
+        // machine (MM-31). A test that swaps in a fresh Http factory sets up its own.
+        Http::preventStrayRequests();
     }
 }

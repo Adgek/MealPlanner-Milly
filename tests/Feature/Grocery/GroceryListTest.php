@@ -177,8 +177,14 @@ it('walks the sections in the order the household wrote down', function () {
         ->toBe(['Produce', 'Meat', 'Dry goods']);
 });
 
-it('ignores a kitchen project’s ingredients, which are MM-12’s', function () {
-    $project = KitchenProject::factory()->create(['name' => 'Big batch minestrone']);
+it('ignores a kitchen project that is not on the window’s prep block (MM-12)', function () {
+    // Done today, every 30 days: not due by the window's prep block, so not
+    // placed, so nothing to buy for it. tests/Feature/Kitchen has the ones that are.
+    $project = KitchenProject::factory()->create([
+        'name' => 'Big batch minestrone',
+        'every_days' => 30,
+        'last_done_on' => now()->toDateString(),
+    ]);
     $project->ingredients()->create(['name' => 'Carrots', 'quantity' => 500, 'unit' => 'g']);
 
     $plan = aPlannedWindowOf(aRecipeThatNeeds('Chili', [['Ground beef', 1, 'lb', 'Meat']]));

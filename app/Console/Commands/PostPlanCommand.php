@@ -8,6 +8,7 @@ use App\Planning\MealPlanner;
 use App\Planning\ShoppingWindow;
 use App\Settings\HouseholdSettings;
 use App\Slack\PlanPost;
+use App\Slack\SlackBot;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
@@ -202,7 +203,7 @@ class PostPlanCommand extends Command
         $this->components->info(sprintf(
             'Posted the plan for the shop on %s to %s.',
             $window->shoppingDate->format('D j M'),
-            (string) config('services.slack.notifications.channel'),
+            SlackBot::channel(),
         ));
 
         if ($sent['note'] !== null) {

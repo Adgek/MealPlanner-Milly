@@ -38,20 +38,6 @@ use Carbon\CarbonImmutable;
  */
 final class NightPicker
 {
-    /**
-     * How strongly the draw prefers a dinner that splits a bulk pack with one
-     * already on the window, inside the pack's fridge life (MM-11): that many times
-     * the tickets its recency gives it.
-     *
-     * Part of the draw's shape, like "one ticket per day since it was cooked", not
-     * a household value: the household's dial is the fridge life, per pack and in
-     * Settings. Ten makes a pair the likely outcome (about 77% against three other
-     * dinners never cooked) without making it certain, and lets recency still win
-     * against a partner that was eaten last night. docs/decisions.md ("What MM-11
-     * added") has the measurements.
-     */
-    public const PAIR_PREFERENCE = 10;
-
     public function __construct(private readonly PlanningRules $rules) {}
 
     public static function fromSettings(): self
@@ -229,8 +215,9 @@ final class NightPicker
      * A preference, not a rule, so it bends the weights rather than replacing them:
      *
      *   - a recipe that would split a bulk pack with a dinner already on the window,
-     *     with the raw half still good on the second night, gets PAIR_PREFERENCE
-     *     times its tickets. Recency still counts: a partner cooked last night is
+     *     with the raw half still good on the second night, gets the household's
+     *     `raw_split_preference` (PlanningRules, 10 to start) times its tickets.
+     *     At 1 there is no preference, and the draw is the plain one. Recency still counts: a partner cooked last night is
      *     two tickets, so twenty, against twenty-two for a dinner never cooked;
      *   - a recipe that would be the second half past the pack's fridge life is
      *     left out of the draw, **as long as another recipe fits the night**. When
@@ -288,7 +275,7 @@ final class NightPicker
 
             $bent[$i] = match (true) {
                 $fits[$i] === SplitFit::PastFridgeLife && $anotherRecipeFits => 0,
-                $fits[$i] === SplitFit::KeepsRaw => $weights[$i] * self::PAIR_PREFERENCE,
+                $fits[$i] === SplitFit::KeepsRaw => $weights[$i] * max(1, $this->rules->rawSplitPreference),
                 default => $weights[$i],
             };
 

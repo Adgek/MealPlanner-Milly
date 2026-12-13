@@ -19,8 +19,22 @@ final class AheadTask
 
     public const THAW = 'thaw';
 
+    /** The frozen half of a raw split (MM-11), out of the freezer for its dinner (MM-27). */
+    public const THAW_HALF = 'thaw_half';
+
     /** The dinner's night, as a calendar date. */
     public readonly CarbonImmutable $night;
+
+    /**
+     * How many hours before dinner it has to start. 0 or less is part of cooking.
+     *
+     * At most AheadOfDinner::LONGEST_LEAD_HOURS, a week (MM-27). The editors refuse
+     * more, so only SQL or an import (MM-5) can store it; read as stored, the start
+     * fell before anything the tablet or Slack reads ahead, and the step silently
+     * dropped off both. Read as a week, like MM-25 reads a fridge life out of range,
+     * it is said as early as anything can be.
+     */
+    public readonly int $leadTimeHours;
 
     public function __construct(
         DateTimeInterface $night,
@@ -28,12 +42,12 @@ final class AheadTask
         public readonly string $meal,
         /** What to do, in the household's words: "Soak the beans". */
         public readonly string $what,
-        /** How many hours before dinner it has to start. 0 or less is part of cooking. */
-        public readonly int $leadTimeHours,
-        /** self::PREP or self::THAW. */
+        int $leadTimeHours,
+        /** self::PREP, self::THAW or self::THAW_HALF. */
         public readonly string $kind = self::PREP,
     ) {
         $this->night = CalendarDate::of($night);
+        $this->leadTimeHours = min($leadTimeHours, AheadOfDinner::LONGEST_LEAD_HOURS);
     }
 
     /**
@@ -58,6 +72,27 @@ final class AheadTask
         );
     }
 
+    /**
+     * Taking the frozen half of a raw split out of the freezer for the dinner that
+     * uses it (MM-27): "Ground beef: move the frozen half from the freezer to the
+     * fridge", for White Boy Tacos. MM-11's note says "Thaw it the night before";
+     * this is that sentence, at the time it has to be done.
+     */
+    public static function thawHalf(DateTimeInterface $night, string $meal, string $pack, int $thawHours): self
+    {
+        return new self(
+            $night,
+            $meal,
+            sprintf('%s: move the frozen half from the freezer to the fridge', $pack),
+            $thawHours,
+            self::THAW_HALF,
+        );
+    }
+
+    /**
+     * A freezer meal coming out to thaw. Its words already name the meal, so it is
+     * "for dinner tomorrow"; a frozen half names its pack, so it says the dinner.
+     */
     public function isThaw(): bool
     {
         return $this->kind === self::THAW;

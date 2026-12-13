@@ -82,8 +82,12 @@ final class MealPool
         // default is read once, not once per pack.
         $fridgeLife = HouseholdSettings::rawSplitFridgeLifeDays();
 
+        // A recipe a file left something on for the household to check (MM-29)
+        // waits until they have saved it in the editor: the picker does not guess
+        // who cooks it or how long it takes.
         $recipes = Recipe::query()
             ->inTheVault()
+            ->checked()
             ->with('bulkIngredients')
             ->orderBy('id')
             ->get()

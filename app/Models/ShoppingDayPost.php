@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Slack\PostClaim;
 use Carbon\CarbonImmutable;
 use Database\Factories\ShoppingDayPostFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -54,32 +55,12 @@ class ShoppingDayPost extends Model
     /**
      * Take the right to post this shop's plan. True for exactly one caller.
      *
-     * An insert that is ignored because the shop already has a row is the usual
-     * "someone got here first"; then the row is taken only if it has been released,
-     * i.e. nothing was claimed on it. Both writes are single statements, so MySQL
-     * arbitrates a race on the unique key rather than the code.
+     * One atomic write on the unique shopping date (PostClaim, which the reminders
+     * share since MM-13), so two runs racing on the same shop cannot both be told yes.
      */
     public static function claim(CarbonImmutable $shoppingDate): bool
     {
-        $now = CarbonImmutable::now();
-        $day = $shoppingDate->toDateString();
-
-        $inserted = DB::table('shopping_day_posts')->insertOrIgnore([
-            'shopping_date' => $day,
-            'claimed_at' => $now,
-            'list_posted' => false,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ]);
-
-        if ($inserted === 1) {
-            return true;
-        }
-
-        return DB::table('shopping_day_posts')
-            ->where('shopping_date', $day)
-            ->whereNull('claimed_at')
-            ->update(['claimed_at' => $now, 'updated_at' => $now]) === 1;
+        return self::claimOn($shoppingDate)->take();
     }
 
     /**
@@ -88,10 +69,7 @@ class ShoppingDayPost extends Model
      */
     public static function release(CarbonImmutable $shoppingDate): void
     {
-        DB::table('shopping_day_posts')
-            ->where('shopping_date', $shoppingDate->toDateString())
-            ->whereNull('posted_at')
-            ->update(['claimed_at' => null, 'updated_at' => CarbonImmutable::now()]);
+        self::claimOn($shoppingDate)->release();
     }
 
     /**
@@ -104,12 +82,7 @@ class ShoppingDayPost extends Model
      */
     public static function releaseStale(CarbonImmutable $shoppingDate, CarbonImmutable $claimedBefore): bool
     {
-        return DB::table('shopping_day_posts')
-            ->where('shopping_date', $shoppingDate->toDateString())
-            ->whereNull('posted_at')
-            ->whereNotNull('claimed_at')
-            ->where('claimed_at', '<=', $claimedBefore->utc())
-            ->update(['claimed_at' => null, 'updated_at' => CarbonImmutable::now()]) === 1;
+        return self::claimOn($shoppingDate)->releaseStale($claimedBefore);
     }
 
     /**
@@ -117,14 +90,12 @@ class ShoppingDayPost extends Model
      */
     public static function markPosted(CarbonImmutable $shoppingDate, string $slackTs, bool $listPosted): void
     {
-        DB::table('shopping_day_posts')
-            ->where('shopping_date', $shoppingDate->toDateString())
-            ->update([
-                'posted_at' => CarbonImmutable::now(),
-                'slack_ts' => $slackTs === '' ? null : $slackTs,
-                'list_posted' => $listPosted,
-                'updated_at' => CarbonImmutable::now(),
-            ]);
+        self::claimOn($shoppingDate)->markPosted($slackTs, ['list_posted' => $listPosted]);
+    }
+
+    private static function claimOn(CarbonImmutable $shoppingDate): PostClaim
+    {
+        return new PostClaim('shopping_day_posts', ['shopping_date' => $shoppingDate->toDateString()]);
     }
 
     /**

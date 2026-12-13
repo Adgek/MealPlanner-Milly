@@ -10,7 +10,15 @@
         or an error page in front of the dashboard, waiting for a tap. Here it is
         swallowed, and the page waits until the app answers again and reloads;
       - a poll that cannot reach the app at all (wifi, the machine off) is left
-        alone: the next poll tries again, and the last good board stays up.
+        alone: the next poll tries again, and the last good board stays up;
+      - and whichever way the polls fail, once a few in a row have (the board's
+        `data-stale-after-polls`), or none has got through for as long, the board's
+        hidden "Last updated 3:42 pm" marker is shown (MM-27), so nobody cooks off a
+        board that stopped changing. The next poll that gets through redraws it
+        hidden.
+
+    A reload while the app is down gets the error page, which has a copy of this
+    recovery of its own (errors/kiosk-outage.blade.php, MM-27).
 
     This script is only on this layout. Links out of it are plain links, not
     `wire:navigate`, so it never rides along to the phone pages.
@@ -36,7 +44,30 @@
 
     <script data-kiosk-recovery>
         (() => {
+            const POLL_SECONDS = 30;
             let waiting = false;
+            let failures = 0;
+            let lastGood = Date.now();
+
+            const marker = () => document.querySelector('[data-stale-marker]');
+            const pollsAllowed = () => Number(marker()?.dataset.staleAfterPolls || 3);
+
+            const showStale = () => marker()?.removeAttribute('hidden');
+
+            const failed = () => {
+                failures++;
+                if (failures >= pollsAllowed()) showStale();
+            };
+
+            const succeeded = () => {
+                failures = 0;
+                lastGood = Date.now();
+            };
+
+            // A poll that neither answers nor fails (a hung connection) counts too.
+            setInterval(() => {
+                if (Date.now() - lastGood > (pollsAllowed() * POLL_SECONDS + 15) * 1000) showStale();
+            }, 5000);
 
             // Ask for the page itself until the app answers, then reload it.
             const reloadWhenBack = () => {
@@ -50,9 +81,12 @@
                 setTimeout(knock, 5000);
             };
 
-            const recover = () => window.Livewire.interceptRequest(({ onError }) => {
+            const recover = () => window.Livewire.interceptRequest(({ onError, onFailure, onSuccess }) => {
+                onSuccess(succeeded);
+                onFailure(failed);
                 onError(({ preventDefault }) => {
                     preventDefault();
+                    failed();
                     reloadWhenBack();
                 });
             });

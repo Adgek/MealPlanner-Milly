@@ -4,8 +4,8 @@
 which classes a request passes through, in what order, what each one reads and
 writes, and where the rules and the transactions sit. Each section is one part of the
 system, in the order the data flows: the runtime, the tables, the settings, the vault,
-the planner, the grocery list, the shopping-day post, the kitchen dashboard, and then
-where the parts that aren't built yet plug in.
+the planner, the grocery list, the shopping-day post, the kitchen dashboard, the daily
+reminders, and then where each later part plugged in.
 
 Read the diagrams with this key:
 
@@ -46,21 +46,21 @@ flowchart LR
             laravel["Laravel<br/>routes/web.php"]
             lw["Full-page Livewire component<br/>app/Livewire/*.php"]
             layout["layouts/app.blade.php<br/>nav + page"]
-            cmd["Artisan commands<br/>milly:plan · milly:groceries<br/>milly:post-plan"]
+            cmd["Artisan commands<br/>milly:plan · milly:groceries<br/>milly:post-plan · milly:remind<br/>milly:reminders"]
             apache --> laravel --> lw --> layout
         end
-        sched["scheduler container<br/>docker/scheduler.sh: schedule:run<br/>every minute, runs in the household time zone<br/>milly:post-plan every minute"]
+        sched["scheduler container<br/>docker/scheduler.sh: schedule:run<br/>every minute, runs in the household time zone<br/>milly:post-plan and milly:remind every minute"]
         db[("db container<br/>MySQL 8.4<br/>volume db_data")]
     end
 
-    slack["Slack<br/>the plan and list · MM-9<br/>reminders · MM-13"]
+    slack["Slack<br/>the plan and list · MM-9<br/>the daily reminders · MM-13"]
 
     phone -- "HTTP on the LAN" --> apache
     term --> cmd
     lw --> db
     cmd --> db
     sched --> db
-    sched -- "posts when a shop is due" --> slack
+    sched -- "posts when a shop or a reminder is due" --> slack
 
 ```
 
@@ -70,9 +70,10 @@ flowchart LR
 seed `HouseholdDefaultsSeeder` (it only *adds* settings, so edits survive a restart) →
 start Apache. The **scheduler** waits for the app to be healthy, then runs
 `schedule:run` at the top of every minute (`docker/scheduler.sh`), each a fresh process, so
-a change to `.env` is read on the next minute. `routes/console.php` declares two jobs:
+a change to `.env` is read on the next minute. `routes/console.php` declares three jobs:
 `milly:post-plan`, which runs every minute, posts only when a shop's plan is due (section 7)
-and then pings the outside missed-post check; and `milly:backup --if-due`, every fifteen
+and then pings the outside missed-post check; `milly:remind`, every minute, which sends each
+reminder when it is due (section 9, MM-13); and `milly:backup --if-due`, every fifteen
 minutes, which makes the day's backup (MM-10).
 
 **A page request**: Apache → `public/index.php` → `routes/web.php`, which maps each
@@ -107,6 +108,8 @@ erDiagram
     FREEZER_ITEMS |o--o{ KITCHEN_PROJECTS : "restocked by, null on delete"
     PLANS ||--o{ PLAN_NIGHTS : "cascade"
     PLANS ||--o{ PLAN_GROCERY_ITEMS : "cascade"
+    PLANS ||--o{ PLAN_PROJECTS : "cascade"
+    KITCHEN_PROJECTS ||--o{ PLAN_PROJECTS : "cascade"
     RECIPES |o--o{ PLAN_NIGHTS : "null on delete"
     FREEZER_ITEMS |o--o{ PLAN_NIGHTS : "null on delete"
     RECIPES ||--o{ MEAL_HISTORY : "cascade"
@@ -116,6 +119,8 @@ erDiagram
         string cookable_by "me, partner, both"
         string effort_tier "15, 30 or 60+ min"
         text kid_off_ramp
+        string source "URL or YouTube, MM-29"
+        json to_check "a recipe file left these; null when checked"
         timestamp retired_at "set instead of deleting"
     }
     RECIPE_PREP_STEPS {
@@ -136,6 +141,7 @@ erDiagram
         bigint ingredientable_id
         string name
         decimal quantity "nullable"
+        bool quantity_guessed "a recipe file's guess, MM-29"
         string unit "nullable"
         string store_section "free text"
         bool pantry_basic
@@ -182,6 +188,13 @@ erDiagram
         bool checked
         timestamp checked_at
     }
+    PLAN_PROJECTS {
+        bigint plan_id FK
+        bigint kitchen_project_id FK "unique per plan"
+        date prep_date "the prep block it is on"
+        string reason "never_done, due, stash_low"
+        date done_on "the block's day, or the day made if earlier (DoneDay)"
+    }
     MEAL_HISTORY {
         date cooked_on
         bigint recipe_id FK
@@ -208,7 +221,11 @@ What the shape of these tables decides:
   pointing at it, so editing the normal week never rewrites a plan already made.
 - **`ingredients` is one table for two owners.** It has no database foreign key, so
   `Recipe` and `KitchenProject` delete their ingredients in a `deleting` model event.
-  It exists so that a kitchen project's needs can join the same grocery merge (MM-12).
+  It exists so that a kitchen project's needs can join the same grocery merge, which
+  they do for the projects on a plan's prep block (MM-12).
+- **A plan records the kitchen projects on its prep block** (`plan_projects`, MM-12),
+  as it copies its nights' cooks: stored when the plan is made, so marking one done does
+  not take its ingredients off a list already shopped with.
 - **The deletes are why recipes are retired, not deleted.** Deleting a recipe would
   cascade away its `meal_history` (the variety rule's only input) and null out
   `plan_nights.recipe_id` (a planned night with no dinner). So "remove" sets
@@ -217,6 +234,10 @@ What the shape of these tables decides:
   `unique (plan_id, merge_key)` makes the database refuse a second row for one line.
 - `settings`, `cook_schedule_nights` and `kid_backup_foods` stand alone. Nothing
   points at them.
+- `shopping_day_posts` (MM-9, one row per shop) and `reminder_posts` (MM-13, one row per
+  reminder kind per kitchen day, `unique (kind, day)`) stand alone too: they are the records
+  that a Slack post went out, keyed by dates rather than by a plan, so they survive a plan
+  being deleted and made again.
 
 ---
 
@@ -239,12 +260,12 @@ flowchart LR
         tidy --> val --> tx
     end
 
-    settings[("settings<br/>13 rows · key + JSON value")]
+    settings[("settings<br/>14 rows · key + JSON value")]
     week[("cook_schedule_nights<br/>7 rows")]
     hs["HouseholdSettings<br/>typed getters + defaults"]
 
     page --> save
-    tx -- "13 keys via set()" --> settings
+    tx -- "14 keys via set()" --> settings
     tx -- "saveTheWeek()" --> week
     settings --> hs
 
@@ -255,13 +276,10 @@ flowchart LR
     hs --> provider["AppServiceProvider<br/>scheduler time zone"]
     hs --> post["plan_post_time<br/>read by the shopping-day post<br/>MM-9"]
     hs --> dash["dinner_time · prep_block · shopping_times<br/>read by the kitchen dashboard<br/>MM-14"]
-    hs --> unread["daily_dinner_reminder_time<br/>read by nothing yet<br/>MM-13"]
-
-    classDef notbuilt fill:#f4f4f5,stroke:#71717a,color:#52525b,stroke-dasharray: 4 3
-    class unread notbuilt
+    hs --> remind["daily_dinner_reminder_time · prep_reminder_time<br/>read by the reminders<br/>MM-13"]
 ```
 
-- **The page edits all 13 settings.** MM-22 added the last four:
+- **The page edits all 14 settings.** MM-13 added `prep_reminder_time`; MM-22 added four:
   `variety_lookback_days`, `partner_solo_effort_cap`,
   `freezer_meals_on_solo_or_chaos_nights_only` (under "How dinners are picked") and
   `store_section_order` (under "Your walk round the store"). The aisle-order rules
@@ -275,15 +293,19 @@ flowchart LR
   minute's run, so a change on the Settings page takes effect without a restart.
 - **The dinner time and the prep block are read by the kitchen dashboard** (MM-14): the
   dinner time is when a prep step's lead time is counted back from, the prep block is
-  "next prep block". **The daily reminder time is the one setting written and never
-  read**; it is waiting for the reminders (MM-13).
+  "next prep block". **The two reminder times are read by `milly:remind`** on every run
+  (MM-13), through `ReminderTiming::fromSettings()`, with the dinner time, the shopping
+  times and the prep block.
 - **`cookLabel()`** is how a cook becomes a name on screen: the household's name for
   `me` and `partner`, the enum's own label for `together` and `nobody`. Names are
   applied when something is shown, never stored in a plan, so renaming a cook renames
   them everywhere.
 - **`shoppingTimes()` sorts Monday-first when read**, not when saved.
 - **`at('18:00', $date)`** turns a stored time plus a calendar date into a real moment
-  in the household's zone. It is how "after the shop" is worked out.
+  in the household's zone. It is how "after the shop" is worked out. It calls
+  `TimeOfDay::on($time, $date, $zone)`, the one function that does this (MM-13), which
+  `AheadOfDinner`, `NextBlocks`, `PlanPostTiming` and `ReminderTiming` call with the zone
+  they were built with.
 
 ---
 
@@ -320,6 +342,37 @@ list copies amounts out of them when it is built.
 **The editor never touches the stored grocery list.** An edited recipe makes the
 list stale, and the list catches up the next time it is read through the builder
 (section 6).
+
+### Uploading a recipe file (MM-29)
+
+```mermaid
+sequenceDiagram
+    actor Cook as Me or my partner
+    participant Up as RecipeUpload
+    participant Rd as RecipeFileReader
+    participant Im as RecipeFileImport
+    participant DB as MySQL
+
+    Cook->>Up: Choose a .json file, Upload recipe
+    Up->>Rd: read(text). Plain PHP, no database
+    Rd-->>Up: RecipeDraft, or RecipeFileRefused with every problem by field
+    Up->>Im: create(draft)
+    rect rgb(236, 253, 245)
+        Note over Im,DB: one transaction. All of it is saved, or none of it
+        Im->>DB: recipes. Name taken? Throw RecipeNameTaken, nothing written
+        Im->>DB: recipes. Insert, with source and to_check
+        Im->>DB: bulk_ingredients. Find by name, create only when new
+        Im->>DB: ingredients. Store sections take the spelling already in use
+        Im->>DB: recipe_prep_steps
+    end
+    Up-->>Cook: /recipes, or the editor when something is left to check
+    Note over Cook,Up: Name taken: replace (same row, history kept) or save under another name
+```
+
+The reader and the import share their bounds with the editor through
+`App\Vault\RecipeRules`, so a file cannot store a recipe the editor would refuse to
+save. `MealPool::fromVault()` skips a recipe whose `to_check` is set; saving it in the
+editor clears it.
 
 ### Taking a recipe or a freezer meal out of the vault
 
@@ -433,6 +486,7 @@ sequenceDiagram
         MP->>WP: pick(briefs, pool, SeededRandom, kept nights)
         WP-->>MP: one Pick per night
         MP->>DB: plan_nights. Write the dinner, note and reason. Freezer pick locks the item and spends a portion
+        MP->>DB: plan_projects. KitchenProjects.placeOn reads, BlockPlacements.decide decides, placeOn writes. The projects due by the window's prep block, read after the dinners spent their portions (MM-12)
     end
     Note over MP,DB: after the commit (MM-24). A failure here is reported, and the dinner stays
     MP->>GB: rebuild(plan), and every plan that gave nights up
@@ -488,7 +542,7 @@ flowchart TD
     any -- no --> nf["Nothing fits<br/>the counts are stored as pick_reason<br/>and worded later with the cook's name"]
     any -- yes --> w["Weight each candidate<br/>1 + days since last cooked, up to the lookback<br/>never cooked = the maximum<br/>a freezer meal's last cooked = the last night a portion was spent on (MM-18)"]
     w --> bend{"Would a recipe split a bulk pack<br/>with a dinner on the window? (MM-11)"}
-    bend -- "inside the fridge life" --> boost["x PAIR_PREFERENCE (10)"]
+    bend -- "inside the fridge life" --> boost["x raw_split_preference<br/>(a setting, 10 to start; 1 = none, MM-27)"]
     bend -- "past it, and another recipe fits" --> drop["Left out of the draw"]
     bend -- "no" --> same["Unchanged"]
     boost & drop & same --> scale["Freezer weights scaled so the<br/>stash's share of the draw is unchanged"]
@@ -543,6 +597,7 @@ stateDiagram-v2
     Held --> Eaten: the night's date passes
     Eaten --> [*]: never handed back
     Stash --> [*]: typed down on /kitchen
+    [*] --> Stash: a kitchen project marked done on /plan. portions_left + produces_portions (MM-12)
 ```
 
 - **A plan's `deleting` event releases its nights' portions.** It has to be the plan:
@@ -550,8 +605,14 @@ stateDiagram-v2
 - **The `/kitchen` form only writes counts the household typed.** The planner spends
   and returns portions while the page is open, and posting every row back would undo
   that.
-- **Nothing adds portions when a project is done** (MM-12), and nothing warns when the
-  stash runs low (MM-12).
+- **"Done" on a kitchen project adds its portions** (`KitchenProjects::markDone()`,
+  MM-12), under row locks taken project, freezer meal, placement — the freezer meal
+  before the placement, as the planner takes them — and stopping at 99. It records the
+  block's day (`DoneDay`), so a tap the morning after does not push the next block back. It touches no night, so the stash's recency (MM-18) does not move: a batch made is
+  not a portion eaten.
+- **At or under `low_freezer_stash_portions` an item is low** (`StashLevel`, 0 means
+  never, a retired item never), flagged on `/plan` and `/dashboard`, and its project
+  goes on the next prep block planned.
 
 ---
 
@@ -570,11 +631,11 @@ flowchart TD
     sel -- "a recipe" --> ing[("ingredients<br/>where the owner is that Recipe")]
     ing --> need["One IngredientNeed per row<br/>tagged with the dinner's name.<br/>A recipe on two nights counts twice.<br/>A bulk pack two dinners split is tagged<br/>with the night too: Beef Bulgogi Mon (MM-11)"]
     kid[("kid_backup_foods<br/>every row")] --> kneed["One need per food<br/>section Kid backup<br/>added last"]
-    proj["Due kitchen projects' ingredients<br/>MM-12"]
+    pp[("plan_projects of the plan<br/>done or not")] --> proj["Their projects' ingredients<br/>tagged Mon prep: Big batch minestrone<br/>after the dinners, before the kid backups (MM-12)"]
 
     need --> merge["GroceryMerge<br/>fold needs with the same merge key:<br/>name and unit, lower-cased,<br/>spaces collapsed. No unit conversion"]
     kneed --> merge
-    proj -.-> merge
+    proj --> merge
 
     merge --> rules["Amounts add up. A need with no amount adds nothing.<br/>The first spelling wins.<br/>A pantry basic only if every need says so"]
     rules --> together["keepNamesTogether<br/>every line with the same name<br/>takes the first real section"]
@@ -582,14 +643,13 @@ flowchart TD
     group --> order["Order the sections<br/>store_section_order setting,<br/>otherwise alphabetical"]
     order --> out(["The list the window asks for"])
 
-    classDef notbuilt fill:#f4f4f5,stroke:#71717a,color:#52525b,stroke-dasharray: 4 3
-    class proj notbuilt
 ```
 
 A split pack's line reads `Ground beef — 2 lb (Beef Bulgogi Mon, White Boy Tacos Tue)`,
 or `… White Boy Tacos Wed from frozen)` when the second half falls past the fridge life
 (MM-11). Only the label changes; the amounts are the recipes' own, so
-`AmountLimits::worstLine()` still bounds every line.
+`AmountLimits::worstLine()` still bounds every line. A project's needs do add amounts,
+so the bound counts up to 40 projects of 80 rows each (MM-12).
 
 Why `1 lb` and `500 g` of beef stay two lines: they have different merge keys, and
 converting between them would be the app inventing household data. Both lines share
@@ -726,12 +786,15 @@ flowchart TD
     board --> today["today = CalendarDate::in(now, time_zone)<br/>the kitchen's date, not UTC's"]
     board --> nights[("plan_nights, today → today + 9<br/>+ recipe.prepSteps, freezerItem<br/>4 queries")]
     nights --> cards["NightCardBuilder::for(night, Pick)<br/>the same card /plan and the Slack post use"]
-    nights --> tasks["PrepReminders::tasksFrom()<br/>prep steps and thaws as AheadTasks"]
+    nights --> splits[("MealPlanner::splitsAcross(nights)<br/>1 query, +4 when a dinner has a pack (MM-11)")]
+    splits --> cards
+    splits --> tasks
+    nights --> tasks["PrepReminders::tasksFrom(nights, splits)<br/>prep steps, thaws, and the frozen half<br/>of a raw split (MM-27) as AheadTasks"]
     tasks --> due["AheadOfDinner::dueOn(tasks, day)<br/>dinner_time − lead hours, on the kitchen clock"]
     board --> blocks["NextBlocks<br/>next shop, next prep block, from Settings"]
     blocks --> nextplan[("plans + its nights<br/>for the next shop: 2 queries")]
-    board --> proj[("kitchen_projects: 1 query<br/>KitchenProject::dueOn()")]
-    board --> stash[("freezer_items in the vault: 1 query<br/>FreezerItem::isRunningLow()")]
+    board --> proj[("kitchen_projects joined to plan_projects<br/>on the next prep block: 1 query<br/>ProjectCadence for the ones not placed yet")]
+    board --> stash[("freezer_items in the vault: 1 query<br/>FreezerItem::isRunningLow(), StashLevel")]
     cards --> view["kitchen-dashboard.blade.php<br/>layouts/kiosk.blade.php"]
     due --> view
     blocks --> view
@@ -739,23 +802,83 @@ flowchart TD
     stash --> view
 ```
 
-- **Nine queries a refresh, whatever the data.** Settings (1), the nights and what hangs
-  off them (4), the next shop's plan and its nights (2), projects (1), the stash (1).
+- **At most nine queries a refresh, whatever the data** (MM-27 corrected "nine"). Settings
+  (1), the nights and what hangs off them (up to 4: an eager load no night needs is
+  skipped), the next shop's plan and its nights (2), projects with their place on the
+  next prep block (1, MM-12), the stash (1); then MM-11's "does any dinner have a pack?"
+  (1), and four more only when one does. On a real poll the database session adds its read
+  and write. Whether the block's shop is planned is read off the nights already loaded.
   None of them grows with the vault, the history or the number of plans;
   `KitchenDashboardTest` counts them against a year of data.
 - **The rules are plain classes**, unit-tested with no database: `AheadOfDinner` (which
   day a prep step or a thaw is due), `NextBlocks` (when the next shop and prep block
   are), and the wording on `DueAhead`. `PrepReminders` is the one door that reads the
-  plan for them, and the one MM-13 should call.
+  plan for them, and the one MM-13's prep reminder calls.
 - **The kiosk layout recovers by itself.** A poll answered with an error is swallowed
   (no "page expired" box, no error modal), and the page asks for itself every 30
   seconds until the app answers, then reloads. A poll that cannot reach the app at all
-  is left to the next poll.
+  is left to the next poll. After three failed polls in a row (or that long with none
+  getting through) the board shows its hidden "Last updated 9:38 am" bar (MM-27). A
+  reload while the app cannot answer gets `errors/kiosk-outage.blade.php` (through
+  `errors/500` and `503`, `/dashboard` only), which does the same asking and reloading on
+  its own.
 
-## 9. Where the parts that aren't built plug in
+## 9. The daily reminders
 
-Everything in this diagram's dashed boxes is missing. Everything solid already
-exists and is waiting for it, so each future ticket is mostly wiring.
+`milly:remind` runs every minute in the scheduler (`withoutOverlapping(5)`, its own lock).
+Four kinds, each sent at most once a kitchen day: **prep** (at `prep_reminder_time`), **shop**
+(at the shop's time), **prep block** (at its start) and **dinner** (at
+`daily_dinner_reminder_time`). `ReminderTiming` is when (plain PHP, unit-tested),
+`ReminderMessage` is the words (plain PHP, unit-tested), `DailyReminders` reads what they are
+about and only reads, and `ReminderSender` sends with MM-9's bot and claim.
+
+```mermaid
+flowchart TD
+    tick(["scheduler: milly:remind, every minute"]) --> due{"ReminderTiming::due(now)<br/>today = the kitchen's date<br/>each kind from its time until<br/>dinner / the block's end / midnight"}
+    due -- none --> quiet["Nothing to do"]
+    due -- "each due slot, in time order" --> compose["DailyReminders::compose(slot, now)<br/>reads only"]
+    compose --> dinner["dinner: plan_nights for the night →<br/>Pick::fromPlanNight + splitNotesFor →<br/>NightCardBuilder (as /dashboard)"]
+    compose --> prep["prep: PrepReminders::dueOn(…),<br/>from the last covers_until → prep time tomorrow,<br/>dinners still to come (AheadOfDinner)"]
+    compose --> shop["shop: the plan for that shopping date,<br/>NightRuns, KitchenProjects::onPlan"]
+    compose --> block["prep block: plan_projects on the date<br/>as ProjectCards, KitchenProjects::stash() low lines"]
+    dinner --> words["ReminderMessage, then PlanPostMessage::fit"]
+    prep --> words
+    shop --> words
+    block --> words
+    words --> sent{"reminder_posts<br/>already posted?"}
+    sent -- yes --> quiet
+    words -- "prep with nothing to start" --> skip["skipped: nothing claimed,<br/>a later run can still send it"]
+    sent -- no --> cfg{"SlackBot::assertConfigured"}
+    cfg -- no --> refuse1["One sentence, exit 1<br/>nothing claimed"]
+    cfg -- yes --> claim{"ReminderPost::claimOn(kind, day)->take()<br/>PostClaim: one atomic write"}
+    claim -- lost --> refuse2["already sent; under way;<br/>or never confirmed: names --resend"]
+    claim -- won --> send{"SlackBot::post(text, 'the dinner reminder for …')"}
+    send -- "Slack took it" --> mark["markPosted: Slack's ts,<br/>and covers_until for a prep reminder"]
+    send -- "Slack said no, or never reached" --> give["release: the next minute sends it"]
+    send -- "no answer after sending" --> keep["the claim is kept:<br/>look in the channel, then --resend"]
+    send -- "msg_too_long" --> short["the first line and the link, once"]
+    short --> mark
+    preview(["milly:reminders<br/>today + 6 days"]) --> week["DailyReminders::week(now)<br/>the same compose(), for every slot"]
+    week --> list["each reminder's time, text and state<br/>nothing sent, claimed or planned"]
+```
+
+- **The claim is MM-9's, generalised.** `App\Slack\PostClaim` holds the insert-or-ignore, the
+  fallback update, `release()`, `releaseStale()` and `markPosted()` for a table and a key.
+  `ShoppingDayPost` (key: `shopping_date`) and `ReminderPost` (key: `kind`, `day`) both use it.
+- **Read only until the claim.** Composing never plans and never writes, so the preview calls
+  it freely. A night with no plan gets "nothing is planned yet", not a plan.
+- **The prep reminder's span** runs from where the last one sent stopped
+  (`reminder_posts.covers_until`, written with the claim) to its time tomorrow, so every soak
+  or thaw is in exactly one prep reminder, across a changed time or a missed day. A start
+  already past when it goes out says "Overdue"; one for a dinner already eaten is left out.
+- **What is due is the kitchen's date's**: no span crosses midnight, so at 7:30 pm in Toronto
+  (already tomorrow in UTC) the slots are still today's.
+
+## 10. Where each later part plugged in
+
+Since MM-13 every part this diagram was drawn for is built, so nothing in it is dashed:
+it now shows what each later ticket reads of what was already there. MM-5 (the import)
+is the one ticket still open, and it writes the vault rather than reading these.
 
 ```mermaid
 flowchart LR
@@ -768,44 +891,42 @@ flowchart LR
         offramp[("kid_off_ramp<br/>on recipes and freezer items")]
         prep[("recipe_prep_steps<br/>lead_time_hours")]
         thaw[("freezer_items<br/>thaw_lead_time_hours")]
-        times[("settings<br/>plan_post_time,<br/>daily_dinner_reminder_time,<br/>prep_block")]
+        times[("settings<br/>plan_post_time, daily_dinner_reminder_time,<br/>prep_reminder_time, prep_block")]
         proj[("kitchen_projects<br/>every_days, last_done_on,<br/>produces_portions")]
         low["FreezerItem::isRunningLow()"]
     end
 
-    planpage["Plan page<br/>MM-8"]
-    remind["Dinner, prep and thaw reminders<br/>MM-13"]
+    planpage["Plan page<br/>MM-8 · built"]
+    remind["DailyReminders, ReminderSender<br/>dinner, prep, shop, prep block<br/>MM-13 · built"]
     dash["Kitchen dashboard<br/>MM-14 · built"]
     rule["AheadOfDinner, PrepReminders,<br/>NextBlocks<br/>MM-14 · built"]
-    done["Project done button,<br/>project ingredients on the list,<br/>low-stash warning<br/>MM-12"]
+    done["KitchenProjects: placeOn, markDone,<br/>needsFor, onPlan, stash<br/>MM-12 · built"]
     sched(["scheduler"])
     slack(["Slack"])
 
-    planpage -.-> mp
-    planpage -.-> gb
-    planpage -.-> check
-    sched -.-> remind
-    remind -.-> nights
-    remind -.-> offramp
-    remind -.-> rule
-    remind -.-> times
-    remind -.-> slack
+    planpage --> mp
+    planpage --> gb
+    planpage --> check
+    sched --> remind
+    remind --> nights
+    remind --> offramp
+    remind --> rule
+    remind --> times
+    remind --> done
+    remind --> slack
     dash --> nights
     dash --> offramp
     dash --> rule
     rule --> prep
     rule --> thaw
-    done -.-> proj
-    done -.-> low
-
-    classDef notbuilt fill:#f4f4f5,stroke:#71717a,color:#52525b,stroke-dasharray: 4 3
-    class remind,done,slack notbuilt
+    done --> proj
+    done --> low
 ```
 
 | Ticket | What it calls or reads that already exists |
 | --- | --- |
 | **MM-8** plan page | Built: all six `MealPlanner` night methods, `GroceryListBuilder::currentFor()`, `PlanGroceryItem::check()`, `Plan::groceryListChangedAfterShopping()` |
-| **MM-13** reminders | `NightCardBuilder` for tonight's dinner, cook and off-ramp; **`PrepReminders::fromSettings()->dueOn($today, $tomorrow)`** for the prep and thaw nudges (`DueAhead::isAheadOfTheDay()` picks out the upstream ones); `NextBlocks` for the shopping and prep blocks; `HouseholdSettings::readingOnce()`; the reminder-time settings. `RecipePrepStep::isAheadOfTheDay()` is superseded by the rule (see MM-14 in `decisions.md`) |
+| **MM-13** reminders | Built, see section 9. `NightCardBuilder` and `MealPlanner::splitNotesFor()` for tonight; `PrepReminders::fromSettings()->dueOn($today, $tomorrow)` for the prep and thaw (in `DueAhead`'s words); `NextBlocks::timeRange()`; `KitchenProjects::onPlan()` / `stash()` and `plan_projects` for the shop and the prep block; MM-9's `SlackBot` and claim (now `PostClaim`); `HouseholdSettings::readingOnce()`. `RecipePrepStep::isAheadOfTheDay()` is removed. See `decisions.md`, "What MM-13 added" |
 | **MM-14** dashboard | Built: `/dashboard`, see section 8 |
-| **MM-12** projects | `KitchenProject::dueOn()` (only the Kitchen page's label reads it), `produces_portions`, `FreezerItem::isRunningLow()`, and the recipe-only filter in `GroceryListBuilder::needsByRecipe()` to widen to projects |
+| **MM-12** projects | Built. `ProjectCadence` (when a project is due), `PrepBlockPlacement` (where the block falls), `BlockPlacements` (which projects go on a plan's block), `DoneDay` (which day "done" records), `StashLevel` (the threshold) over plain values; `KitchenProjects` is the database door — `placeOn()` inside `planWindow()`'s transaction, `markDone()` on `/plan`, `needsFor()` into `GroceryBasket::needs()`. `plan_projects` stores the placements; MM-13's prep block reminder reads them for its date. See `decisions.md`, "What MM-12 added" |
 | **MM-11** bulk pairing | Built. `RawSplitPairing` (the rule) and `BulkPack` (the fridge-life maths) over plain values; `NightPicker` bends its weights through `WindowMeals`; `MealPlanner::splitsFor()` / `picksFor()` work the splits out on read and hand them to `Pick::explain()` and `GroceryBasket::needs()`. See `decisions.md`, "What MM-11 added" |

@@ -26,3 +26,18 @@ it('counts a window as at most seven nights, a recipe as at most eighty rows and
         ->and(AmountLimits::INGREDIENT_ROWS_MAX)->toBe(80)
         ->and(AmountLimits::KID_FOOD_ROWS_MAX)->toBe(60);
 });
+
+it('counts every kitchen project on the prep block in the worst line (MM-12)', function () {
+    // A project's ingredients join the same merged lines as the dinners', so the
+    // worst line is every recipe row of every night, every row of every project
+    // the household can keep, and every kid backup food, all for one thing.
+    expect(AmountLimits::PROJECTS_MAX)->toBe(40)
+        ->and(AmountLimits::worstLine())->toBe(
+            AmountLimits::ENTERED_MAX * (
+                AmountLimits::NIGHTS_MAX * AmountLimits::INGREDIENT_ROWS_MAX
+                + AmountLimits::PROJECTS_MAX * AmountLimits::INGREDIENT_ROWS_MAX
+                + AmountLimits::KID_FOOD_ROWS_MAX
+            ),
+        )
+        ->and(AmountLimits::worstLine())->toBeLessThanOrEqual(AmountLimits::LISTED_MAX);
+});

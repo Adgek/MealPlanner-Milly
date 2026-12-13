@@ -103,6 +103,16 @@ class Plan extends Model
     }
 
     /**
+     * The kitchen projects on this window's prep block (MM-12).
+     *
+     * @return HasMany<PlanProject, $this>
+     */
+    public function projects(): HasMany
+    {
+        return $this->hasMany(PlanProject::class)->orderBy('prep_date')->orderBy('id');
+    }
+
+    /**
      * The window this plan was built for, as the planner describes one.
      *
      * Read off the stored dates rather than derived from the shopping days as

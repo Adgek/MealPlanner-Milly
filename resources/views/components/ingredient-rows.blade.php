@@ -56,6 +56,12 @@
             />
         </div>
 
+        @if ($ingredient['quantity_guessed'] ?? false)
+            <p class="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">
+                Amount guessed — check it.
+            </p>
+        @endif
+
         <div class="mt-3">
             <x-form.input
                 field="ingredients.{{ $index }}.store_section"

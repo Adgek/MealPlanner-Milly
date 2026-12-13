@@ -52,15 +52,15 @@
     </nav>
 
     @if ($problem)
-        <div role="alert" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <x-notice tone="prep" role="alert">
             {{ $problem }}
-        </div>
+        </x-notice>
     @endif
 
     @if ($status)
-        <div role="status" class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+        <x-notice tone="done" role="status">
             {{ $status }}
-        </div>
+        </x-notice>
     @endif
 
     @if ($plan === null)
@@ -84,56 +84,54 @@
             @forelse ($cards as $card)
                 <article
                     wire:key="night-{{ $card->id }}"
-                    class="rounded-lg border border-stone-200 p-3 {{ $card->isReadOnly() ? 'bg-stone-50' : '' }}"
+                    class="rounded-tile border border-line dark:border-night-line p-3 {{ $card->isReadOnly() ? 'bg-page dark:bg-night-page' : '' }}"
                 >
                     <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                        <h3 class="text-base font-semibold text-stone-900">{{ $card->date }}</h3>
+                        <h3 class="text-base font-semibold text-ink dark:text-night-ink">{{ $card->date }}</h3>
 
                         {{--
                             Who cooks, under the household's own name for them (MM-4), and
                             the time the picker allowed — capped on her solo nights (MM-20).
                         --}}
-                        <p class="text-sm text-stone-600">{{ $card->cookAndTime() }}</p>
+                        <p class="text-sm text-ink-soft dark:text-night-soft">{{ $card->cookAndTime() }}</p>
                     </div>
 
                     @if ($card->badges() !== [])
                         <p class="mt-1 flex flex-wrap gap-1">
                             @foreach ($card->badges() as $badge)
-                                <span class="rounded bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700">
-                                    {{ $badge }}
-                                </span>
+                                <x-chip>{{ $badge }}</x-chip>
                             @endforeach
                         </p>
                     @endif
 
-                    <p class="mt-2 text-base font-medium text-stone-900">{{ $card->dinner }}</p>
+                    <p class="mt-2 text-base font-medium text-ink dark:text-night-ink">{{ $card->dinner }}</p>
 
                     {{-- The planner talking. The household's own reason is further down, as theirs (MM-20). --}}
                     @if ($card->explanation)
-                        <p class="mt-1 text-sm text-stone-600">{{ $card->explanation }}</p>
+                        <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $card->explanation }}</p>
                     @endif
 
                     @if ($card->deadEndAdvice())
-                        <p class="mt-1 text-sm text-stone-600">{{ $card->deadEndAdvice() }}</p>
+                        <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $card->deadEndAdvice() }}</p>
                     @endif
 
                     {{-- A dinner the household removed from the vault, kept by a lock (MM-15). --}}
                     @if ($card->retirementNote())
-                        <p class="mt-1 text-sm text-amber-900">{{ $card->retirementNote() }}</p>
+                        <x-notice tone="prep" compact class="mt-1">{{ $card->retirementNote() }}</x-notice>
                     @endif
 
                     @if ($card->kidOffRamp)
-                        <p class="mt-2 text-sm text-stone-700">
+                        <p class="mt-2 text-sm text-ink dark:text-night-ink">
                             <span class="font-medium">Kids:</span> {{ $card->kidOffRamp }}
                         </p>
                     @endif
 
                     @if ($card->householdNote())
-                        <p class="mt-1 text-sm text-stone-600">{{ $card->householdNote() }}</p>
+                        <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $card->householdNote() }}</p>
                     @endif
 
                     @if ($card->isReadOnly())
-                        <p class="mt-2 text-xs text-stone-500">
+                        <p class="mt-2 text-xs text-ink-soft dark:text-night-soft">
                             This night has gone by, so it is the record of what was cooked. Nothing here changes it.
                         </p>
                     @else
@@ -181,7 +179,7 @@
                             <div
                                 role="group"
                                 aria-label="Change {{ $card->date }}"
-                                class="mt-3 space-y-3 rounded-lg border border-stone-300 bg-stone-50 p-3"
+                                class="mt-3 space-y-3 rounded-tile border border-line dark:border-night-line bg-page dark:bg-night-page p-3"
                             >
                                 @if ($card->canChoose())
                                     <x-form.select
@@ -236,7 +234,7 @@
                                     @endif
                                 </div>
 
-                                <p class="text-xs text-stone-500">
+                                <p class="text-xs text-ink-soft dark:text-night-soft">
                                     A one-off change stays on this date only: the normal week in Settings is untouched,
                                     and the grocery list is made again for whatever the night ends up being.
                                 </p>
@@ -269,28 +267,29 @@
             @foreach ($projects as $project)
                 <article
                     wire:key="project-{{ $project->id }}-{{ (int) $project->isDone() }}"
-                    class="rounded-lg border border-stone-200 p-3 {{ $project->isDone() ? 'bg-stone-50' : '' }}"
+                    class="rounded-tile border border-line dark:border-night-line p-3 {{ $project->isDone() ? 'bg-page dark:bg-night-page' : '' }}"
                 >
                     <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                        <h3 class="text-base font-semibold text-stone-900">{{ $project->name }}</h3>
-                        <p class="text-sm {{ $project->isDone() ? 'font-medium text-emerald-800' : 'text-stone-600' }}">
+                        <h3 class="text-base font-semibold text-ink dark:text-night-ink">{{ $project->name }}</h3>
+                        <p class="text-sm {{ $project->isDone() ? 'font-semibold text-done-deep dark:text-night-done' : 'text-ink-soft dark:text-night-soft' }}">
+                            @if ($project->isDone())<x-icon name="check" />@endif
                             {{ $project->status() }}
                         </p>
                     </div>
 
-                    <p class="mt-1 text-sm text-stone-600">{{ $project->makesLabel() }}.</p>
+                    <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $project->makesLabel() }}.</p>
 
                     @if ($project->ingredientCount > 0)
-                        <p class="mt-1 text-sm text-stone-600">Its ingredients are on the list below.</p>
+                        <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">Its ingredients are on the list below.</p>
                     @endif
 
                     @if ($project->notYetNote($kitchenToday))
-                        <p class="mt-1 text-sm text-stone-600">{{ $project->notYetNote($kitchenToday) }}</p>
+                        <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $project->notYetNote($kitchenToday) }}</p>
                     @endif
 
                     @if ($project->canBeDone($kitchenToday))
                         @if ($confirmingProject === $project->id)
-                            <x-confirm-panel :title="$project->confirmation($kitchenToday)">
+                            <x-confirm-panel :title="$project->confirmation($kitchenToday)" tone="done">
                                 <x-button tone="primary" wire:click="markProjectDone({{ $project->id }})">
                                     Yes, it’s done<span class="sr-only">: {{ $project->name }}</span>
                                 </x-button>
@@ -322,21 +321,21 @@
             @if ($stash === [])
                 <x-empty-state>No freezer meals kept. Add them on the Kitchen page.</x-empty-state>
             @else
-                <ul class="divide-y divide-stone-100">
+                <ul class="divide-y divide-line dark:divide-night-line">
                     @foreach ($stash as $item)
                         <li wire:key="stash-{{ $loop->index }}" class="py-2">
                             <div class="flex items-baseline justify-between gap-3">
-                                <span class="text-base text-stone-900">{{ $item->name }}</span>
-                                <span class="flex items-baseline gap-2 text-sm text-stone-700">
+                                <span class="text-base text-ink dark:text-night-ink">{{ $item->name }}</span>
+                                <span class="flex items-baseline gap-2 text-sm text-ink dark:text-night-ink">
                                     {{ $item->countLabel() }}
                                     @if ($item->low)
-                                        <span class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">Low</span>
+                                        <x-chip tone="prep" icon="alert-outline">Low</x-chip>
                                     @endif
                                 </span>
                             </div>
 
                             @if ($item->lowNote())
-                                <p class="mt-1 text-xs text-amber-900">{{ $item->lowNote() }}</p>
+                                <p class="mt-1 text-xs text-ink-soft dark:text-night-soft">{{ $item->lowNote() }}</p>
                             @endif
                         </li>
                     @endforeach
@@ -345,18 +344,18 @@
         </x-settings-section>
 
         {{-- The list sits under the meals, because that is the order the household uses it in. --}}
-        <div id="grocery-list" class="scroll-mt-4">
+        <div id="grocery-list" class="scroll-mt-20">
             <x-settings-section
                 title="Grocery list"
                 description="Stand at the fridge and cross off what you already have. Both phones see the same ticks while they can reach the app (home wifi, or Tailscale)."
             >
                 @if ($changedAfterShopping)
-                    <div role="alert" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                        <span class="font-medium">The plan changed after the shop.</span>
+                    <x-notice tone="prep" role="alert">
+                        <span class="font-semibold">The plan changed after the shop.</span>
                         <span>This is not the list you carried round the shop:</span>
                         <span>something has been added or taken off since you shopped{{ $shopMoment === null ? '' : ' on '.$shopMoment->format('D j M') }}.</span>
                         <span>Anything still unticked may not be in the fridge.</span>
-                    </div>
+                    </x-notice>
                 @endif
 
                 @if ($list === null || $list->isEmpty())
@@ -367,7 +366,7 @@
                 @else
                     @foreach ($list->allSections() as $section)
                         <section wire:key="section-{{ $loop->index }}">
-                            <h3 class="text-sm font-semibold uppercase tracking-wide text-stone-500">
+                            <h3 class="text-sm font-semibold uppercase tracking-wide text-ink-soft dark:text-night-soft">
                                 {{ $section->name }}
                                 @if ($section->name === GrocerySection::PANTRY_BASICS)
                                     <span class="font-normal normal-case tracking-normal">(look, don’t buy)</span>
@@ -379,7 +378,7 @@
                                 from the off-ramp and the eight the tacos want — because nothing
                                 converts between units (MM-7). They are rendered as they come.
                             --}}
-                            <ul class="mt-1 divide-y divide-stone-100">
+                            <ul class="mt-1 divide-y divide-line dark:divide-night-line">
                                 @foreach ($section->lines as $line)
                                     {{--
                                         Keyed on the tick as well as the line. Livewire patches the
@@ -402,16 +401,16 @@
                                                 type="checkbox"
                                                 wire:click="{{ $line->checked ? 'untick' : 'tick' }}({{ $line->id }})"
                                                 @checked($line->checked)
-                                                class="size-6 shrink-0 rounded border-stone-300 text-stone-900 focus:ring-2 focus:ring-stone-900/20"
+                                                class="size-6 shrink-0 rounded accent-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                                             >
 
                                             <span class="min-w-0">
-                                                <span class="block text-base {{ $line->checked ? 'text-stone-400 line-through' : 'text-stone-900' }}">
+                                                <span class="block text-base {{ $line->checked ? 'text-ink-soft dark:text-night-soft line-through' : 'text-ink dark:text-night-ink' }}">
                                                     {{ $line->describe() }}
                                                 </span>
 
                                                 @if ($line->mealsLabel())
-                                                    <span class="block text-xs text-stone-500">{{ $line->mealsLabel() }}</span>
+                                                    <span class="block text-xs text-ink-soft dark:text-night-soft">{{ $line->mealsLabel() }}</span>
                                                 @endif
                                             </span>
                                         </label>
@@ -430,17 +429,15 @@
                 reachable with a thumb from anywhere on the page, however many
                 nights are above it.
             --}}
-            <div class="sticky bottom-0 -mx-4 border-t border-stone-200 bg-white/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border sm:px-6">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                    <p class="text-sm text-stone-600">
-                        {{ $list->checkedCount() }} of {{ $list->count() }} crossed off
-                    </p>
+            <x-action-bar icon="format-list-checks">
+                <x-slot:message>
+                    <span class="font-semibold">{{ $list->checkedCount() }} of {{ $list->count() }} crossed off</span>
+                </x-slot:message>
 
-                    <x-button as="a" href="#grocery-list" tone="primary" :block="false">
-                        Go to the list
-                    </x-button>
-                </div>
-            </div>
+                <x-button as="a" href="#grocery-list" tone="primary" :block="false">
+                    Go to the list
+                </x-button>
+            </x-action-bar>
         @endif
     @endif
 
@@ -449,7 +446,7 @@
         instants in UTC and renders them in kitchen time. It is on this page
         because it is the clock that decides which nights have gone by.
     --}}
-    <p class="text-xs text-stone-500">
+    <p class="text-xs text-ink-soft dark:text-night-soft">
         Kitchen clock ({{ $kitchenTimeZone }}) —
         <span class="font-mono" data-testid="household-time">{{ $this->householdTime($kitchenTimeZone) }}</span>.
         A night is history once this clock is past it, so tonight is still yours to change.

@@ -16,23 +16,17 @@
 ])
 
 @if ($saved)
-    <div
-        role="status"
-        class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-    >
+    <x-notice tone="done" role="status">
         @if ($heading)
-            <span class="font-medium">{{ $heading }}</span>
+            <span class="font-semibold">{{ $heading }}</span>
         @endif
         {{ $message }}
-    </div>
+    </x-notice>
 @endif
 
 @if ($errors->any())
-    <div
-        role="alert"
-        class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
-    >
-        <span class="font-medium">Nothing was saved.</span>
+    <x-notice tone="warn" role="alert">
+        <span class="font-semibold">Nothing was saved.</span>
         Check the fields marked below, then save again.
-    </div>
+    </x-notice>
 @endif

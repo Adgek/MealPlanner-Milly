@@ -30,14 +30,14 @@
         :description="$vaultDescription"
     >
         @forelse ($vault as $recipe)
-            <article wire:key="recipe-{{ $recipe->id }}" class="rounded-lg border border-stone-200 p-3">
-                <h3 class="text-base font-semibold text-stone-900">{{ $recipe->name }}</h3>
+            <article wire:key="recipe-{{ $recipe->id }}" class="rounded-tile border border-line dark:border-night-line p-3">
+                <h3 class="text-base font-semibold text-ink dark:text-night-ink">{{ $recipe->name }}</h3>
 
-                <p class="mt-1 text-sm text-stone-600">
+                <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">
                     {{ $this->whoCanCookIt($recipe) }} &middot; {{ $recipe->effort_tier->label() }}
                 </p>
 
-                <p class="mt-1 text-xs text-stone-500">
+                <p class="mt-1 text-xs text-ink-soft dark:text-night-soft">
                     {{ $recipe->ingredients_count }} {{ Str::plural('ingredient', $recipe->ingredients_count) }}
                     &middot;
                     {{ $recipe->prep_steps_count }} {{ Str::plural('prep step', $recipe->prep_steps_count) }}
@@ -50,9 +50,9 @@
                 </p>
 
                 @if ($recipe->isWaitingToBeChecked())
-                    <p class="mt-2 rounded-md bg-amber-50 px-2 py-1 text-sm text-amber-900">
+                    <x-notice tone="prep" compact class="mt-2">
                         To check: {{ \App\Vault\RecipeFile\RecipeFileSaved::fieldList($recipe->to_check) }}. Not planned until you save it.
-                    </p>
+                    </x-notice>
                 @endif
 
                 <div class="mt-3 flex flex-col gap-2 sm:flex-row">
@@ -83,7 +83,7 @@
                         <x-button wire:click="cancelRemove">Keep it</x-button>
 
                         @unless ($this->usage()?->canBeDeletedForGood())
-                            <p class="text-sm text-amber-900 sm:basis-full">
+                            <p class="text-sm font-medium text-ink sm:basis-full dark:text-night-ink">
                                 There is no "delete for good" here.
                                 {{ $this->usage()?->whyItCannotBeDeleted() }}
                                 Out of the vault, it stops being planned and everything else stays true.
@@ -106,10 +106,10 @@
             description="Kept, but never planned. The nights these were cooked on, and the record of cooking them, are untouched — bring one back and the picker can choose it again."
         >
             @foreach ($retired as $recipe)
-                <article wire:key="retired-{{ $recipe->id }}" class="rounded-lg border border-stone-200 bg-stone-50 p-3">
-                    <h3 class="text-base font-medium text-stone-900">{{ $recipe->name }}</h3>
+                <article wire:key="retired-{{ $recipe->id }}" class="rounded-tile border border-line dark:border-night-line bg-page dark:bg-night-page p-3">
+                    <h3 class="text-base font-medium text-ink dark:text-night-ink">{{ $recipe->name }}</h3>
 
-                    <p class="mt-1 text-sm text-stone-600">
+                    <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">
                         {{ $this->whoCanCookIt($recipe) }} &middot; {{ $recipe->effort_tier->label() }}
                     </p>
 
@@ -137,7 +137,7 @@
                                     Delete it for good
                                 </x-button>
                             @else
-                                <p class="text-sm text-amber-900 sm:basis-full">
+                                <p class="text-sm font-medium text-ink sm:basis-full dark:text-night-ink">
                                     It cannot be deleted. {{ $this->usage()?->whyItCannotBeDeleted() }}
                                     Leaving it out of the vault keeps all of that true.
                                 </p>

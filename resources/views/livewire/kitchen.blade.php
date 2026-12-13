@@ -18,15 +18,15 @@
         description="Things you do on an “every X days” cadence: stock, sauces, hummus, a big batch of soup. A project that has never been done is due now."
     >
         @forelse ($projects as $project)
-            <article wire:key="project-{{ $project->id }}" class="rounded-lg border border-stone-200 p-3">
-                <h3 class="text-base font-semibold text-stone-900">{{ $project->name }}</h3>
+            <article wire:key="project-{{ $project->id }}" class="rounded-tile border border-line dark:border-night-line p-3">
+                <h3 class="text-base font-semibold text-ink dark:text-night-ink">{{ $project->name }}</h3>
 
-                <p class="mt-1 text-sm text-stone-600">
+                <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">
                     Every {{ $project->every_days }} {{ Str::plural('day', $project->every_days) }}
                     &middot; {{ $this->dueLabel($project) }}
                 </p>
 
-                <p class="mt-1 text-xs text-stone-500">
+                <p class="mt-1 text-xs text-ink-soft dark:text-night-soft">
                     {{ $this->producesLabel($project) }}
                     &middot;
                     {{ $project->ingredients_count }} {{ Str::plural('ingredient', $project->ingredients_count) }}
@@ -85,7 +85,7 @@
             <x-form.error field="rows" />
 
             @forelse ($rows as $index => $row)
-                <div wire:key="stash-row-{{ $index }}-{{ $row['id'] ?? 'new' }}" class="rounded-lg border border-stone-200 p-3">
+                <div wire:key="stash-row-{{ $index }}-{{ $row['id'] ?? 'new' }}" class="rounded-tile border border-line dark:border-night-line p-3">
                     <x-form.input
                         field="rows.{{ $index }}.name"
                         label="Freezer meal"
@@ -158,7 +158,7 @@
                             <x-button wire:click="cancelRemove">Keep it</x-button>
 
                             @unless ($this->usage()?->canBeDeletedForGood())
-                                <p class="text-sm text-amber-900 sm:basis-full">
+                                <p class="text-sm font-medium text-ink sm:basis-full dark:text-night-ink">
                                     There is no "delete for good" here.
                                     {{ $this->usage()?->whyItCannotBeDeleted() }}
                                     Out of the stash, it stops being planned and everything else stays true.
@@ -186,10 +186,10 @@
             description="Kept, but never planned. The nights these were eaten on are untouched, and so is the count — bring one back and the picker can plan it again."
         >
             @foreach ($retiredStash as $item)
-                <article wire:key="retired-stash-{{ $item->id }}" class="rounded-lg border border-stone-200 bg-stone-50 p-3">
-                    <h3 class="text-base font-medium text-stone-900">{{ $item->name }}</h3>
+                <article wire:key="retired-stash-{{ $item->id }}" class="rounded-tile border border-line dark:border-night-line bg-page dark:bg-night-page p-3">
+                    <h3 class="text-base font-medium text-ink dark:text-night-ink">{{ $item->name }}</h3>
 
-                    <p class="mt-1 text-sm text-stone-600">
+                    <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">
                         {{ $item->portions_left }} {{ Str::plural('portion', $item->portions_left) }} still counted
                     </p>
 
@@ -213,7 +213,7 @@
                                     Delete it for good
                                 </x-button>
                             @else
-                                <p class="text-sm text-amber-900 sm:basis-full">
+                                <p class="text-sm font-medium text-ink sm:basis-full dark:text-night-ink">
                                     It cannot be deleted. {{ $this->usage()?->whyItCannotBeDeleted() }}
                                     Leaving it out of the stash keeps all of that true.
                                 </p>

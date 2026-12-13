@@ -122,17 +122,25 @@ Working today:
   late if the machine was off but never early, and `milly:reminders` lists the coming
   week's without sending anything. Not yet tried in a real channel: see
   [Slack](#the-daily-reminders-slack).
+- **The new look's foundation** (MM-34): every page in the "Smart home tiles" theme the
+  household chose in MM-30 — the Figtree font, Material Design Icons, basil green, white
+  tiles on a light grey page — and **dark in the evening when the phone or tablet is in
+  dark mode**, the kitchen dashboard included (it used to be dark all day). On a phone,
+  the pages are a **tab bar along the bottom** (Plan, Recipes, Kitchen, Kid foods,
+  Settings) instead of links wrapping onto two lines; the Dashboard link is in the top
+  row on a bigger screen. The font and the icons come with the app, so nothing is
+  fetched from the internet. Not yet looked at on the real phones or the tablet.
 
 Not here yet: the packaged recipe agent (MM-32), which turns a YouTube video as well
 as a web page into a recipe file. Until then, the instructions on `/recipes/file-format`
 pasted into a Claude project do the web-page half.
 
-Also not here yet: **the new look.** The household chose it in MM-30: "Smart home
-tiles" after Home Assistant's dashboards, with a photo of each dish, basil green, and day
-and evening following the tablet's or phone's own dark mode. It is written down in
-[`docs/design.md`](docs/design.md), with mockups to open in a browser in
-[`docs/design/mockups/`](docs/design/mockups/), and is built by MM-34 to MM-38. Every page
-looks as it did until then.
+Also not here yet: **the rest of the new look.** MM-34 laid the theme and the shared
+parts, but no page is rearranged yet: the dashboard with today's jobs as tiles (MM-36),
+`/plan` with a card per night and one row of Lock · Change · Re-roll (MM-37), and the
+other pages as rows with photos (MM-38), and the photos themselves (MM-35). The whole
+direction is in [`docs/design.md`](docs/design.md), with mockups to open in a browser in
+[`docs/design/mockups/`](docs/design/mockups/).
 
 [`docs/use-cases.md`](docs/use-cases.md) is the full map — diagram by diagram, with
 the route or command behind every "built", and the gaps nobody owns at the bottom.

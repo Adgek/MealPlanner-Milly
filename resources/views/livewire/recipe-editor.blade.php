@@ -28,100 +28,125 @@
         <x-form.notices :saved="filled($status) && ! $errors->any()" :message="$status" :heading="null" />
 
         @if ($toCheck !== [])
-            <div role="status" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <x-notice tone="prep" role="status">
                 <span class="font-medium">The recipe file left these for you:</span>
                 {{ \App\Vault\RecipeFile\RecipeFileSaved::fieldList($toCheck) }}. They are marked below.
                 Fill them in and save: until then the picker leaves this recipe out. Saving counts as checked.
-            </div>
+            </x-notice>
         @endif
 
         @if ($retired)
-            <div role="status" class="rounded-lg border border-stone-300 bg-stone-50 px-4 py-3 text-sm text-stone-700">
+            <x-notice role="status" icon="archive-outline">
                 This recipe is out of the vault, so the picker will not choose it. Editing it is
                 fine — bring it back from the recipe list when you want it planned again.
-            </div>
+            </x-notice>
         @endif
 
         <x-settings-section
             title="Photo"
             description="A picture of the dish, for the dashboard and the lists. Yours, or one from the web."
+            icon="camera-outline"
+            tone="dinner"
             id="photo"
         >
             @php($change = $this->photoChange())
+            @php($dish = $name !== '' ? $name : 'The dish')
 
             @if ($this->photoPreview('large'))
                 <div class="flex flex-col gap-4 sm:flex-row sm:items-start" data-photo-preview>
-                    <div class="sm:w-72">
-                        <x-recipe-photo size="card" :url="$this->photoPreview('large')" :alt="$name !== '' ? $name : 'The dish'" />
-                    </div>
+                    <x-card :padded="false" class="overflow-hidden sm:w-72">
+                        <x-recipe-photo size="card" :url="$this->photoPreview('large')" :alt="$dish" class="rounded-none" />
+                    </x-card>
 
                     {{-- How it shows in a list. --}}
                     <div class="flex items-center gap-3 sm:flex-col sm:items-start">
                         <x-recipe-photo :url="$this->photoPreview('small')" alt="" />
-                        <p class="text-xs text-stone-500">In a list</p>
+                        <p class="text-xs text-ink-soft dark:text-night-soft">In a list</p>
                     </div>
                 </div>
             @else
-                {{-- No photo: the circle that stands in for it in every list. --}}
-                <div data-photo-preview>
-                    <x-recipe-photo :alt="$name !== '' ? $name : 'The dish'" />
+                {{-- No photo: what stands in for it in every list. --}}
+                <div class="flex items-center gap-3" data-photo-preview>
+                    <x-recipe-photo :alt="$dish" />
+                    <p class="text-sm text-ink-soft dark:text-night-soft">How it shows in a list until it has a photo.</p>
                 </div>
             @endif
 
-            <p class="text-sm text-stone-700" role="status" data-photo-state>
+            <div data-photo-state>
                 @switch($change)
                     @case('upload')
-                        <span class="font-medium">New photo picked.</span> It is kept when you save the recipe.
+                        <x-notice tone="primary" icon="image-check-outline" role="status">
+                            <span class="font-semibold">New photo picked.</span> It is kept when you save the recipe.
+                        </x-notice>
                         @break
                     @case('link')
-                        <span class="font-medium">The picture at the link</span> is downloaded when you save the recipe,
-                        and kept here, so it stays if the site goes away.
+                        <x-notice tone="primary" icon="link-variant" role="status">
+                            <span class="font-semibold">The picture at the link</span> is downloaded when you save the recipe,
+                            and kept here, so it stays if the site goes away.
+                        </x-notice>
                         @break
                     @case('remove')
-                        <span class="font-medium">The photo comes off</span> when you save the recipe.
+                        <x-notice tone="prep" icon="image-remove-outline" role="status">
+                            <span class="font-semibold">The photo comes off</span> when you save the recipe.
+                        </x-notice>
                         @break
                     @default
-                        @if ($photo === null)
-                            No photo yet.
-                        @elseif ($photoSavedLink)
-                            Downloaded from <span class="break-all">{{ $photoSavedLink }}</span>, and kept here.
-                        @else
-                            Uploaded from a phone or computer.
-                        @endif
+                        <p class="text-sm text-ink dark:text-night-ink" role="status">
+                            @if ($photo === null)
+                                No photo yet.
+                            @elseif ($photoSavedLink)
+                                Downloaded from <span class="break-all">{{ $photoSavedLink }}</span>, and kept here.
+                            @else
+                                Uploaded from a phone or computer.
+                            @endif
+                        </p>
                 @endswitch
-            </p>
+            </div>
 
             <div>
-                {{-- No `capture`: a phone then offers both the camera and its photos. --}}
-                <label
-                    for="photoUpload"
-                    class="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-700 transition hover:bg-stone-50 focus-within:ring-2 focus-within:ring-stone-900/15 sm:w-auto"
+                {{--
+                    The button opens the hidden file input. No `capture` on it: a phone
+                    then offers both the camera and its photos.
+                --}}
+                <input
+                    id="photoUpload"
+                    x-ref="photoInput"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif,image/*"
+                    wire:model="photoUpload"
+                    class="sr-only"
+                    tabindex="-1"
+                    aria-hidden="true"
                 >
-                    {{ $photo === null && $change !== 'upload' ? 'Take or choose a photo' : 'Take or choose another photo' }}
-                    <input
-                        id="photoUpload"
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif,image/*"
-                        wire:model="photoUpload"
-                        class="sr-only"
-                        @if ($photoProblem || $errors->has('photoUpload')) aria-invalid="true" aria-describedby="photoUpload-problem photoUpload-error" @endif
-                    >
-                </label>
-                <p class="mt-1 text-sm text-stone-500" x-show="uploading" style="display: none">Uploading the photo…</p>
-                <p class="mt-1 text-sm font-medium text-amber-800" x-show="held" style="display: none" role="alert">
-                    The photo is still uploading. Save once it has arrived, or cancel it.
-                </p>
+                <x-button
+                    icon="camera-outline"
+                    x-on:click="$refs.photoInput.click()"
+                    :aria-invalid="$photoProblem || $errors->has('photoUpload') ? 'true' : null"
+                    aria-describedby="photoUpload-problem photoUpload-error"
+                >{{ $photo === null && $change !== 'upload' ? 'Take or choose a photo' : 'Take or choose another photo' }}</x-button>
+
+                <p class="mt-2 text-sm text-ink-soft dark:text-night-soft" x-show="uploading" style="display: none">Uploading the photo…</p>
+                <div x-show="held" style="display: none" class="mt-2">
+                    <x-notice tone="prep" compact role="alert">
+                        The photo is still uploading. Save once it has arrived, or cancel it.
+                    </x-notice>
+                </div>
                 {{-- A phone that drops off the wifi mid-upload may never hear back: this lets go. --}}
                 <x-button
                     class="mt-2"
+                    icon="close"
                     :block="false"
                     x-show="uploading"
                     style="display: none"
                     x-on:click="$wire.cancelUpload('photoUpload'); uploading = false; held = false"
                 >Cancel the upload</x-button>
-                <p class="mt-1 text-xs text-stone-500">JPEG, PNG, WebP or GIF, up to {{ \App\Photos\PhotoRules::maxMegabytes() }} MB.</p>
+
+                <p class="mt-1 text-xs text-ink-soft dark:text-night-soft">JPEG, PNG, WebP or GIF, up to {{ \App\Photos\PhotoRules::maxMegabytes() }} MB.</p>
                 @if ($photoProblem)
-                    <p id="photoUpload-problem" class="mt-1 text-sm font-medium text-red-700" role="alert">{{ $photoProblem }}</p>
+                    <p id="photoUpload-problem" class="mt-1 flex items-start gap-1.5 text-sm font-semibold text-warn-deep dark:text-night-warn" role="alert">
+                        <x-icon name="alert-circle-outline" class="mt-0.5 text-base" />
+                        <span>{{ $photoProblem }}</span>
+                    </p>
                 @endif
                 <x-form.error field="photoUpload" id="photoUpload-error" />
             </div>
@@ -139,11 +164,11 @@
             />
 
             @if ($change !== null)
-                <x-button wire:click="keepPhoto" :block="false">
+                <x-button icon="undo" wire:click="keepPhoto" :block="false">
                     {{ $photo === null ? 'Never mind, no photo' : 'Keep the photo as it was' }}
                 </x-button>
             @elseif ($photo !== null)
-                <x-button tone="danger" wire:click="removePhoto" :block="false">Remove the photo</x-button>
+                <x-button tone="danger" icon="image-remove-outline" wire:click="removePhoto" :block="false">Remove the photo</x-button>
             @endif
         </x-settings-section>
 
@@ -170,7 +195,7 @@
                         hint="A recipe tagged for one person is never handed to the other on a solo night."
                     />
                     @if ($this->waitsForYou('cookable_by'))
-                        <p class="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">Who can cook it — the file could not know this.</p>
+                        <x-notice tone="prep" compact class="mt-1">Who can cook it — the file could not know this.</x-notice>
                     @endif
                 </div>
 
@@ -183,7 +208,7 @@
                         hint="Matched against how much time the night has. A 15-minute meal is fine on a long night; the reverse is not."
                     />
                     @if ($this->waitsForYou('effort_tier'))
-                        <p class="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">How much cooking — the file could not know this.</p>
+                        <x-notice tone="prep" compact class="mt-1">How much cooking — the file could not know this.</x-notice>
                     @endif
                 </div>
             </div>
@@ -196,7 +221,7 @@
                     hint="How to adapt it for the kids: what to pull out early, what to leave off. Shown with the dinner reminder."
                 >{{ $kidOffRamp }}</x-form.textarea>
                 @if ($this->waitsForYou('kid_off_ramp'))
-                    <p class="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">Kid off-ramp — the file could not know this.</p>
+                    <x-notice tone="prep" compact class="mt-1">Kid off-ramp — the file could not know this.</x-notice>
                 @endif
             </div>
 
@@ -257,7 +282,7 @@
             <x-form.error field="prepSteps" />
 
             @forelse ($prepSteps as $index => $step)
-                <div wire:key="prep-{{ $index }}" class="rounded-lg border border-stone-200 p-3">
+                <div wire:key="prep-{{ $index }}" class="rounded-tile border border-line dark:border-night-line p-3">
                     <x-form.input
                         field="prepSteps.{{ $index }}.description"
                         label="Step {{ $index + 1 }}"

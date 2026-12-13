@@ -26,7 +26,7 @@
 </datalist>
 
 @forelse ($ingredients as $index => $ingredient)
-    <div wire:key="ingredient-{{ $index }}" class="rounded-lg border border-stone-200 p-3">
+    <div wire:key="ingredient-{{ $index }}" class="rounded-tile border border-line dark:border-night-line p-3">
         <x-form.input
             field="ingredients.{{ $index }}.name"
             label="Ingredient"
@@ -57,9 +57,9 @@
         </div>
 
         @if ($ingredient['quantity_guessed'] ?? false)
-            <p class="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">
+            <x-notice tone="prep" compact class="mt-1">
                 Amount guessed — check it.
-            </p>
+            </x-notice>
         @endif
 
         <div class="mt-3">

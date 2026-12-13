@@ -1,44 +1,54 @@
 {{--
-    A dish's photo, or the placeholder in its place (MM-35).
+    A dish's photo, or what stands in its place (MM-35).
 
-    `size="circle"` is the round thumbnail every list uses (the small square file);
-    `size="card"` is the big picture for tonight's card (the large file). With no
-    photo, a tinted circle with a fork and knife stands in, in the dinner colour
-    (docs/design.md, "Photos").
+        <x-recipe-photo :url="$recipe->photoUrl()" :alt="$recipe->name" />                a list's circle, 48 px
+        <x-recipe-photo :url="$recipe->photoUrl()" :alt="$recipe->name" size="40" />      another circle size: 36 / 40 / 48 / 56
+        <x-recipe-photo :url="$recipe->photoUrl('large')" :alt="$recipe->name" size="card" />   tonight's card
 
-    A plain placeholder in today's styling: MM-34's theme replaces the icon with
-    its `x-icon-dot` (`silverware-fork-knife`, dinner) and the colours with its
-    tokens. The props stay the same, so the pages that use it need not change.
+    A circle uses the small square file (`photoUrl()`), the card the large one
+    (`photoUrl('large')`); `Recipe::photoUrl()` is null when there is no photo, or its
+    files are missing. With no photo, the dish's place is the dinner meaning: an
+    `x-icon-dot` with the fork and knife for a circle, and a tinted 4:3 card with the
+    icon in the middle for the card (docs/design.md, "Photos").
 --}}
 @props([
     'url' => null,
     'alt' => '',
-    'size' => 'circle',
+    'size' => 48,
 ])
 
 @php
-    $box = $size === 'card'
-        ? 'aspect-[4/3] w-full rounded-lg'
-        : 'size-12 shrink-0 rounded-full';
+    $card = $size === 'card';
+    $circles = [36 => 'size-9', 40 => 'size-10', 48 => 'size-12', 56 => 'size-14'];
+    $circle = $circles[(int) $size] ?? $circles[48];
+    $missing = $alt !== '' ? $alt.': no photo yet' : 'No photo yet';
+    $dinner = \App\View\Meaning::Dinner;
 @endphp
 
 @if ($url)
     <img
         src="{{ $url }}"
         alt="{{ $alt }}"
-        {{ $attributes->merge(['class' => $box.' bg-stone-100 object-cover']) }}
-        @if ($size !== 'card') loading="lazy" @endif
+        {{ $attributes->class([
+            'shrink-0 bg-ink/5 object-cover dark:bg-night-ink/10',
+            $card ? 'aspect-[4/3] w-full rounded-tile' : $circle.' rounded-full',
+        ]) }}
+        @unless ($card) loading="lazy" @endunless
     >
-@else
+@elseif ($card)
     <div
         role="img"
-        aria-label="{{ $alt !== '' ? $alt.': no photo yet' : 'No photo yet' }}"
-        {{ $attributes->merge(['class' => $box.' flex items-center justify-center bg-orange-100 text-orange-600']) }}
+        aria-label="{{ $missing }}"
+        {{ $attributes->class(['grid aspect-[4/3] w-full place-items-center rounded-tile', $dinner->tint(), $dinner->text()]) }}
         data-photo-placeholder
     >
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" class="{{ $size === 'card' ? 'size-16' : 'size-6' }}">
-            {{-- Material Design Icons, silverware-fork-knife (Apache 2.0). --}}
-            <path d="M11,9H9V2H7V9H5V2H3V9C3,11.12 4.66,12.84 6.75,12.97V22H9.25V12.97C11.34,12.84 13,11.12 13,9V2H11V9M16,6V14H18.5V22H21V2C18.24,2 16,4.24 16,6Z" />
-        </svg>
+        <x-icon :name="$dinner->icon()" class="text-6xl" />
     </div>
+@else
+    <x-icon-dot
+        tone="dinner"
+        :size="isset($circles[(int) $size]) ? (int) $size : 48"
+        :label="$missing"
+        :attributes="$attributes->merge(['data-photo-placeholder' => true])"
+    />
 @endif

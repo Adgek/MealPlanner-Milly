@@ -24,7 +24,7 @@
             <x-form.error field="rows" />
 
             @forelse ($rows as $index => $row)
-                <div wire:key="bulk-row-{{ $index }}-{{ $row['id'] ?? 'new' }}" class="rounded-lg border border-stone-200 p-3">
+                <div wire:key="bulk-row-{{ $index }}-{{ $row['id'] ?? 'new' }}" class="rounded-tile border border-line dark:border-night-line p-3">
                     <div class="sm:flex sm:items-start sm:gap-3">
                         <div class="sm:flex-1">
                             <x-form.input

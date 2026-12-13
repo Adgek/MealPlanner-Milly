@@ -1,0 +1,274 @@
+# Design: how Milly looks
+
+The visual direction the household chose in MM-30, and the rules a page follows to fit
+it. Read it before restyling anything or building a new page. It is linked from
+[`docs/decisions.md`](decisions.md) ("What MM-30 decided"), and the demo note with the
+before-and-after pictures is [`docs/demos/MM-30.md`](demos/MM-30.md).
+
+**The direction is "Smart home tiles"**: the look of Home Assistant's dashboards, with
+food in it. A neutral page, white tiles, a tinted circle around every icon, a row of
+badges along the top, section headings with an icon, rounded type, and colour used only
+where it means something. Basil green is the brand colour.
+
+The mockups this was chosen from are static HTML in [`design/mockups/`](design/mockups/),
+throwaways with made-up data, not pages of the app. Open one in a browser: they follow
+the device's dark mode, and `?day` / `?evening` forces one. The pictures are in
+[`design/screenshots/`](design/screenshots/).
+
+| | Dashboard (tablet, 1280×800) | Phone (390 px) |
+| --- | --- | --- |
+| Day | ![](design/screenshots/c-dash-day.jpg) | ![](design/screenshots/c-plan-day.jpg) |
+| Evening | ![](design/screenshots/c-dash-eve.jpg) | ![](design/screenshots/c-plan-eve.jpg) |
+
+## What the household said
+
+Asked in MM-30, answered by the household. These come first because everything below
+follows from them.
+
+| Question | Answer |
+| --- | --- |
+| How is the dashboard read? | **Both:** glanced at from across the room, then walked up to for the details. |
+| What does the dashboard put first? | **Whatever is needed today:** tonight's dinner *and* what has to be started, thawed or bought today, equally big. |
+| Personality? | **Food photos of each recipe.** No mascot, no character. |
+| Light or dark? | **Light by day, dark in the evening, following the tablet's or phone's own dark mode.** |
+| Where do photos come from? | **Both:** taken on a phone and uploaded, or pasted as a link. |
+| Which direction? | **C, "Smart home tiles"** (over A, "Farmhouse kitchen", and B, "Market day"). |
+| What do they like about Home Assistant? | The **tiles with coloured icon circles**, the **badge row**, and **everything clean, neutral and in its place**. Not the cyan; the website's **rounded type**, yes. |
+| Brand colour? | **Basil.** |
+| Do the kids look at the dashboard? | **No**, it is for the two cooks. The kid off-ramp stays one tile on tonight's card. |
+
+## Principles
+
+1. **Colour means something, or it isn't there.** Surfaces are neutral greys and white.
+   Each kind of thing has one colour, everywhere: shopping is always blue, prep always
+   orange, the freezer always cyan. A tile's icon circle, a badge, a chip and a dot on a
+   phone row all use it. Learn it once on the dashboard and the phone reads the same.
+2. **Today first.** The dashboard leads with tonight and with today's jobs, side by side.
+   The rest of the week is a strip along the bottom.
+3. **Everything is a tile:** an icon in a tinted circle (or a photo), a title, a state
+   underneath. One shape for a job, a fact, a setting and a night.
+4. **Glance, then read.** On the dashboard the title of everything is readable from
+   across the room. The detail under it is for whoever walks up.
+5. **Food is shown, not named.** Wherever a dish appears, its photo is next to it: big
+   on tonight's card, a circle everywhere else. No photo yet means a tinted icon, never a
+   grey box.
+6. **Quiet days look calm, not broken.** Nothing due gets one calm line ("Nothing else
+   today"), not a row of empty boxes.
+
+## Theme tokens (Tailwind v4)
+
+These go into `resources/css/app.css` as written; the mockups carry the same set in
+[`design/mockups/c-theme.js`](design/mockups/c-theme.js). Use the names, never the hex
+values, in a view.
+
+```css
+@theme {
+    --font-sans: 'Figtree Variable', 'Figtree', ui-sans-serif, system-ui, sans-serif;
+
+    /* Surfaces and text: neutral, so colour can mean something. */
+    --color-page: #f2f4f7;
+    --color-card: #ffffff;
+    --color-line: #e3e6ea;
+    --color-ink: #141a21;
+    --color-ink-soft: #5d6773;
+
+    /* The brand: the logo, links, the primary button, focus rings, the current tab. */
+    --color-primary: #2f855a;       /* basil */
+    --color-primary-deep: #276749;  /* basil text on white, pressed buttons */
+
+    /* What each colour means. */
+    --color-dinner: #f4511e;    /* tonight, a dish, effort tier "project" */
+    --color-shop: #1e88e5;      /* shopping, the list */
+    --color-prep: #fb8c00;      /* prep ahead, soaks, the prep block, a raw split */
+    --color-thaw: #00acc1;      /* the freezer stash, thaws */
+    --color-kids: #fbc02d;      /* kid off-ramps, kid foods */
+    --color-done: #43a047;      /* done, locked, crossed off */
+    --color-warn: #e53935;      /* nothing fits, a failure, remove */
+    --color-me: #5c6bc0;        /* the cooks: the roles, not the names */
+    --color-partner: #ec407a;
+    --color-together: #26a69a;
+
+    /* Evening surfaces. The colours above stay the same. */
+    --color-night-page: #111418;
+    --color-night-card: #1c2026;
+    --color-night-line: #2b313a;
+    --color-night-ink: #e8ecf1;
+    --color-night-soft: #9aa5b1;
+
+    --radius-tile: 0.875rem;
+}
+```
+
+- **Tints:** an icon circle or a soft tile is the meaning colour at 15% (`bg-prep/15`)
+  with the icon at full strength (`text-prep`). The same in the evening.
+- **"Low" is prep orange, not red.** Red (`warn`) is kept for something actually wrong:
+  nothing fits, a post that failed, a remove.
+- **The cooks' colours follow the role.** "Me" is always indigo, whatever name Settings
+  gives them.
+
+## Day and evening
+
+- **Dark mode follows the device** (`prefers-color-scheme`), which is Tailwind's default
+  `dark:` variant. No toggle, no setting: the household chose the device's own switch,
+  so that is where the value lives. Set the tablet's dark mode to come on at sunset or
+  at a time. Most tablets can schedule it (a person has to check theirs).
+- Every surface class has its `dark:` partner (`bg-card dark:bg-night-card`). The shared
+  components (below) carry the pairs, so a page rarely writes one.
+- **This changes MM-14's dark-only kiosk.** The dashboard is light by day now. The
+  household's reason for dark at night (no glare in the evening) is kept by the device
+  switch.
+
+## Type
+
+- **Figtree**, one family, rounded and geometric, for everything. **Self-hosted** from npm
+  (`@fontsource-variable/figtree`, bundled by Vite), so the tablet never asks Google for
+  a font and works when the internet doesn't. It replaces "Instrument Sans", which
+  `app.css` names but nothing ever loaded.
+- Weights: 400 body, 600 labels and tile titles, 700 headings, 800 the dish on
+  tonight's card.
+- **Dashboard sizes (1280×800):** tonight's dish 48 px; clock 36 px; date 30 px; a Today
+  tile's title 24 px; its detail and section headings 18–20 px; the week strip 18 px.
+  **Nothing under 14 px.**
+- **Phone sizes:** page title 24 px; a night's dish 20 px; body 16 px; chips and meta
+  12–14 px.
+- Numbers that change (the clock, counts) use `tabular-nums`.
+
+## Icons
+
+- **Material Design Icons**, the set Home Assistant uses, self-hosted from npm (`@mdi/font`,
+  bundled by Vite), so the same rule as the font: nothing from the internet at home.
+- One icon per meaning, used everywhere:
+
+| Thing | Icon | Colour |
+| --- | --- | --- |
+| Tonight, a dish | `silverware-fork-knife` | dinner |
+| Shopping, the list | `cart`, `format-list-checks` | shop |
+| Soak / prep step | `water` | prep |
+| Prep block, project | `knife` | prep |
+| Raw split | `call-split` | prep |
+| Thaw, freezer | `snowflake-melt`, `snowflake` | thaw |
+| Kids | `human-child` | kids |
+| Cook | `account` (one), `account-multiple` (together) | me / partner / together |
+| Time | `timer-outline`; 15-min chaos `lightning-bolt` | ink-soft, or dinner for a project |
+| Lock / change / re-roll | `lock`, `swap-horizontal`, `dice-5-outline` | ink-soft; done when locked |
+| Done | `check` | done |
+
+## Shape and spacing
+
+- **Radius:** tiles and cards `rounded-tile` (14 px); badges, chips, buttons and the
+  segmented control fully round (`rounded-full`); photos in rows are circles.
+- **Borders, not shadows:** a 1 px `line` border on every card and tile. The only
+  shadow is on the phone's sticky action bar.
+- **Dashboard:** `px-6 py-4` around the page, `gap-5` between columns, `gap-2` between
+  tiles. One screen, never scrolls (unchanged from MM-14).
+- **Phone:** `px-4` page edges, `gap-3` to `gap-4` between cards. **Every tap target
+  at least 44 px** (the existing rule; the icon buttons on a night are 48 px).
+
+## Components
+
+Each is a Blade component in `resources/views/components/`, so pages compose them
+rather than repeat classes. Names are proposals; MM-34 picks them and records them here.
+
+- **`x-card`:** white (night-card) with a line border and `rounded-tile`. The box
+  everything sits in.
+- **`x-tile`:** a card laid out as icon circle (or photo), title, state. Props: icon,
+  meaning colour, title, state, optional `strong` (the tinted, bordered version used for
+  "do this next": the shop tile on the dashboard).
+- **`x-icon-dot`:** the tinted circle with an MDI icon. Sizes 36 / 40 / 48 px.
+- **`x-badge`:** a white pill with a coloured icon and a short fact ("Shop in 19 min",
+  "Freezer 5 · 1 low"). The dashboard's top row and the phone's scrolling row.
+- **`x-chip`:** a small tinted pill for a fact about a night or recipe (the cook, the
+  time, "Locked").
+- **`x-section-title`:** icon plus a soft heading, above a group of tiles.
+- **Buttons** (restyles today's `x-button`):
+  - *primary:* basil, white text, round. One per screen at most ("Add", "Save", "Go to
+    the list");
+  - *secondary:* plain text and icon in `ink-soft`, inside a card's button row;
+  - *danger:* `warn` text, only inside an editor and behind the existing confirm panel.
+    **"Remove" leaves the list rows** and moves into each editor.
+- **Segmented control:** two or three round options in a white pill ("Cooking now" /
+  "Next shop" on `/plan`).
+- **List row:** photo or icon circle, title, one meta line, chevron. The whole row is the
+  link. Used by `/recipes`, `/kitchen`, `/kid-foods`.
+- **Settings row:** icon circle, label, value or control, inside a grouped card (as in
+  Home Assistant's settings).
+- **Sticky action bar (phone):** a dark `ink` bar above the tab bar with one primary
+  button ("0 of 28 crossed off · Go to the list", "Save").
+- **App shell (phone pages):** a slim app bar (logo and page title, an optional primary
+  action), and a **bottom tab bar**: Plan, Recipes, Kitchen, Kid foods, Settings, each
+  with its icon, the current one in a basil pill. It replaces today's navigation, which
+  wraps onto two lines on a phone. **The Dashboard link leaves the phone tab bar**; it
+  stays in the top navigation on a wide screen.
+
+## Photos
+
+- **One photo per recipe**, uploaded from a phone or pasted as a link. A link is
+  **downloaded once on save**, so a recipe site going away never leaves a broken picture
+  on the tablet. Stored on the machine at home, resized for the two sizes used (a large
+  one for tonight's card, a small circle for rows). **The photos go in the backup**:
+  MM-10's nightly backup is the database alone, so the photos ticket adds the files.
+- Frozen stash meals and kitchen projects can have one too, later; until then they use
+  their icon.
+- **No photo:** a tinted icon circle in the dish's place (dinner colour), and on
+  `/recipes` an "Add a photo" link in the row.
+
+## The kitchen dashboard
+
+What it puts first, and where, at 1280×800, light by day, dark by the tablet's switch:
+
+1. **Top bar:** the Milly logo (basil tile), the date, **the badges** (the next shop
+   with a countdown on the day, the next prep block, the freezer count and how many are
+   low), the clock.
+2. **Left, seven twelfths: Tonight.** One picture card: the photo, the dish at 48 px,
+   then fact tiles: the cook (in their colour), the time, and a raw split if there is
+   one; then the kids' tile. A night off or "Nothing fits" keeps today's wording, with
+   a tinted icon in place of the photo.
+3. **Right, five twelfths: Today, then Tomorrow.** One tile per job due **today**, in
+   time order: the shop if it is today (the strong tile, until it is done), a soak or
+   prep step, a thaw, the prep block if it is tonight, and the projects on it. Then a
+   "Tomorrow" heading with tomorrow's jobs, smaller. Nothing due: one calm tile.
+   Overflow keeps MM-14's "and N more".
+4. **Bottom: This week.** One row of tiles, the nights after tonight, each a photo
+   circle, the dish, the day and the cook's dot, with a blue shop tile where the next
+   shop falls.
+
+Still nothing to tap, still one screen, still the same words as `/plan` and Slack
+(MM-14's rules hold); only how it looks changes.
+
+## The phone pages
+
+- **`/plan`:** the segmented control for the two shops, a badge row (the shop, items to
+  buy, projects), then one card per night: photo circle, the day, the dish, chips for the
+  cook and the time ("Locked" when it is), a tinted line for a soak or a raw split, the
+  kids line, and a row of three labelled icon buttons: **Lock · Change · Re-roll**. The
+  grocery list keeps its sticky bar.
+- **`/recipes`:** an "Add" button in the app bar, a search field, filter chips (who can
+  cook it, 15 min, splits a bulk pack), and the vault as list rows with photos. Tap a
+  row to edit.
+- **`/settings`:** grouped cards of settings rows. The week is a row per night with
+  the cook as a chip in their colour and the time as a second chip. Save stays a sticky
+  bar.
+- `/kitchen`, `/kid-foods` and the editors follow the same parts.
+
+## The tickets that build it
+
+In this order. Each restyles; none changes what a page does, except where its ticket
+says so (photos, search on `/recipes`, where Remove sits).
+
+1. **MM-34** the theme: tokens, Figtree, icons, day/evening, the shared components, the
+   phone shell with the tab bar.
+2. **MM-35** recipe photos: upload or link, stored at home, in the backup. Can run beside
+   MM-34.
+3. **MM-36** the kitchen dashboard.
+4. **MM-37** `/plan` and the grocery list.
+5. **MM-38** `/recipes`, `/kitchen`, `/kid-foods`, `/settings` and the editors.
+
+## What was not chosen
+
+Recorded so nobody re-proposes it by accident. Mockups and pictures are kept beside C's.
+
+- **A, "Farmhouse kitchen":** warm paper, tomato and sage, a serif (Fraunces) for dish
+  names, photo cards.
+- **B, "Market day":** ink outlines, hard offset shadows, chunky type (Bricolage
+  Grotesque), a loud colour per cook, today's jobs as tickets.
+- **Cyan, paprika and plum** as the brand colour (see `c-phones.html?v=brands`).

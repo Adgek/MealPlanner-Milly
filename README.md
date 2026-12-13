@@ -118,6 +118,13 @@ Not here yet: the packaged recipe agent (MM-32), which turns a YouTube video as 
 as a web page into a recipe file. Until then, the instructions on `/recipes/file-format`
 pasted into a Claude project do the web-page half.
 
+Also not here yet: **the new look.** The household chose it in MM-30: "Smart home
+tiles" after Home Assistant's dashboards, with a photo of each dish, basil green, and day
+and evening following the tablet's or phone's own dark mode. It is written down in
+[`docs/design.md`](docs/design.md), with mockups to open in a browser in
+[`docs/design/mockups/`](docs/design/mockups/), and is built by MM-34 to MM-38. Every page
+looks as it did until then.
+
 [`docs/use-cases.md`](docs/use-cases.md) is the full map — diagram by diagram, with
 the route or command behind every "built", and the gaps nobody owns at the bottom.
 

@@ -111,6 +111,13 @@ The phone layout is real for the pages that exist — `tests/Feature/PhoneLayout
 pins it — and the kitchen tablet has its own page, `/dashboard` (MM-14), laid out for
 1280×800 landscape and walked at that size in a browser, not yet on the real tablet.
 
+How both surfaces are going to look was chosen with the household in MM-30: "Smart home
+tiles", after Home Assistant's dashboards, with food photos, basil green, and day and
+evening following the device's own dark mode. It is written down in
+[`design.md`](design.md) and planned as MM-34 (the theme), MM-35 (recipe photos), MM-36
+(the dashboard), MM-37 (`/plan`) and MM-38 (the other phone pages). Nothing is restyled
+yet. [demo](demos/MM-30.md)
+
 ---
 
 ## 1. The household's own rules
@@ -191,6 +198,8 @@ flowchart LR
         kidfoods(["Keep the kid backup inventory<br/>built · MM-15"])
         import(["Upload a recipe file<br/>built · MM-29"])
         links(["Turn a recipe page or video<br/>into a recipe file<br/>planned · MM-32"])
+        photo(["Give a recipe a photo of the dish<br/>planned · MM-35"])
+        find(["Find a recipe by searching<br/>or filtering the vault<br/>planned · MM-38"])
     end
 
     cooks --> see
@@ -201,13 +210,17 @@ flowchart LR
     cooks --> kidfoods
     cooks --> import
     cooks --> links
+    cooks --> photo
+    cooks --> find
 
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
     classDef built fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
+    classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks actor
     class see,edit,packs,retire,delete,kidfoods,import built
+    class photo,find planned
     class links idea
 ```
 
@@ -220,6 +233,8 @@ flowchart LR
 | Delete a recipe for good | built · MM-15 | `/recipes`, offered only when no history and no plan night point at it, re-checked inside the transaction |
 | Keep the kid off-ramp inventory | built · MM-15 | `/kid-foods`. Opened: the five seeded backups, each with the amount and the unit it is bought in. A name on the list twice, accents and case aside, is refused on the form (MM-25) |
 | Load the household's own recipes from a file | built · MM-29 ([demo](demos/MM-29.md)) | `/recipes` → "Upload a recipe file": one `milly-recipe/1` JSON file ([spec](recipe-file-format.md), [schema](recipe-file.schema.json), also at `/recipes/file-format`). Saved in one transaction, or refused with every problem named by its field (`ingredients[3].unit (Lime): "handful" is not a unit…`). A name already in the vault asks: replace it in place, or save under another name. Fields the file leaves to the household, and guessed amounts, open in the editor marked, and the picker skips the recipe until it is saved there. Packs and store sections match existing ones ignoring case. Never deletes. One file at a time. Kid foods, kitchen projects and the freezer stash are typed in on their own pages (MM-15) |
+| Give a recipe a photo of the dish | planned · MM-35 | Chosen in MM-30 ([design](design.md#photos)): on the recipe's edit page, taken on a phone and uploaded or pasted as a link that is downloaded once on save; stored at home and in the backup. Shown on the dashboard (MM-36) and the phone pages (MM-37, MM-38). Today no page shows a picture |
+| Find a recipe by searching or filtering the vault | planned · MM-38 | `/recipes`: a search field and filter chips (who can cook it, 15 min, splits a bulk pack), from MM-30's mockup (`docs/design/mockups/c-phone-recipes.html`). Today the vault is one list in name order |
 | Import a recipe from a link or a YouTube video | planned · MM-32 | A Claude skill the household runs on their own, writing MM-29's file. The app never calls it. Until then, the "Instructions for the recipe agent" block in [`recipe-file-format.md`](recipe-file-format.md) pasted into a Claude project does the web-page half (MM-29 tried it on one real page) |
 
 ---
@@ -365,6 +380,7 @@ flowchart LR
         thaw(["Be told the night before to thaw it<br/>built · MM-13"])
         cooked(["Have the dinner recorded once<br/>the night has gone by<br/>built · MM-6"])
         ateout(["Confirm it: 'we cooked it', 'we ate out'<br/>idea"])
+        glance(["See tonight and today's jobs at a glance,<br/>with a photo, light by day, dark at night<br/>planned · MM-36"])
     end
 
     cooks --> tonight
@@ -374,6 +390,7 @@ flowchart LR
     sched --> thaw
     cooks --> cooked
     cooks --> ateout
+    cooks --> glance
     offramp -. "served" .-> kids
 
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
@@ -382,12 +399,14 @@ flowchart LR
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks,partner,kids,sched actor
     class freezer,cooked,tonight,offramp,prepnow,thaw built
+    class glance planned
     class ateout idea
 ```
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
 | Know tonight's dinner and who is cooking | built · MM-14, MM-13 | `/dashboard`, the kitchen tablet: "Tonight", the dinner in 60 px letters, "Cooking: Milly · 15-min chaos (capped from 60-min+ project)", from the same `NightCard` as `/plan` and the Slack post. Moves to the next night at midnight in the kitchen with nobody touching it (`KitchenDashboardTest`). A retired dinner kept by a lock reads "Out of the vault"; when the app cannot be reached for three polls, a "Last updated 9:38 am" bar says the board may be out of date, and a reload during an outage waits and comes back by itself (MM-27, [demo](demos/MM-27.md)). **In Slack** at `daily_dinner_reminder_time` (3:00 pm) until dinner: "Tonight, Mon 12 Jan: Beef Bulgogi / Cooking: Adrian · 30-min workhorse / Kids: …", from the same card. [demo](demos/MM-14.md), [demo](demos/MM-13.md) |
+| See tonight's dinner and today's jobs at a glance from across the kitchen, with a photo of the dish, light by day and dark in the evening | planned · MM-36 | Chosen in MM-30 ([design](design.md#the-kitchen-dashboard)): tonight's photo card beside one tile per job due today, the week as a photo strip. Needs MM-34 (theme) and MM-35 (photos). Today `/dashboard` is dark all the time, with no pictures |
 | Read tonight's kid off-ramp | built · MM-8, MM-9, MM-14, MM-13 | On tonight's card on `/dashboard` ("Kids: …"), on every night of `/plan`, in the shopping-day post, and in the daily dinner reminder in Slack (MM-13) |
 | See what to prep or thaw today and tomorrow | built · MM-14 | `/dashboard` → "Prep today" / "Prep tomorrow": "Soak the beans — Start by 6:00 pm · for Chili tomorrow", "Move Frozen minestrone from the freezer to the fridge", and the frozen half of a raw split, "Ground beef: move the frozen half from the freezer to the fridge" (MM-27). A start gone by is dimmed and reads "Overdue: it should have started by 4:00 pm" (MM-27). The rule is `App\Reminders\AheadOfDinner` (dinner time less the lead time, on the kitchen clock; across a clock change the earlier of real hours and the clock counted back, MM-13), read through `PrepReminders`, which the Slack prep reminder posts too (MM-13). [demo](demos/MM-14.md) |
 | Have a solo night come out as a quick meal or a freezer portion | built · MM-6, MM-18 | `NightPicker` with `partner_solo_effort_cap`; the stash is open on her solo nights whatever the cap (MM-18); the portion is held on `plan_nights.holds_freezer_portion` and handed back on a re-roll |

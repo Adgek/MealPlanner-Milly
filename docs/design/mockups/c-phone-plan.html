@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<!--
+    MM-30 mockup, direction C ("Smart home tiles"): /plan on a phone, 390 px wide.
+    A throwaway: static HTML with made-up data, not the real page. It follows the device's
+    dark mode; ?evening or ?day forces one, ?brand=cyan|paprika|basil|plum swaps the brand.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup C · /plan on a phone</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script src="c-theme.js"></script>
+</head>
+<body class="bg-page font-sans text-ink antialiased dark:bg-night-page dark:text-night-ink">
+<!-- App bar: the logo, the page, and nothing else; the pages move to the tab bar. -->
+<header class="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-card/90 px-4 py-3 backdrop-blur dark:border-night-line dark:bg-night-card/90">
+    <span class="icon-dot size-9 rounded-xl bg-primary text-2xl text-white"><i class="mdi mdi-pot-steam"></i></span>
+    <h1 class="text-2xl font-bold tracking-tight">Plan</h1>
+</header>
+
+<main class="space-y-4 px-4 pb-44 pt-4">
+    <!-- Which shop: a segmented control instead of two full-width buttons. -->
+    <div class="grid grid-cols-2 rounded-full border border-line bg-card p-1 text-sm font-semibold dark:border-night-line dark:bg-night-card">
+        <button class="min-h-10 rounded-full soft">Cooking now · Thu–Sun</button>
+        <button class="min-h-10 rounded-full bg-primary text-white">Next shop · Mon–Wed</button>
+    </div>
+
+    <!-- Badges, as on the dashboard. -->
+    <div class="-mx-4 flex gap-2 overflow-x-auto px-4 text-sm font-semibold">
+        <span class="flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1.5 dark:border-night-line dark:bg-night-card"><i class="mdi mdi-cart text-shop"></i>Shop Sun 10:00 am</span>
+        <span class="flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1.5 dark:border-night-line dark:bg-night-card"><i class="mdi mdi-format-list-checks text-shop"></i>28 to buy</span>
+        <span class="flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1.5 dark:border-night-line dark:bg-night-card"><i class="mdi mdi-knife text-prep"></i>2 projects</span>
+    </div>
+
+    <section>
+        <h2 class="section-title text-base"><i class="mdi mdi-calendar-week"></i>The nights</h2>
+        <div class="space-y-3">
+            <!-- One night: picture, dish, who and how long, the kids' plan, then three labelled icon buttons. -->
+            <article class="card overflow-hidden">
+                <div class="flex gap-3 p-3">
+                    <img class="size-16 shrink-0 rounded-full object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/50/Bowl_of_chili.jpg/250px-Bowl_of_chili.jpg" alt="">
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm font-semibold soft">Mon 7 Dec</p>
+                        <p class="text-xl font-bold leading-tight">Chili</p>
+                        <div class="mt-1.5 flex flex-wrap gap-1.5 text-xs font-semibold">
+                            <span class="flex items-center gap-1 rounded-full bg-me/15 px-2 py-0.5 text-me"><i class="mdi mdi-account"></i>Me</span>
+                            <span class="flex items-center gap-1 rounded-full bg-dinner/15 px-2 py-0.5 text-dinner"><i class="mdi mdi-timer-outline"></i>60 min project</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="mx-3 flex items-start gap-2 rounded-xl bg-prep/10 px-3 py-2 text-sm"><i class="mdi mdi-water text-prep"></i><span>Soak the black beans by 9 pm Sunday.</span></div>
+                <p class="flex items-start gap-2 px-3 pt-2 text-sm"><i class="mdi mdi-human-child text-kids"></i><span><span class="font-semibold">Kids:</span> plain beans and rice, cheese on top.</span></p>
+                <div class="mt-2 grid grid-cols-3 border-t border-line text-sm font-semibold dark:border-night-line">
+                    <button class="flex min-h-12 items-center justify-center gap-1.5 soft"><i class="mdi mdi-lock-open-variant-outline text-lg"></i>Lock</button>
+                    <button class="flex min-h-12 items-center justify-center gap-1.5 border-x border-line soft dark:border-night-line"><i class="mdi mdi-swap-horizontal text-lg"></i>Change</button>
+                    <button class="flex min-h-12 items-center justify-center gap-1.5 text-primary-deep dark:text-primary"><i class="mdi mdi-dice-5-outline text-lg"></i>Re-roll</button>
+                </div>
+            </article>
+
+            <article class="card overflow-hidden">
+                <div class="flex gap-3 p-3">
+                    <img class="size-16 shrink-0 rounded-full object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/7/73/001_Tacos_de_carnitas%2C_carne_asada_y_al_pastor.jpg/250px-001_Tacos_de_carnitas%2C_carne_asada_y_al_pastor.jpg" alt="">
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm font-semibold soft">Tue 8 Dec</p>
+                        <p class="text-xl font-bold leading-tight">White Boy Tacos</p>
+                        <div class="mt-1.5 flex flex-wrap gap-1.5 text-xs font-semibold">
+                            <span class="flex items-center gap-1 rounded-full bg-together/15 px-2 py-0.5 text-together"><i class="mdi mdi-account-multiple"></i>Together</span>
+                            <span class="flex items-center gap-1 rounded-full bg-ink/5 px-2 py-0.5 soft dark:bg-night-ink/10"><i class="mdi mdi-timer-outline"></i>30 min</span>
+                            <span class="flex items-center gap-1 rounded-full bg-done/15 px-2 py-0.5 text-done"><i class="mdi mdi-lock"></i>Locked</span>
+                        </div>
+                    </div>
+                </div>
+                <p class="flex items-start gap-2 px-3 text-sm"><i class="mdi mdi-call-split text-prep"></i><span>The raw half of the ground beef from Sunday's bulgogi.</span></p>
+                <p class="flex items-start gap-2 px-3 pt-2 text-sm"><i class="mdi mdi-human-child text-kids"></i><span><span class="font-semibold">Kids:</span> plain beef, cheese and a tortilla, not touching.</span></p>
+                <div class="mt-2 grid grid-cols-3 border-t border-line text-sm font-semibold dark:border-night-line">
+                    <button class="flex min-h-12 items-center justify-center gap-1.5 text-done"><i class="mdi mdi-lock text-lg"></i>Unlock</button>
+                    <button class="flex min-h-12 items-center justify-center gap-1.5 border-x border-line soft dark:border-night-line"><i class="mdi mdi-swap-horizontal text-lg"></i>Change</button>
+                    <button class="flex min-h-12 items-center justify-center gap-1.5 soft opacity-40" disabled><i class="mdi mdi-dice-5-outline text-lg"></i>Re-roll</button>
+                </div>
+            </article>
+
+            <article class="card overflow-hidden">
+                <div class="flex gap-3 p-3">
+                    <img class="size-16 shrink-0 rounded-full object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/6/6f/Aglio_e_olio.jpg/250px-Aglio_e_olio.jpg" alt="">
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm font-semibold soft">Wed 9 Dec</p>
+                        <p class="text-xl font-bold leading-tight">Quick Pasta</p>
+                        <div class="mt-1.5 flex flex-wrap gap-1.5 text-xs font-semibold">
+                            <span class="flex items-center gap-1 rounded-full bg-partner/15 px-2 py-0.5 text-partner"><i class="mdi mdi-account"></i>Partner</span>
+                            <span class="flex items-center gap-1 rounded-full bg-ink/5 px-2 py-0.5 soft dark:bg-night-ink/10"><i class="mdi mdi-lightning-bolt"></i>15 min chaos</span>
+                        </div>
+                    </div>
+                </div>
+                <p class="flex items-start gap-2 px-3 text-sm"><i class="mdi mdi-human-child text-kids"></i><span><span class="font-semibold">Kids:</span> plain buttered noodles set aside before the sauce.</span></p>
+                <div class="mt-2 grid grid-cols-3 border-t border-line text-sm font-semibold dark:border-night-line">
+                    <button class="flex min-h-12 items-center justify-center gap-1.5 soft"><i class="mdi mdi-lock-open-variant-outline text-lg"></i>Lock</button>
+                    <button class="flex min-h-12 items-center justify-center gap-1.5 border-x border-line soft dark:border-night-line"><i class="mdi mdi-swap-horizontal text-lg"></i>Change</button>
+                    <button class="flex min-h-12 items-center justify-center gap-1.5 text-primary-deep dark:text-primary"><i class="mdi mdi-dice-5-outline text-lg"></i>Re-roll</button>
+                </div>
+            </article>
+        </div>
+    </section>
+</main>
+
+<!-- The list bar, then the tab bar: the nav no longer wraps onto two lines. -->
+<div class="fixed inset-x-0 bottom-0">
+    <div class="mx-3 mb-2 flex items-center gap-3 rounded-tile bg-ink px-4 py-2.5 text-white shadow-lg dark:bg-night-ink dark:text-night-page">
+        <i class="mdi mdi-format-list-checks text-2xl"></i>
+        <p class="flex-1 text-sm"><span class="font-bold">0 of 28</span> crossed off</p>
+        <button class="min-h-10 rounded-full bg-primary px-4 text-sm font-bold text-white">Go to the list</button>
+    </div>
+    <nav class="grid grid-cols-5 border-t border-line bg-card pb-5 pt-1.5 text-[11px] font-semibold dark:border-night-line dark:bg-night-card">
+        <a class="flex flex-col items-center gap-0.5 text-primary-deep dark:text-primary"><span class="rounded-full bg-primary/15 px-4 py-0.5"><i class="mdi mdi-calendar-week text-xl"></i></span>Plan</a>
+        <a class="flex flex-col items-center gap-0.5 soft"><span class="px-4 py-0.5"><i class="mdi mdi-book-open-variant text-xl"></i></span>Recipes</a>
+        <a class="flex flex-col items-center gap-0.5 soft"><span class="px-4 py-0.5"><i class="mdi mdi-fridge-outline text-xl"></i></span>Kitchen</a>
+        <a class="flex flex-col items-center gap-0.5 soft"><span class="px-4 py-0.5"><i class="mdi mdi-human-child text-xl"></i></span>Kid foods</a>
+        <a class="flex flex-col items-center gap-0.5 soft"><span class="px-4 py-0.5"><i class="mdi mdi-cog-outline text-xl"></i></span>Settings</a>
+    </nav>
+</div>
+</body>
+</html>

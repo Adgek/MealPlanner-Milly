@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<!-- MM-30: the three dashboard directions, day and evening, side by side. ?d=a|b|c shows one. -->
+<html lang="en"><head><meta charset="utf-8"><title>MM-30 · Dashboard directions</title>
+<style>
+ body{font-family:system-ui,sans-serif;background:#d6d3d1;margin:0;padding:18px 24px;color:#1c1917}
+ h1{margin:0 0 4px;font-size:24px} p{margin:0 0 12px;font-size:16px;color:#44403c}
+ .row{display:flex;gap:16px} figure{margin:0;flex:1} figcaption{font-weight:600;margin-bottom:6px}
+ img{width:100%;border-radius:10px;box-shadow:0 2px 10px #0003} section{display:none} section.on{display:block}
+</style></head><body>
+<section id="a"><h1>A · Farmhouse kitchen</h1><p>Warm paper, tomato and sage, a serif for dish names (Fraunces). Soft cards, photo beside tonight, the week as photo cards.</p>
+ <div class="row"><figure><figcaption>Day</figcaption><img src="../screenshots/a-dash-day.jpg"></figure><figure><figcaption>Evening</figcaption><img src="../screenshots/a-dash-eve.jpg"></figure></div></section>
+<section id="b"><h1>B · Market day</h1><p>Bold and playful: ink outlines, hard shadows, a bright colour per cook, chunky type (Bricolage Grotesque). Tonight as a poster, today as tickets.</p>
+ <div class="row"><figure><figcaption>Day</figcaption><img src="../screenshots/b-dash-day.jpg"></figure><figure><figcaption>Evening</figcaption><img src="../screenshots/b-dash-eve.jpg"></figure></div></section>
+<section id="c"><h1>C · Smart home tiles (after Home Assistant)</h1><p>Neutral grey page, white tiles with a tinted icon circle, a badge row, section headings with icons (Figtree, Material Design Icons). Colour only means something.</p>
+ <div class="row"><figure><figcaption>Day</figcaption><img src="../screenshots/c-dash-day.jpg"></figure><figure><figcaption>Evening</figcaption><img src="../screenshots/c-dash-eve.jpg"></figure></div></section>
+<script>const d=new URLSearchParams(location.search).get('d'); document.querySelectorAll('section').forEach(s=>{ if(!d||s.id===d) s.classList.add('on'); });</script>
+</body></html>

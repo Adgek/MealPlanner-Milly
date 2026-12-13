@@ -20,7 +20,7 @@ Every use case carries a ticket and a state.
 | Tag | What it means |
 | --- | --- |
 | **built** | The code does it today, from the route or the command named beside it. |
-| **in flight** | A ticket is being worked now — in Doing or Needs Review — and its code is not on `main`. Today that is MM-30, still tagged planned until its rows change on merge. |
+| **in flight** | A ticket is being worked now — in Doing or Needs Review — and its code is not on `main`. As MM-34 lands, that is MM-35 (recipe photos), still tagged planned until its rows change on merge. |
 | **planned** | A ticket exists, in the backlog. Nothing is written. |
 | **idea** | `AppPlan.md` or the parking lot in `docs/decisions.md` asks for it. No ticket. |
 
@@ -114,9 +114,12 @@ pins it — and the kitchen tablet has its own page, `/dashboard` (MM-14), laid 
 How both surfaces are going to look was chosen with the household in MM-30: "Smart home
 tiles", after Home Assistant's dashboards, with food photos, basil green, and day and
 evening following the device's own dark mode. It is written down in
-[`design.md`](design.md) and planned as MM-34 (the theme), MM-35 (recipe photos), MM-36
-(the dashboard), MM-37 (`/plan`) and MM-38 (the other phone pages). Nothing is restyled
-yet. [demo](demos/MM-30.md)
+[`design.md`](design.md). **The theme is built (MM-34)**: every page in the tokens,
+Figtree and Material Design Icons, light by day and dark when the device is in dark mode
+(the dashboard too, which was dark all day), and on a phone a bottom tab bar in place of
+the links that wrapped onto two lines. No page is rearranged yet: MM-35 (recipe photos),
+MM-36 (the dashboard), MM-37 (`/plan`) and MM-38 (the other phone pages) do that.
+[demo](demos/MM-30.md), [demo](demos/MM-34.md)
 
 ---
 
@@ -406,7 +409,7 @@ flowchart LR
 | Use case | State | Where it lives |
 | --- | --- | --- |
 | Know tonight's dinner and who is cooking | built · MM-14, MM-13 | `/dashboard`, the kitchen tablet: "Tonight", the dinner in 60 px letters, "Cooking: Milly · 15-min chaos (capped from 60-min+ project)", from the same `NightCard` as `/plan` and the Slack post. Moves to the next night at midnight in the kitchen with nobody touching it (`KitchenDashboardTest`). A retired dinner kept by a lock reads "Out of the vault"; when the app cannot be reached for three polls, a "Last updated 9:38 am" bar says the board may be out of date, and a reload during an outage waits and comes back by itself (MM-27, [demo](demos/MM-27.md)). **In Slack** at `daily_dinner_reminder_time` (3:00 pm) until dinner: "Tonight, Mon 12 Jan: Beef Bulgogi / Cooking: Adrian · 30-min workhorse / Kids: …", from the same card. [demo](demos/MM-14.md), [demo](demos/MM-13.md) |
-| See tonight's dinner and today's jobs at a glance from across the kitchen, with a photo of the dish, light by day and dark in the evening | planned · MM-36 | Chosen in MM-30 ([design](design.md#the-kitchen-dashboard)): tonight's photo card beside one tile per job due today, the week as a photo strip. Needs MM-34 (theme) and MM-35 (photos). Today `/dashboard` is dark all the time, with no pictures |
+| See tonight's dinner and today's jobs at a glance from across the kitchen, with a photo of the dish, light by day and dark in the evening | planned · MM-36 | Chosen in MM-30 ([design](design.md#the-kitchen-dashboard)): tonight's photo card beside one tile per job due today, the week as a photo strip. Needs MM-35 (photos); the theme is in (MM-34). Today `/dashboard` keeps MM-14's layout, light by day and dark when the tablet is in dark mode (MM-34, [demo](demos/MM-34.md)), with no pictures |
 | Read tonight's kid off-ramp | built · MM-8, MM-9, MM-14, MM-13 | On tonight's card on `/dashboard` ("Kids: …"), on every night of `/plan`, in the shopping-day post, and in the daily dinner reminder in Slack (MM-13) |
 | See what to prep or thaw today and tomorrow | built · MM-14 | `/dashboard` → "Prep today" / "Prep tomorrow": "Soak the beans — Start by 6:00 pm · for Chili tomorrow", "Move Frozen minestrone from the freezer to the fridge", and the frozen half of a raw split, "Ground beef: move the frozen half from the freezer to the fridge" (MM-27). A start gone by is dimmed and reads "Overdue: it should have started by 4:00 pm" (MM-27). The rule is `App\Reminders\AheadOfDinner` (dinner time less the lead time, on the kitchen clock; across a clock change the earlier of real hours and the clock counted back, MM-13), read through `PrepReminders`, which the Slack prep reminder posts too (MM-13). [demo](demos/MM-14.md) |
 | Have a solo night come out as a quick meal or a freezer portion | built · MM-6, MM-18 | `NightPicker` with `partner_solo_effort_cap`; the stash is open on her solo nights whatever the cap (MM-18); the portion is held on `plan_nights.holds_freezer_portion` and handed back on a re-roll |

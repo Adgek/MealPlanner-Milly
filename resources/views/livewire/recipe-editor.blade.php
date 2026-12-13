@@ -15,18 +15,18 @@
         <x-form.notices :saved="filled($status) && ! $errors->any()" :message="$status" :heading="null" />
 
         @if ($toCheck !== [])
-            <div role="status" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <x-notice tone="prep" role="status">
                 <span class="font-medium">The recipe file left these for you:</span>
                 {{ \App\Vault\RecipeFile\RecipeFileSaved::fieldList($toCheck) }}. They are marked below.
                 Fill them in and save: until then the picker leaves this recipe out. Saving counts as checked.
-            </div>
+            </x-notice>
         @endif
 
         @if ($retired)
-            <div role="status" class="rounded-lg border border-stone-300 bg-stone-50 px-4 py-3 text-sm text-stone-700">
+            <x-notice role="status" icon="archive-outline">
                 This recipe is out of the vault, so the picker will not choose it. Editing it is
                 fine — bring it back from the recipe list when you want it planned again.
-            </div>
+            </x-notice>
         @endif
 
         <x-settings-section
@@ -52,7 +52,7 @@
                         hint="A recipe tagged for one person is never handed to the other on a solo night."
                     />
                     @if ($this->waitsForYou('cookable_by'))
-                        <p class="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">Who can cook it — the file could not know this.</p>
+                        <x-notice tone="prep" compact class="mt-1">Who can cook it — the file could not know this.</x-notice>
                     @endif
                 </div>
 
@@ -65,7 +65,7 @@
                         hint="Matched against how much time the night has. A 15-minute meal is fine on a long night; the reverse is not."
                     />
                     @if ($this->waitsForYou('effort_tier'))
-                        <p class="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">How much cooking — the file could not know this.</p>
+                        <x-notice tone="prep" compact class="mt-1">How much cooking — the file could not know this.</x-notice>
                     @endif
                 </div>
             </div>
@@ -78,7 +78,7 @@
                     hint="How to adapt it for the kids: what to pull out early, what to leave off. Shown with the dinner reminder."
                 >{{ $kidOffRamp }}</x-form.textarea>
                 @if ($this->waitsForYou('kid_off_ramp'))
-                    <p class="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">Kid off-ramp — the file could not know this.</p>
+                    <x-notice tone="prep" compact class="mt-1">Kid off-ramp — the file could not know this.</x-notice>
                 @endif
             </div>
 
@@ -139,7 +139,7 @@
             <x-form.error field="prepSteps" />
 
             @forelse ($prepSteps as $index => $step)
-                <div wire:key="prep-{{ $index }}" class="rounded-lg border border-stone-200 p-3">
+                <div wire:key="prep-{{ $index }}" class="rounded-tile border border-line dark:border-night-line p-3">
                     <x-form.input
                         field="prepSteps.{{ $index }}.description"
                         label="Step {{ $index + 1 }}"

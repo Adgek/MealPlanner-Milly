@@ -102,10 +102,11 @@ it('keeps a checkbox’s label as the tap target', function () {
 
 it('keeps the save button reachable from anywhere in a long form', function (string $path) {
     // Sticky at the bottom on a phone, so a long recipe never has to be
-    // scrolled to the end to be saved.
+    // scrolled to the end to be saved: just above the tab bar (MM-34), which
+    // would otherwise cover it.
     $html = $this->get(theScreenAt($path))->assertOk()->getContent();
 
-    expect($html)->toContain('sticky bottom-0');
+    expect($html)->toContain('sticky bottom-tab-bar');
 })->with([
     'recipes.new',
     'recipes.bulk-ingredients',
@@ -143,6 +144,70 @@ it('keeps the walk round the store thumb-sized, rows and suggestions alike', fun
     foreach ($walkButtons as $button) {
         expect($button)->toContain('min-h-11');
     }
+});
+
+/*
+|--------------------------------------------------------------------------
+| The phone shell (MM-34)
+|--------------------------------------------------------------------------
+|
+| On a phone the pages are a tab bar along the bottom, not a row of links
+| that wraps onto two lines: five tabs, each an icon and a name, every one a
+| thumb-sized target. The Dashboard is the kitchen tablet's page, so it is a
+| link on a wide screen only.
+|
+*/
+
+/**
+ * The main navigation on a page, as HTML.
+ */
+function theMainNavOn(string $html): string
+{
+    preg_match('/<nav\s[^>]*aria-label="Main"[\s\S]*?<\/nav>/', $html, $matches);
+
+    return $matches[0] ?? '';
+}
+
+it('puts the pages in a tab bar along the bottom of a phone', function (string $path) {
+    $nav = theMainNavOn($this->get($path)->assertOk()->getContent());
+
+    preg_match('/<nav\s[^>]*>/', $nav, $opening);
+
+    // Fixed to the bottom on a phone, back in the app bar from `sm`.
+    expect($opening[0])->toContain('fixed')->toContain('bottom-0')->toContain('grid-cols-5')->toContain('sm:static');
+
+    preg_match_all('/<a\s[^>]*>/', $nav, $links);
+
+    expect($links[0])->toHaveCount(6);
+
+    foreach ($links[0] as $link) {
+        expect($link)->toContain('min-h-11');
+    }
+
+    foreach (['calendar-week', 'book-open-variant', 'fridge-outline', 'human-child', 'cog-outline'] as $icon) {
+        expect($nav)->toContain('mdi-'.$icon);
+    }
+})->with(['/plan', '/recipes', '/settings']);
+
+it('keeps the dashboard out of the phone’s tab bar', function () {
+    $nav = theMainNavOn($this->get('/plan')->getContent());
+
+    preg_match('/<a\s[^>]*href="[^"]*\/dashboard"[^>]*>/', $nav, $dashboard);
+
+    expect($dashboard[0])->toContain('hidden sm:flex')->not->toContain('wire:navigate');
+});
+
+it('leaves room under every page for the tab bar', function () {
+    expect($this->get('/kid-foods')->getContent())->toContain('pb-tab-bar sm:pb-0');
+});
+
+it('says the page’s own title in the app bar', function () {
+    // The heading's title, not the #[Title]: an editor says what it is editing.
+    $html = $this->get(route('recipes.edit', Recipe::query()->firstOrFail()))->getContent();
+
+    preg_match('/<p[^>]*truncate text-2xl[^>]*>\s*([^<]+?)\s*<\/p>/', $html, $title);
+
+    expect(html_entity_decode($title[1] ?? '', ENT_QUOTES))->toBe('Edit '.Recipe::query()->firstOrFail()->name);
 });
 
 /*
@@ -246,7 +311,7 @@ it('keeps the list a thumb away from anywhere on the plan page', function () {
     // what the sticky bar carries is the way back to the list, and how much of it
     // is crossed off.
     expect(thePlanPage(withANightOpen: false))
-        ->toContain('sticky bottom-0')
+        ->toContain('sticky bottom-tab-bar')
         ->toContain('href="#grocery-list"')
         ->toContain('crossed off');
 });

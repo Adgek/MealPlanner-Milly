@@ -265,6 +265,7 @@ night's cook their role colour. An unknown tone shows as `plain` grey, not an er
 | `x-page-heading` | The page's title and what it is for; hands the title to the app bar | `<x-page-heading title="Plan" description="…" />` |
 | `x-settings-section` | A grouped card with a title; optional `icon` and `tone` beside it | `<x-settings-section title="The week" icon="calendar-week">` |
 | `x-form.*` | `input`, `select`, `textarea`, `checkbox`, `error`, `notices`, restyled; contracts unchanged | as before (MM-4) |
+| `x-recipe-photo` | A dish's photo (MM-35): a circle (`size` 36 / 40 / 48 / 56, the small square file) or `size="card"` (4:3, the large file). No photo: an `x-icon-dot` in dinner for a circle, a dinner-tinted 4:3 tile with the fork and knife for the card. `url` is `Recipe::photoUrl()` / `photoUrl('large')`, null when there is none | `<x-recipe-photo :url="$recipe->photoUrl()" :alt="$recipe->name" />`, `<x-recipe-photo size="card" :url="$recipe->photoUrl('large')" :alt="$recipe->name" />` |
 | `x-navigation` | The tab bar on a phone, the row in the app bar from `sm` | in `layouts/app.blade.php` |
 
 Notes from building them:
@@ -312,6 +313,10 @@ Notes from building them:
   their icon.
 - **No photo:** a tinted icon circle in the dish's place (dinner colour), and on
   `/recipes` an "Add a photo" link in the row.
+- **Built in MM-35:** the photo card on the recipe's edit page, and `x-recipe-photo` (in the
+  components table above), which MM-36 to MM-38 use wherever a dish appears. The files are
+  `Recipe::photoUrl()` (small, square) and `photoUrl('large')`; the details are in
+  `docs/decisions.md`, "What MM-35 added".
 
 ## The kitchen dashboard
 

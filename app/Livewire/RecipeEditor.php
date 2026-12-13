@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
 use App\Livewire\Concerns\EditsIngredients;
+use App\Livewire\Concerns\EditsPhoto;
 use App\Models\BulkIngredient;
 use App\Models\Recipe;
 use App\Settings\HouseholdSettings;
@@ -28,11 +29,15 @@ use Livewire\Component;
  * The form follows MM-4's settings page: validation refuses the whole save, and
  * the writes (the recipe, the bulk tags, the ingredients, the prep steps) go in
  * one transaction, so there is no half-saved recipe to puzzle over later.
+ *
+ * The photo of the dish (MM-35) is EditsPhoto's: resized or downloaded once the
+ * rest of the form is valid, and swapped in with the same transaction.
  */
 #[Title('Recipe')]
 class RecipeEditor extends Component
 {
     use EditsIngredients;
+    use EditsPhoto;
 
     /**
      * Which recipe this is, or null while it is being added.
@@ -118,6 +123,7 @@ class RecipeEditor extends Component
         $this->toCheck = $recipe->to_check ?? [];
         $this->retired = $recipe->isRetired();
         $this->bulkIngredientIds = $recipe->bulkIngredients->modelKeys();
+        $this->fillPhotoFrom($recipe);
 
         $this->fillIngredientsFrom($recipe);
 
@@ -146,6 +152,8 @@ class RecipeEditor extends Component
 
             'bulkIngredientIds' => ['array'],
             'bulkIngredientIds.*' => [Rule::exists('bulk_ingredients', 'id')],
+
+            ...$this->photoRules(),
 
             ...$this->ingredientRules(),
 
@@ -181,6 +189,8 @@ class RecipeEditor extends Component
 
             'bulkIngredientIds.*.exists' => 'One of those bulk ingredients no longer exists. Untick it and save again.',
 
+            ...$this->photoMessages(),
+
             ...$this->ingredientMessages(),
             'ingredients.required' => 'Add at least one ingredient. Something you already have counts: tick '
                 .'“Something we probably already have” and it goes under “Check you have” instead of on the shopping list.',
@@ -204,8 +214,39 @@ class RecipeEditor extends Component
         $this->tidyInput();
         $this->validate();
 
-        $recipe = DB::transaction(function (): Recipe {
-            $recipe = Recipe::query()->findOrNew($this->recipeId);
+        $photo = $this->preparePhoto();
+        $replaced = null;
+        $saved = false;
+
+        try {
+            $recipe = $this->writeRecipe($photo, $replaced);
+            $saved = true;
+        } finally {
+            $this->settlePhoto($photo, $saved, $replaced);
+        }
+
+        session()->flash('status', $recipe->name.' is saved'.match (true) {
+            $photo === null => '.',
+            $photo['photo'] === null => ', without a photo.',
+            default => ', with its photo.',
+        });
+
+        $this->redirect(route('recipes'), navigate: true);
+    }
+
+    /**
+     * The recipe, its tags, its ingredients, its prep steps and its photo, in one
+     * transaction.
+     *
+     * @param  array{photo: string|null, photo_link: string|null}|null  $photo
+     * @param  string|null  $replaced  set to the photo key the database held before
+     */
+    private function writeRecipe(?array $photo, ?string &$replaced): Recipe
+    {
+        return DB::transaction(function () use ($photo, &$replaced): Recipe {
+            // Locked, so two phones saving a photo at once cannot both read the
+            // same old key and leave one of the new photos unreferenced.
+            $recipe = Recipe::query()->lockForUpdate()->findOrNew($this->recipeId);
 
             $recipe->fill([
                 'name' => $this->name,
@@ -217,7 +258,16 @@ class RecipeEditor extends Component
                 // file left to them (MM-29), so the picker may now choose it.
                 // The rows' guessed marks go with the rewrite below.
                 'to_check' => null,
-            ])->save();
+            ]);
+
+            if ($photo !== null) {
+                // The key as the database has it, which another phone may have
+                // changed since this page opened: that is the file to delete.
+                $replaced = $recipe->photo;
+                $recipe->fill($photo);
+            }
+
+            $recipe->save();
 
             $recipe->bulkIngredients()->sync(array_map('intval', $this->bulkIngredientIds));
 
@@ -226,10 +276,6 @@ class RecipeEditor extends Component
 
             return $recipe;
         });
-
-        session()->flash('status', $recipe->name.' is saved.');
-
-        $this->redirect(route('recipes'), navigate: true);
     }
 
     /**

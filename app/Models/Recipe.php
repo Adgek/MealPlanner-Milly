@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
 use App\Models\Concerns\Retirable;
+use App\Photos\PhotoStore;
 use Carbon\CarbonImmutable;
 use Database\Factories\RecipeFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -27,6 +28,8 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
  * @property string|null $kid_off_ramp
  * @property string|null $source
  * @property array<int, string>|null $to_check
+ * @property string|null $photo
+ * @property string|null $photo_link
  * @property CarbonImmutable|null $retired_at
  *
  * @method static RecipeFactory factory($count = null, $state = [])
@@ -45,6 +48,8 @@ class Recipe extends Model
         'kid_off_ramp',
         'source',
         'to_check',
+        'photo',
+        'photo_link',
     ];
 
     protected function casts(): array
@@ -169,5 +174,29 @@ class Recipe extends Model
     public function planNights(): HasMany
     {
         return $this->hasMany(PlanNight::class);
+    }
+
+    /**
+     * Whether the dish has a photo whose files are on this machine (MM-35). A key
+     * whose files are missing (a restore without its photos) counts as none, so a
+     * page shows the placeholder rather than a broken picture.
+     */
+    public function hasPhoto(): bool
+    {
+        return PhotoStore::exists($this->photo);
+    }
+
+    /**
+     * The photo's address: `large` for tonight's card, `small` (a square) for the
+     * round thumbnails. Null when there is no photo. Relative, so it works on
+     * whichever address the page was opened on.
+     */
+    public function photoUrl(string $size = 'small'): ?string
+    {
+        if (! in_array($size, PhotoStore::SIZES, true) || ! $this->hasPhoto()) {
+            return null;
+        }
+
+        return route('photos.show', PhotoStore::fileName((string) $this->photo, $size), absolute: false);
     }
 }

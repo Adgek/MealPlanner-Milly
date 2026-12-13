@@ -28,12 +28,20 @@ RUN set -eux; \
         ca-certificates \
         git \
         libicu-dev \
+        libjpeg62-turbo-dev \
+        libpng-dev \
+        libwebp-dev \
         libzip-dev \
         tzdata \
         unzip; \
     docker-php-ext-configure intl; \
+    # GD reads the recipe photos (JPEG, PNG, WebP, GIF) and writes the two sizes;
+    # exif reads which way up a phone photo was taken (MM-35).
+    docker-php-ext-configure gd --with-jpeg --with-webp; \
     docker-php-ext-install -j"$(nproc)" \
         bcmath \
+        exif \
+        gd \
         intl \
         opcache \
         pdo_mysql \

@@ -82,6 +82,9 @@ it('makes every field full width and big enough not to zoom the page', function 
             // A checkbox is sized on its own (`size-5`) and sits inside a
             // 44px label, which is the tap target.
             && ! str_contains($tag, 'type="checkbox"')
+            // A file input is hidden (`sr-only`) and opened by a 44px button: the
+            // recipe photo (MM-35), checked below.
+            && ! str_contains($tag, 'type="file"')
             && ! str_contains($tag, 'type="hidden"'),
     );
 
@@ -93,6 +96,16 @@ it('makes every field full width and big enough not to zoom the page', function 
         expect($field)->toContain('w-full')->toContain('text-base');
     }
 })->with('screens with fields');
+
+it('opens the hidden photo input from a thumb-sized button', function () {
+    $html = $this->get(theScreenAt('recipes.edit'))->assertOk()->getContent();
+
+    // The input itself is hidden; the button is what a thumb hits (MM-35).
+    expect($html)->toMatch('/<input\s+id="photoUpload"\s+x-ref="photoInput"\s+type="file"[^>]*class="sr-only"/')
+        ->and(array_values(array_filter(controlsOn($html), fn (string $tag) => str_contains($tag, '$refs.photoInput.click()'))))
+        ->toHaveCount(1)
+        ->each->toContain('min-h-11');
+});
 
 it('keeps a checkbox’s label as the tap target', function () {
     $html = $this->get(theScreenAt('recipes.edit'))->assertOk()->getContent();
@@ -258,6 +271,9 @@ it('makes every field on the plan page full width and big enough not to zoom', f
         controlsOn(thePlanPage()),
         fn (string $tag) => ! str_starts_with(strtolower($tag), '<button')
             && ! str_contains($tag, 'type="checkbox"')
+            // A file input is hidden (`sr-only`) and opened by a 44px button: the
+            // recipe photo (MM-35), checked below.
+            && ! str_contains($tag, 'type="file"')
             && ! str_contains($tag, 'type="hidden"'),
     );
 

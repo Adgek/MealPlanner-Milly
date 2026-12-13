@@ -99,11 +99,27 @@ final class BackupFolder
     }
 
     /**
-     * Copy a backup in from another folder, whole or not at all.
+     * Copy a backup in from another folder, whole or not at all, with its photos
+     * (MM-35). The photos go first, so a dump that has arrived means its photos
+     * have too: the dump is what the copy rules and the check-in count.
      *
      * @throws BackupFailed
      */
     public function copyFrom(self $source, string $name): void
+    {
+        $photos = BackupName::photosFor($name);
+
+        if (is_file($source->pathTo($photos))) {
+            $this->copyFile($source, $photos);
+        }
+
+        $this->copyFile($source, $name);
+    }
+
+    /**
+     * @throws BackupFailed
+     */
+    private function copyFile(self $source, string $name): void
     {
         $partial = $this->pathTo('.'.$name.'.'.bin2hex(random_bytes(4)).'.partial');
 
@@ -133,6 +149,7 @@ final class BackupFolder
         foreach ($names as $name) {
             if (BackupName::isBackup($name)) {
                 @unlink($this->pathTo($name));
+                @unlink($this->pathTo(BackupName::photosFor($name)));
             }
         }
     }
@@ -140,6 +157,14 @@ final class BackupFolder
     public function sizeOf(string $name): int
     {
         return (int) @filesize($this->pathTo($name));
+    }
+
+    /**
+     * Whether a backup has its photos beside it (MM-35).
+     */
+    public function hasPhotosFor(string $name): bool
+    {
+        return is_file($this->pathTo(BackupName::photosFor($name)));
     }
 
     private function hint(): string

@@ -4,6 +4,7 @@ namespace App\Backup;
 
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
+use InvalidArgumentException;
 
 /**
  * What a backup file is called, and what its name says (MM-10).
@@ -14,10 +15,29 @@ use DateTimeInterface;
  *
  * Only files named like this are ever counted, copied or deleted. The backup folder
  * may be a shared one (a NAS, a synced cloud folder), and nothing else in it is ours.
+ *
+ * A backup may have its photos beside it (MM-35): `milly-2026-01-11-033000.photos.tar`,
+ * the same name with another ending. The dump is the backup; the photos go wherever
+ * it goes (copied with it, deleted with it), so the rules about retention, copying and
+ * check-ins count dumps only, as before.
  */
 final class BackupName
 {
     private const PATTERN = '/^milly-(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2})\.sql\.gz$/';
+
+    private const PHOTOS_SUFFIX = '.photos.tar';
+
+    /**
+     * The name of the photos that go with a backup (MM-35).
+     */
+    public static function photosFor(string $name): string
+    {
+        if (! self::isBackup($name)) {
+            throw new InvalidArgumentException("{$name} is not the name of a backup, so it has no photos.");
+        }
+
+        return substr($name, 0, -strlen('.sql.gz')).self::PHOTOS_SUFFIX;
+    }
 
     /**
      * The name for a backup taken at this moment.

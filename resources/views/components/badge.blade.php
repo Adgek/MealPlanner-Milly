@@ -13,12 +13,18 @@
     'icon' => null,
 ])
 
-@php($meaning = \App\View\Meaning::of($tone))
+@php
+    $meaning = \App\View\Meaning::of($tone);
+    // `:icon="false"` for none, as on x-chip.
+    $icon = $icon === false ? null : ($icon ?? $meaning->icon());
+@endphp
 
 <span {{ $attributes->class([
     'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1.5 text-sm font-semibold text-ink',
     'dark:border-night-line dark:bg-night-card dark:text-night-ink',
 ]) }}>
-    <x-icon :name="$icon ?? $meaning->icon()" class="text-base {{ $meaning->text() }}" />
+    @if ($icon)
+        <x-icon :name="$icon" class="text-base {{ $meaning->text() }}" />
+    @endif
     <span>{{ $slot }}</span>
 </span>

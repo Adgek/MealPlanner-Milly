@@ -3468,10 +3468,16 @@ what MM-34 built"), and the demo note is [`docs/demos/MM-34.md`](demos/MM-34.md)
   `plain`. Components take `tone="prep"`, never a colour; `Meaning::forCook()` maps a
   `CookAssignment` to its role colour. It lives in `app/View`, not `app/Enums`, because
   nothing stores it. Pinned by `tests/Unit/View/MeaningTest.php`.
-- **Light colours are not used for words.** Orange, cyan and yellow text on white or on
-  their own tint is too faint, so a chip or notice in those meanings keeps its words in
-  ink and colours only the icon (`Meaning::onTint()`). "Low" is a prep chip, not red;
-  red (`warn`) is the error under a field, "Nothing was saved", a failed upload and the
+- **Meaning colours are not used for words** (corrected in the MM-34 review). As text
+  most of them fail WCAG AA's 4.5:1, not only orange, cyan and yellow: warn is 4.2 on
+  white, done 3.3, shop 3.7. So words on a tint (chips, notices) are always ink, and only
+  three meanings are written in colour, through word tokens added for it:
+  `primary-deep` / `night-primary` for links and the current tab, `warn-deep` /
+  `night-warn` for an error or a remove, `done-deep` / `night-done` for "done", each at
+  least 4.5:1 by day and evening (`Meaning::words()`; the measured ratios are in
+  `design.md`, "Words in colour"). Tonight's card on the dashboard is all in full ink,
+  since the soft ink is 4.38 on the dinner tint. "Low" is a prep chip, not red; red
+  (`warn`) is the error under a field, "Nothing was saved", a failed upload and the
   remove panel.
 - **The phone shell:** a slim sticky app bar (the basil logo tile, the page's title, room
   for one primary action in an `app-bar-action` section), and the **main navigation as
@@ -3483,6 +3489,11 @@ what MM-34 built"), and the demo note is [`docs/demos/MM-34.md`](demos/MM-34.md)
 - **The app bar says the page heading's own title.** `x-page-heading` hands it over in
   the `app-bar-title` section, so an editor says "Edit Chili", not "Recipe"; on a phone
   the heading's `<h1>` is kept for screen readers only, since the bar already shows it.
+  Both app-bar sections (`app-bar-title`, `app-bar-action`) are rendered once, outside
+  the Livewire component: the action must be a link (`as="a" href wire:navigate`), and
+  the title is the one the page opened with. A successful save in either editor goes
+  back to its list, so only an unsaved or failed rename leaves the bar behind the
+  heading.
 - **x-button has four tones:** `primary` (basil, round, one per screen at most),
   `secondary` (a card-coloured pill with a line border: today's stacked button rows),
   `plain` (the design's "secondary": soft words and an icon, no border, for a card's

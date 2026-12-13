@@ -6,6 +6,12 @@
     the space to the navigation instead. The title is handed to the app bar through
     the `app-bar-title` section, so an editor's "Edit Chili" is what the bar says,
     not the page's generic name.
+
+    The bar's copy is rendered once, with the page: it sits outside the Livewire
+    component, so it keeps the title the page opened with. The editors go back to
+    their list when a save works, so a renamed recipe is never left under its old
+    name; while the name is being typed, or after a save that failed, the heading
+    below shows the new one and the bar the old.
 --}}
 @props(['title', 'description' => null])
 

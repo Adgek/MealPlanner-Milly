@@ -21,7 +21,13 @@
         end. The Dashboard is not a phone tab: it is the kitchen tablet's page.
 
     It is not inside anything with a transform or a backdrop filter, which would
-    make `fixed` stick to that box instead of the screen.
+    make `fixed` stick to that box instead of the screen. It is inside the sticky app
+    bar, though, so it paints in the app bar's layer (`z-20` in the layout), not its
+    own: its `z-30` only orders it within the bar. Anything sticky at the bottom of a
+    page stays under `z-20` (x-action-bar is `z-10`), or it covers the tab bar.
+
+    It pads itself clear of a notch on a phone on its side: being fixed, it does not
+    get the body's safe-area padding.
 
     The kitchen dashboard (MM-14) is a full page load, not `wire:navigate`: it has
     its own chrome-less layout for the tablet, and the self-recovering poll that
@@ -40,9 +46,9 @@
 
 <nav
     aria-label="Main"
-    class="fixed inset-x-0 bottom-0 z-30 grid h-tab-bar grid-cols-5 border-t border-line bg-card pb-[env(safe-area-inset-bottom)]
+    class="fixed inset-x-0 bottom-0 z-30 grid h-tab-bar grid-cols-5 border-t border-line bg-card pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]
         dark:border-night-line dark:bg-night-card
-        sm:static sm:z-auto sm:ml-auto sm:flex sm:h-auto sm:items-center sm:gap-1 sm:border-0 sm:bg-transparent sm:pb-0 sm:dark:bg-transparent"
+        sm:static sm:z-auto sm:ml-auto sm:flex sm:h-auto sm:items-center sm:gap-1 sm:border-0 sm:bg-transparent sm:p-0 sm:dark:bg-transparent"
 >
     @foreach ($links as $link)
         @php($active = request()->routeIs($link['match'] ?? $link['route']))
@@ -57,7 +63,7 @@
                 'sm:flex-row sm:gap-1.5 sm:rounded-full sm:px-3 sm:text-sm',
                 'flex' => $link['phone'] ?? true,
                 'hidden sm:flex' => ! ($link['phone'] ?? true),
-                'text-primary-deep dark:text-primary sm:bg-primary/15' => $active,
+                'text-primary-deep dark:text-night-primary sm:bg-primary/15' => $active,
                 'text-ink-soft hover:text-ink dark:text-night-soft dark:hover:text-night-ink sm:hover:bg-ink/5 sm:dark:hover:bg-night-ink/10' => ! $active,
             ])
         >

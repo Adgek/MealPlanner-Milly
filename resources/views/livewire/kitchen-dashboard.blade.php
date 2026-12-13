@@ -15,6 +15,9 @@
     moment anyone looks. Nothing here holds the date, so after
     midnight in the kitchen the next redraw is simply the new day.
 
+    Tonight's card is on the dinner tint, where the soft ink falls under 4.5:1, so
+    everything on it is written in full ink (MM-34 review).
+
     The board is exactly one screen high and never scrolls, because nobody is
     there to scroll it. If a long week does not fit, the furthest nights are the
     ones cut off at the bottom of "The rest of the week"; tonight never is.
@@ -51,20 +54,20 @@
         {{-- Left: tonight, then the rest of the week. --}}
         <div class="col-span-7 flex min-h-0 flex-col gap-4">
             <section aria-labelledby="tonight" class="rounded-tile border border-dinner/40 bg-dinner/15 px-6 py-5 text-ink dark:text-night-ink">
-                <h2 id="tonight" class="flex items-center gap-2 text-lg font-semibold uppercase tracking-widest text-ink-soft dark:text-night-soft"><x-icon name="silverware-fork-knife" class="text-2xl text-dinner" />Tonight</h2>
+                <h2 id="tonight" class="flex items-center gap-2 text-lg font-semibold uppercase tracking-widest text-ink dark:text-night-ink"><x-icon name="silverware-fork-knife" class="text-2xl text-dinner" />Tonight</h2>
 
                 @php($card = $board->tonight)
 
                 @if ($card === null)
                     <p class="mt-1 text-6xl font-semibold leading-tight">No plan yet</p>
-                    <p class="mt-3 text-2xl text-ink-soft dark:text-night-soft">
+                    <p class="mt-3 text-2xl text-ink dark:text-night-ink">
                         Nothing is planned for tonight. Plan the shop on a phone, on the Plan page.
                     </p>
                 @elseif ($card->isNightOff)
                     <p class="mt-1 text-6xl font-semibold leading-tight">Night off</p>
-                    <p class="mt-3 text-2xl text-ink-soft dark:text-night-soft">{{ $card->dinner }}</p>
+                    <p class="mt-3 text-2xl text-ink dark:text-night-ink">{{ $card->dinner }}</p>
                 @else
-                    <p class="mt-1 text-6xl font-semibold leading-tight {{ $card->nothingFits ? 'text-warn' : '' }}">
+                    <p class="mt-1 text-6xl font-semibold leading-tight {{ $card->nothingFits ? 'text-warn-deep dark:text-night-warn' : '' }}">
                         {{ $card->dinner }}
                     </p>
 
@@ -75,7 +78,7 @@
 
                     {{-- Under the household's own name for the cook (MM-4), with the time the picker allowed (MM-20). --}}
                     <p class="mt-2 text-2xl font-medium text-ink dark:text-night-ink">
-                        <span class="text-ink-soft dark:text-night-soft">Cooking:</span> {{ $card->cookAndTime() }}
+                        <span class="text-ink dark:text-night-ink">Cooking:</span> {{ $card->cookAndTime() }}
                     </p>
 
                     @if ($card->kidOffRamp)
@@ -86,16 +89,16 @@
 
                     @if ($card->nothingFits)
                         @if ($card->explanation)
-                            <p class="mt-2 line-clamp-3 text-lg text-ink-soft dark:text-night-soft">{{ $card->explanation }}</p>
+                            <p class="mt-2 line-clamp-3 text-lg text-ink dark:text-night-ink">{{ $card->explanation }}</p>
                         @endif
-                        <p class="mt-1 text-lg text-ink-soft dark:text-night-soft">{{ $card->deadEndAdvice() }}</p>
+                        <p class="mt-1 text-lg text-ink dark:text-night-ink">{{ $card->deadEndAdvice() }}</p>
                     @elseif ($card->explanation)
-                        <p class="mt-2 line-clamp-2 text-lg text-ink-soft dark:text-night-soft">{{ $card->explanation }}</p>
+                        <p class="mt-2 line-clamp-2 text-lg text-ink dark:text-night-ink">{{ $card->explanation }}</p>
                     @endif
                 @endif
 
                 @if ($card?->householdNote())
-                    <p class="mt-2 text-lg text-ink-soft dark:text-night-soft">{{ $card->householdNote() }}</p>
+                    <p class="mt-2 text-lg text-ink dark:text-night-ink">{{ $card->householdNote() }}</p>
                 @endif
             </section>
 
@@ -120,13 +123,13 @@
                                 <span class="w-32 shrink-0 font-medium text-ink-soft dark:text-night-soft">{{ $row['date'] }}</span>
 
                                 @if ($night === null)
-                                    <span class="text-ink-soft/70 dark:text-night-soft/70">Not planned yet</span>
+                                    <span class="text-ink-soft dark:text-night-soft">Not planned yet</span>
                                 @elseif ($night->isNightOff)
-                                    <span class="min-w-0 leading-snug text-ink-soft dark:text-night-soft">Night off<span class="text-ink-soft/70 dark:text-night-soft/70">{{ $night->overrideNote ? ' — '.$night->overrideNote : '' }}</span></span>
+                                    <span class="min-w-0 leading-snug text-ink-soft dark:text-night-soft">Night off<span class="text-ink-soft dark:text-night-soft">{{ $night->overrideNote ? ' — '.$night->overrideNote : '' }}</span></span>
                                 @else
-                                    <span class="min-w-0 font-semibold leading-snug {{ $night->nothingFits ? 'text-warn' : 'text-ink dark:text-night-ink' }}">{{ $night->dinner }}</span>
+                                    <span class="min-w-0 font-semibold leading-snug {{ $night->nothingFits ? 'text-warn-deep dark:text-night-warn' : 'text-ink dark:text-night-ink' }}">{{ $night->dinner }}</span>
                                     @if ($night->retiredLabel())
-                                        <x-chip tone="prep" icon="archive-outline" class="shrink-0 text-sm">{{ $night->retiredLabel() }}</x-chip>
+                                        <x-chip tone="prep" icon="archive-outline" size="sm" class="shrink-0">{{ $night->retiredLabel() }}</x-chip>
                                     @endif
                                     <span class="ml-auto shrink-0 text-lg text-ink-soft dark:text-night-soft">{{ $night->cookAndTime() }}</span>
                                 @endif
@@ -147,7 +150,7 @@
                         </h2>
 
                         @if ($due === [])
-                            <p class="mt-1 text-xl text-ink-soft/70 dark:text-night-soft/70">
+                            <p class="mt-1 text-xl text-ink-soft dark:text-night-soft">
                                 Nothing to prep or thaw {{ $loop->first ? 'today' : 'tomorrow' }}.
                             </p>
                         @else
@@ -156,8 +159,8 @@
                                     {{-- A start gone by is dimmed and says so, in the prep reminder's words (MM-27). --}}
                                     @php($overdue = $item->isOverdueAt($board->now))
                                     <li @if ($overdue) data-overdue @endif>
-                                        <p class="text-2xl font-semibold leading-snug {{ $overdue ? 'text-ink-soft/70 dark:text-night-soft/70' : 'text-ink dark:text-night-ink' }}">{{ $item->what() }}</p>
-                                        <p class="text-lg {{ $overdue ? 'text-ink-soft/70 dark:text-night-soft/70' : 'text-ink-soft dark:text-night-soft' }}">
+                                        <p class="text-2xl font-semibold leading-snug {{ $overdue ? 'text-ink-soft dark:text-night-soft' : 'text-ink dark:text-night-ink' }}">{{ $item->what() }}</p>
+                                        <p class="text-lg {{ $overdue ? 'text-ink-soft dark:text-night-soft' : 'text-ink-soft dark:text-night-soft' }}">
                                             {{ $item->startLabelAt($board->now) }} · {{ $item->forWhat($board->today) }}
                                         </p>
                                     </li>
@@ -206,7 +209,7 @@
                     <h2 id="projects" class="text-lg font-semibold uppercase tracking-widest text-ink-soft dark:text-night-soft">On the prep block</h2>
 
                     @if ($board->prepProjects === [])
-                        <p class="mt-1 text-xl text-ink-soft/70 dark:text-night-soft/70">Nothing due on the prep block.</p>
+                        <p class="mt-1 text-xl text-ink-soft dark:text-night-soft">Nothing due on the prep block.</p>
 
                         @if ($board->nextProject)
                             <p class="mt-1 text-base text-ink-soft dark:text-night-soft">
@@ -218,7 +221,7 @@
                             @foreach (array_slice($board->prepProjects, 0, $projectLimit) as $project)
                                 <li>
                                     <p class="text-xl font-semibold {{ $project['done'] ? 'text-ink-soft dark:text-night-soft' : 'text-ink dark:text-night-ink' }}">{{ $project['name'] }}</p>
-                                    <p class="text-base {{ $project['done'] ? 'font-semibold text-done' : 'text-ink-soft dark:text-night-soft' }}">@if ($project['done'])<x-icon name="check" /> @endif{{ $project['status'] }}</p>
+                                    <p class="text-base {{ $project['done'] ? 'font-semibold text-done-deep dark:text-night-done' : 'text-ink-soft dark:text-night-soft' }}">@if ($project['done'])<x-icon name="check" /> @endif{{ $project['status'] }}</p>
                                 </li>
                             @endforeach
                         </ul>
@@ -248,7 +251,7 @@
                                     <span class="shrink-0 font-semibold tabular-nums text-ink dark:text-night-ink">
                                         {{ $item['portions'] }}
                                         @if ($item['low'])
-                                            <x-chip tone="prep" icon="alert-outline" class="text-sm">low</x-chip>
+                                            <x-chip tone="prep" icon="alert-outline" size="sm">low</x-chip>
                                         @endif
                                     </span>
                                 </li>

@@ -271,7 +271,7 @@
                 >
                     <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                         <h3 class="text-base font-semibold text-ink dark:text-night-ink">{{ $project->name }}</h3>
-                        <p class="text-sm {{ $project->isDone() ? 'font-semibold text-done' : 'text-ink-soft dark:text-night-soft' }}">
+                        <p class="text-sm {{ $project->isDone() ? 'font-semibold text-done-deep dark:text-night-done' : 'text-ink-soft dark:text-night-soft' }}">
                             @if ($project->isDone())<x-icon name="check" />@endif
                             {{ $project->status() }}
                         </p>
@@ -405,7 +405,7 @@
                                             >
 
                                             <span class="min-w-0">
-                                                <span class="block text-base {{ $line->checked ? 'text-ink-soft/70 dark:text-night-soft/70 line-through' : 'text-ink dark:text-night-ink' }}">
+                                                <span class="block text-base {{ $line->checked ? 'text-ink-soft dark:text-night-soft line-through' : 'text-ink dark:text-night-ink' }}">
                                                     {{ $line->describe() }}
                                                 </span>
 

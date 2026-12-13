@@ -47,12 +47,29 @@
     --color-partner: #ec407a;
     --color-together: #26a69a;
 
+    /*
+     * Words in a colour (MM-34 review). The meaning colours above are for icons, dots,
+     * fills and tints; as text most of them fall short of 4.5:1. Only three meanings
+     * are ever written in colour, and they use these, each at least 4.5:1 on card
+     * and page: primary-deep (above) for links and the current tab, warn-deep for an
+     * error or a remove, done-deep for "done". Every other meaning keeps its words in
+     * ink and colours only the icon, and words on a tint (a chip, a notice) are ink
+     * whatever the meaning. docs/design.md, "Words in colour", has the measured ratios.
+     */
+    --color-warn-deep: #c62828;
+    --color-done-deep: #2e7d32;
+
     /* Evening surfaces. The colours above stay the same. */
     --color-night-page: #111418;
     --color-night-card: #1c2026;
     --color-night-line: #2b313a;
     --color-night-ink: #e8ecf1;
     --color-night-soft: #9aa5b1;
+
+    /* The same three words in the evening: lighter, to read on the dark surfaces. */
+    --color-night-primary: #48bb78;
+    --color-night-warn: #f47c7c;
+    --color-night-done: #66bb6a;
 
     --radius-tile: 0.875rem;
 
@@ -68,6 +85,16 @@
     /* Form controls, scrollbars and the date and time pickers follow the device too. */
     :root {
         color-scheme: light dark;
+    }
+
+    /*
+     * The layout asks for the whole screen (viewport-fit=cover, for the tab bar), so
+     * a phone on its side keeps the page clear of the notch itself. Fixed elements
+     * (the tab bar) pad themselves.
+     */
+    body {
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
     }
 
     /* A link or button that is tapped shows its own pressed state, not a grey flash. */

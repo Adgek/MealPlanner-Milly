@@ -23,7 +23,7 @@ it('gives each kind of thing the icon from the design', function () {
 });
 
 it('uses the theme’s own colour names, never a palette colour', function (Meaning $meaning) {
-    foreach ([$meaning->text(), $meaning->tint(), $meaning->solid(), $meaning->border(), $meaning->onTint()] as $classes) {
+    foreach ([$meaning->text(), $meaning->tint(), $meaning->solid(), $meaning->border(), $meaning->onTint(), $meaning->words()] as $classes) {
         expect($classes)->not->toMatch('/\b(stone|red|amber|emerald|green|blue|orange|cyan|yellow|indigo|pink|teal|gray|slate)-\d/');
     }
 })->with(Meaning::cases());
@@ -35,12 +35,20 @@ it('tints at 15% with the icon at full strength', function () {
         ->and(Meaning::Shop->text())->toBe('text-shop');
 });
 
-it('keeps words on the light tints in ink, so they can be read', function () {
-    // Orange, cyan and yellow words on their own tint are too faint to read.
-    expect(Meaning::Prep->onTint())->toBe('text-ink dark:text-night-ink')
-        ->and(Meaning::Thaw->onTint())->toBe('text-ink dark:text-night-ink')
-        ->and(Meaning::Kids->onTint())->toBe('text-ink dark:text-night-ink')
-        ->and(Meaning::Me->onTint())->toBe('text-me');
+it('writes in ink on every tint, so the words can be read', function (Meaning $meaning) {
+    // No meaning colour reaches 4.5:1 as text on its own 15% tint (MM-34 review).
+    expect($meaning->onTint())->toBe('text-ink dark:text-night-ink');
+})->with(Meaning::cases());
+
+it('writes only links, errors and "done" in colour, through the word tokens', function () {
+    // The meaning colours themselves fall under 4.5:1 as words on white.
+    expect(Meaning::Primary->words())->toBe('text-primary-deep dark:text-night-primary')
+        ->and(Meaning::Warn->words())->toBe('text-warn-deep dark:text-night-warn')
+        ->and(Meaning::Done->words())->toBe('text-done-deep dark:text-night-done');
+
+    foreach ([Meaning::Dinner, Meaning::Shop, Meaning::Prep, Meaning::Thaw, Meaning::Kids, Meaning::Me, Meaning::Partner, Meaning::Together] as $meaning) {
+        expect($meaning->words())->toBe('text-ink dark:text-night-ink');
+    }
 });
 
 it('colours a cook by the role, and a night off by nothing', function () {

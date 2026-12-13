@@ -282,8 +282,8 @@
                         role="status"
                         @class([
                             'text-sm font-semibold',
-                            'text-done' => $slackTestPost['ok'],
-                            'text-warn' => ! $slackTestPost['ok'],
+                            'text-done-deep dark:text-night-done' => $slackTestPost['ok'],
+                            'text-warn-deep dark:text-night-warn' => ! $slackTestPost['ok'],
                         ])
                     >{{ $slackTestPost['message'] }}</p>
                 @endif
@@ -295,7 +295,7 @@
 
             <p class="text-sm text-ink-soft dark:text-night-soft">
                 When Slack hears from the app: {{ $this->slackTimings() }}
-                <a href="#when-things-happen" class="font-semibold text-primary-deep underline underline-offset-2 dark:text-primary">Change the times under When things happen</a>.
+                <a href="#when-things-happen" class="font-semibold text-primary-deep underline underline-offset-2 dark:text-night-primary">Change the times under When things happen</a>.
             </p>
         </x-settings-section>
 

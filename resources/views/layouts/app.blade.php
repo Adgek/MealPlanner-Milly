@@ -32,6 +32,12 @@
             `app-bar-title` section), falling back to the #[Title]. A page that wants
             its one primary action up here (MM-38's "Add" on /recipes) fills the
             `app-bar-action` section.
+
+            Both are rendered once, with the page, and sit outside the Livewire
+            component: a `wire:click` up here reaches nothing, and they do not change
+            when the component re-renders. So the action is a link
+            (`<x-button as="a" href="…" wire:navigate>`), never a Livewire action, and
+            the title is the one the page opened with.
         --}}
         <header class="sticky top-0 z-20 border-b border-line bg-card dark:border-night-line dark:bg-night-card">
             <div class="mx-auto flex min-h-14 w-full max-w-5xl items-center gap-3 px-4 py-2 sm:px-6">

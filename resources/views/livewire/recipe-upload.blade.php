@@ -19,14 +19,14 @@
                 wire:model="file"
                 accept=".json,application/json"
                 @error('file') aria-invalid="true" aria-describedby="recipe-file-error" @enderror
-                class="mt-1 block min-h-11 w-full rounded-xl border border-line bg-card px-3 py-2 text-base text-ink file:mr-3 file:rounded-full file:border-0 file:bg-primary/15 file:px-3 file:py-1 file:text-sm file:font-semibold file:text-primary-deep dark:border-night-line dark:bg-night-page dark:text-night-ink dark:file:text-primary"
+                class="mt-1 block min-h-11 w-full rounded-xl border border-line bg-card px-3 py-2 text-base text-ink file:mr-3 file:rounded-full file:border-0 file:bg-primary/15 file:px-3 file:py-1 file:text-sm file:font-semibold file:text-primary-deep dark:border-night-line dark:bg-night-page dark:text-night-ink dark:file:text-night-primary"
             >
 
             <x-form.error field="file" id="recipe-file-error" />
 
             <p class="mt-1 text-xs text-ink-soft dark:text-night-soft">
                 How the file is written, and the instructions to give your agent:
-                <a class="font-semibold text-primary-deep underline underline-offset-2 dark:text-primary" href="{{ route('recipes.file-format') }}">the recipe file format</a>
+                <a class="font-semibold text-primary-deep underline underline-offset-2 dark:text-night-primary" href="{{ route('recipes.file-format') }}">the recipe file format</a>
                 (docs/recipe-file-format.md).
             </p>
         </div>

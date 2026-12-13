@@ -11,6 +11,9 @@
         </x-action-bar>
 
     Used by x-save-bar (every long form) and the plan page's list bar.
+
+    `z-10`, under the app bar's `z-20`: the tab bar lives inside the app bar, so the
+    app bar's layer is the one the tab bar paints in, and this bar must stay below it.
 --}}
 @props([
     'icon' => null,
@@ -21,7 +24,7 @@
     $hasMessage = $message instanceof \Illuminate\View\ComponentSlot ? $message->hasActualContent() : filled($message);
 @endphp
 
-<div {{ $attributes->class(['sticky bottom-tab-bar z-20 pb-2 pt-2 sm:bottom-0 sm:pb-4']) }}>
+<div {{ $attributes->class(['sticky bottom-tab-bar z-10 pb-2 pt-2 sm:bottom-0 sm:pb-4']) }}>
     <div class="flex flex-wrap items-center justify-end gap-3 rounded-tile bg-ink px-4 py-2.5 text-white shadow-lg dark:bg-night-ink dark:text-night-page">
         @if ($hasMessage)
             @if ($icon)

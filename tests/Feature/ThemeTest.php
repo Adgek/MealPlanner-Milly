@@ -42,6 +42,8 @@ it('carries every token from the design', function () {
         'page', 'card', 'line', 'ink', 'ink-soft', 'primary', 'primary-deep',
         'dinner', 'shop', 'prep', 'thaw', 'kids', 'done', 'warn', 'me', 'partner', 'together',
         'night-page', 'night-card', 'night-line', 'night-ink', 'night-soft',
+        // The word colours, which reach 4.5:1 where the meaning colours do not (MM-34 review).
+        'warn-deep', 'done-deep', 'night-primary', 'night-warn', 'night-done',
     ] as $token) {
         expect($css)->toMatch('/--color-'.preg_quote($token, '/').': #[0-9a-f]{6};/');
     }
@@ -108,3 +110,21 @@ it('gives the buttons the design’s tones, every one a 44px target', function (
     ['plain', 'text-ink-soft'],
     ['danger', 'text-warn'],
 ]);
+
+it('writes a field’s error and a remove in the readable red, by day and evening', function () {
+    expect(Blade::render('<x-button tone="danger">Remove</x-button>'))
+        ->toContain('text-warn-deep')->toContain('dark:text-night-warn')
+        ->not->toMatch('/\btext-warn\b(?!-)/');
+});
+
+it('sizes a chip, and leaves a badge without an icon when asked', function () {
+    expect(Blade::render('<x-chip tone="prep" size="sm">low</x-chip>'))->toContain('text-sm')->not->toContain('text-xs')
+        ->and(Blade::render('<x-chip>30 min</x-chip>'))->toContain('text-xs')
+        ->and(Blade::render('<x-badge tone="shop" :icon="false">28 to buy</x-badge>'))->not->toContain('mdi');
+});
+
+it('keeps the sticky bars under the app bar, where the tab bar paints', function () {
+    // The tab bar is inside the sticky app bar (z-20), so a bar on z-20 later in the
+    // page would cover it (MM-34 review).
+    expect(Blade::render('<x-action-bar>Save</x-action-bar>'))->toContain('sticky bottom-tab-bar z-10');
+});

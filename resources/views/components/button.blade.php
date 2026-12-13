@@ -30,7 +30,7 @@
             .'dark:border-night-line dark:bg-night-card dark:text-night-ink dark:hover:bg-night-page dark:active:bg-night-page',
         'plain' => 'border-transparent bg-transparent font-semibold text-ink-soft hover:bg-ink/5 active:bg-ink/10 '
             .'dark:text-night-soft dark:hover:bg-night-ink/10 dark:active:bg-night-ink/15',
-        'danger' => 'border-warn/40 bg-card font-semibold text-warn hover:bg-warn/10 active:bg-warn/15 dark:bg-night-card',
+        'danger' => 'border-warn/40 bg-card font-semibold text-warn-deep hover:bg-warn/10 active:bg-warn/15 dark:bg-night-card dark:text-night-warn',
     ];
 
     $classes = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border px-5 text-sm transition '

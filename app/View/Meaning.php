@@ -81,7 +81,7 @@ enum Meaning: string
         };
     }
 
-    /** The colour at full strength, for an icon. */
+    /** The colour at full strength, for an icon, a dot or a big glyph. Never for words: see words(). */
     public function text(): string
     {
         return match ($this) {
@@ -158,16 +158,29 @@ enum Meaning: string
     }
 
     /**
-     * Text sitting on the tint, as in a chip. The darker colours read as text on
-     * their own tint; the light ones (prep orange, thaw cyan, kids yellow) do not, so
-     * their words stay ink and only the icon carries the colour.
+     * Words sitting on the tint, as in a chip or a notice: always ink. None of the
+     * meaning colours reaches 4.5:1 as text on its own 15% tint, so the icon carries
+     * the colour and the words stay readable (docs/design.md, "Words in colour").
      */
     public function onTint(): string
     {
+        return 'text-ink dark:text-night-ink';
+    }
+
+    /**
+     * Words in the meaning's colour, on a card or the page: a link, a field's error,
+     * "Done". Only primary, warn and done are ever written in colour, through their
+     * deep (day) and night (evening) tokens, each at least 4.5:1; every other meaning
+     * writes in ink and lets its icon carry the colour.
+     */
+    public function words(): string
+    {
         return match ($this) {
-            self::Prep, self::Thaw, self::Kids, self::Plain => 'text-ink dark:text-night-ink',
-            self::Primary => 'text-primary-deep dark:text-primary',
-            default => $this->text(),
+            self::Primary => 'text-primary-deep dark:text-night-primary',
+            self::Warn => 'text-warn-deep dark:text-night-warn',
+            self::Done => 'text-done-deep dark:text-night-done',
+            self::Plain => 'text-ink-soft dark:text-night-soft',
+            default => 'text-ink dark:text-night-ink',
         };
     }
 }

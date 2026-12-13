@@ -14,7 +14,7 @@
 <x-action-bar icon="content-save-outline" :message="$note">
     <button
         type="submit"
-        class="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full bg-primary px-6 text-base font-bold text-white transition hover:bg-primary-deep focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:opacity-60 sm:w-auto"
+        class="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full bg-primary px-6 text-base font-bold text-white transition hover:bg-primary-deep focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 dark:focus-visible:ring-night-page/60 disabled:opacity-60 sm:w-auto"
         wire:loading.attr="disabled"
         wire:target="{{ $target }}"
     >

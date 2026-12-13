@@ -10,7 +10,8 @@
       dashboard). Use it for one tile at a time.
     - `href` makes the whole tile the link, with a chevron, and at least 44px tall.
     - A `media` slot replaces the icon circle (a recipe photo, MM-35); the default slot
-      goes at the end of the row (a control, a count).
+      goes at the end of the row: a count or a short value. Put a control (a button,
+      a toggle) there only on a tile with no `href`: a link cannot hold another control.
 --}}
 @props([
     'title',

@@ -447,7 +447,7 @@ flowchart LR
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
-| The plan and the grocery list, posted the evening before each shop | built · MM-9 | `milly:post-plan`, run every minute by the scheduler. It posts the shop's window from `plan_post_time` (7:00 pm) the evening before until the shop's own time, once per shop, with each night's dinner, cook and kid off-ramp, the list, and a link to `/plan` that opens on home wifi only. `milly:post-plan --dry-run` prints it without sending; `--shopping-date=… --resend` sends again a post Slack never confirmed, after asking. [demo](demos/MM-9.md), `docs/decisions.md` "What MM-9 added" |
+| The plan and the grocery list, posted the evening before each shop | built · MM-9 | `milly:post-plan`, run every minute by the scheduler. It posts the shop's window from `plan_post_time` (7:00 pm) the evening before until the shop's own time, once per shop, with each night's dinner, cook and kid off-ramp, the list, and a link to `/plan` that opens on home wifi, or on the tailnet when `APP_URL` is a Tailscale address (decided after MM-10). `milly:post-plan --dry-run` prints it without sending; `--shopping-date=… --resend` sends again a post Slack never confirmed, after asking. [demo](demos/MM-9.md), `docs/decisions.md` "What MM-9 added" |
 | Tonight's dinner, the cook and the kid off-ramp, every day | planned · MM-13 | Nothing. `daily_dinner_reminder_time` (3:00 pm) is set and stored |
 | The upstream prep nudge — soak the beans for tomorrow's chili | planned · MM-13 | The rule is built and on the tablet (MM-14): `PrepReminders::fromSettings()->dueOn($today, $tomorrow)`, with `DueAhead::isAheadOfTheDay()` for the steps that start the day before. Only the Slack post is missing |
 | The thaw reminder, and the shopping and prep block reminders | planned · MM-13 | As above. `/dashboard` shows the next shop and prep block (`App\Reminders\NextBlocks`, MM-14); nothing posts them yet |
@@ -568,6 +568,12 @@ says MM-10 "can raise this again"; MM-10's own scope is explicitly LAN-only. So 
 question — accept it, or Tailscale plus a login — is recorded and unowned. MM-10 made
 the LAN-only answer hold on purpose: the home deploy binds the port to the LAN address,
 so a VPN on that machine does not quietly answer it.
+
+**Decided after MM-10: Tailscale, no login.** The household runs the app on its
+Tailscale address, so the plan, the dashboard and the Slack link open on any device on
+their tailnet, at home or on mobile data. No login, because only the household's own
+devices are on the tailnet. `docs/decisions.md`, "Decided after MM-10". This gap is
+closed.
 
 ### 3. A second prep block in a week
 

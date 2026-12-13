@@ -590,7 +590,7 @@ database.
 
 ### Open, not blocking
 
-- **Reaching the app away from home.** Not decided. Today the answer is "you can't". If the household wants the plan page or Slack links to work on mobile data, the options are something like Tailscale (and then a login, because the app would be reachable from more places) or leaving it home-only. *MM-10 raised it again and left it open:* the home deploy binds the port to the LAN address only, so a VPN on the machine does not quietly expose it. Changing that is a new decision, and it needs a login first.
+- **Reaching the app away from home.** *Decided after MM-10: Tailscale, no login* (see "Decided after MM-10" below); the rest of this entry is the history. Not decided. Today the answer is "you can't". If the household wants the plan page or Slack links to work on mobile data, the options are something like Tailscale (and then a login, because the app would be reachable from more places) or leaving it home-only. *MM-10 raised it again and left it open:* the home deploy binds the port to the LAN address only, so a VPN on the machine does not quietly expose it. Changing that is a new decision, and it needs a login first.
 - **Which machine at home,** and keeping it awake and on a wired or stable connection. *MM-10 built everything else and wrote down what the machine needs* (see "What MM-10 added"); the choice, the address reservation and keeping it awake are the household's.
 
 ## Proposed defaults (the household can change these)
@@ -2303,3 +2303,29 @@ half goes into the first dinner and the raw half back in the fridge for the seco
   frozen variant, the relabel after a pack is tagged and its tick kept, `/plan`, the
   dashboard on both nights, the Slack post, `milly:plan` and `milly:groceries`, no
   hand-pick refused on account of a pack, and the dashboard's fixed query count.
+
+## Decided after MM-10: the app is reached over Tailscale, with no login
+
+The household runs the app on its home server, published on that server's **Tailscale
+address** (`100.70.28.100`, port 8011), and decided it needs **no login**. This answers
+the open question "Reaching the app away from home" and changes what MM-1 row 6 rested
+on ("only works because the app stays on the private home network"): the boundary is now
+the household's tailnet rather than the home wifi.
+
+- **Why no login still holds:** only the household's own devices are on the tailnet, so
+  "nobody outside the household can reach it" stays true. It stops being true the moment
+  anyone else can reach that port, so the conditions are part of the decision: no port
+  forward, no public hostname, **Tailscale Funnel off for this port**, the machine not
+  shared into another tailnet, and an ACL limiting the port to the household's devices if
+  the tailnet ever holds anything else. A login is needed before any of those change.
+- **What follows:** every device that opens the app needs Tailscale on, the kitchen
+  tablet included. The Slack post's link works on mobile data, and says it opens with
+  Tailscale switched on (`PlanPostMessage::whereItOpens()`, from whether `APP_URL` is a
+  `100.64.0.0/10` address or a `*.ts.net` name). `compose.home.yaml` still publishes on one
+  address only, so the app is on the tailnet and not also on the LAN or anything else.
+- **`milly:doctor` accepts a Tailscale bind address** (`GoLiveChecks::isTailnetAddress()`)
+  and says where the app is reachable from, with the Funnel and ACL reminder. Anything
+  that is neither a home-network nor a Tailscale address is still flagged.
+- **Boot order:** a Tailscale address comes up only once `tailscaled` has connected, which
+  can be after Docker starts. `net.ipv4.ip_nonlocal_bind=1` (README, "Deploying") covers it
+  on Linux, as for a late LAN address; reboot once and check.

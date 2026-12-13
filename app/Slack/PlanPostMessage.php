@@ -25,7 +25,8 @@ use Closure;
  *     says so and points at the page, which tries again;
  *   - the after-the-shop warning is printed under the heading whenever the list
  *     moved after the shop (GroceryListText::CHANGED_AFTER_SHOPPING);
- *   - the link says it only opens on home wifi, because it points at the LAN.
+ *   - the link says where it opens: on home wifi for a LAN address, or on a device
+ *     signed in to the household's Tailscale for a tailnet one (whereItOpens()).
  *
  * Pure: the cards, the nights and the list are handed in, so the format is
  * unit-tested with no database (AGENTS.md). The Slack escaping of & < > is not
@@ -38,6 +39,8 @@ final class PlanPostMessage
         .'Open the plan and it will try again there.';
 
     public const HOME_WIFI = '(Opens on home wifi, not on mobile data.)';
+
+    public const TAILNET = '(Opens on a phone or tablet with Tailscale switched on.)';
 
     public const TOO_LONG = 'The rest of this post did not fit in one Slack message. Everything is on the plan:';
 
@@ -71,7 +74,7 @@ final class PlanPostMessage
             ? self::LIST_NOT_MADE
             : GroceryListText::render($list);
 
-        $blocks[] = "Plan and ticks: {$planUrl}\n".self::HOME_WIFI;
+        $blocks[] = "Plan and ticks: {$planUrl}\n".self::whereItOpens($planUrl);
 
         return implode("\n\n", $blocks);
     }
@@ -143,9 +146,36 @@ final class PlanPostMessage
         );
     }
 
+    /**
+     * Where the link opens, said under it. A Tailscale address (100.64.0.0/10) or a
+     * MagicDNS name (*.ts.net) opens on any device on the household's tailnet, at home
+     * or on mobile data; anything else is the home network and opens on home wifi
+     * only. The household chose Tailscale after MM-10 (docs/decisions.md).
+     */
+    public static function whereItOpens(string $planUrl): string
+    {
+        $host = strtolower((string) parse_url($planUrl, PHP_URL_HOST));
+
+        return self::isTailnetHost($host) ? self::TAILNET : self::HOME_WIFI;
+    }
+
+    public static function isTailnetHost(string $host): bool
+    {
+        if (str_ends_with($host, '.ts.net')) {
+            return true;
+        }
+
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+            return false;
+        }
+
+        // 100.64.0.0/10, the shared address space Tailscale hands its addresses from.
+        return (ip2long($host) & 0xFFC00000) === (ip2long('100.64.0.0') & 0xFFC00000);
+    }
+
     private static function pointer(string $planUrl): string
     {
-        return self::TOO_LONG.' '.$planUrl."\n".self::HOME_WIFI;
+        return self::TOO_LONG.' '.$planUrl."\n".self::whereItOpens($planUrl);
     }
 
     /**

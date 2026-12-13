@@ -19,12 +19,21 @@ describe('the address', function () {
             ->toContain('published on every network');
     });
 
-    it('says when the port is bound to an address outside the home network', function () {
-        // A Tailscale address: reachable from wherever the tailnet is.
-        expect(GoLiveChecks::address('http://100.87.88.85:8000', '100.87.88.85', '8000'))
-            ->toHaveCount(2)
-            ->and(GoLiveChecks::address('http://100.87.88.85:8000', '100.87.88.85', '8000')[0])
-            ->toContain('100.87.88.85, which is not a home-network address');
+    it('passes the household\'s Tailscale address, which they chose after MM-10', function () {
+        expect(GoLiveChecks::address('http://100.70.28.100:8011', '100.70.28.100', '8011'))->toBe([])
+            ->and(GoLiveChecks::isTailnetAddress('100.70.28.100'))->toBeTrue()
+            ->and(GoLiveChecks::isTailnetAddress('100.128.0.1'))->toBeFalse()
+            ->and(GoLiveChecks::reach('100.70.28.100'))->toContain('tailnet')
+            ->and(GoLiveChecks::reach('100.70.28.100'))->toContain('Funnel off')
+            ->and(GoLiveChecks::reach('192.168.1.50'))->toBe('devices on the home wifi only.');
+    });
+
+    it('says when the port is bound to an address that is neither home nor tailnet', function () {
+        $problems = GoLiveChecks::address('http://8.8.4.4:8000', '8.8.4.4', '8000');
+
+        expect($problems)->toHaveCount(2)
+            ->and($problems[0])->toContain('8.8.4.4, which is neither a home-network address')
+            ->and($problems[1])->toContain('neither a home-network nor a Tailscale address');
     });
 
     it('says when the Slack links would open the phone itself', function () {

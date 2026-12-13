@@ -11,9 +11,10 @@ pieces work inside, and **[`docs/decisions.md`](docs/decisions.md)** for the
 decisions every part of it rests on. Conventions for changing the code are in
 **[`AGENTS.md`](AGENTS.md)**.
 
-> **This app has no login.** It is meant to run on one machine at home and be
-> reachable only on the home network. Don't port-forward it or put it on a public
-> hostname. See `docs/decisions.md`.
+> **This app has no login.** It runs on one machine at home and is reachable only on
+> the home network or the household's own Tailscale tailnet. Don't port-forward it,
+> don't put it on a public hostname, and don't turn on Tailscale Funnel for it. See
+> `docs/decisions.md`.
 
 ## What's here so far
 
@@ -70,7 +71,7 @@ Working today:
   midnight, and reloads itself if the app was down. Open it on the tablet in the
   browser's full-screen or kiosk mode with the screen set to stay awake. Not yet tried on
   the real tablet.
-- **Running it at home** (MM-10): a home deploy that is on the home wifi only and comes
+- **Running it at home** (MM-10): a home deploy that is on the home wifi or your tailnet only and comes
   back by itself after a reboot ([`compose.home.yaml`](compose.home.yaml)); a daily
   backup of the database, kept a week and copied off the machine, with a one-command
   restore and a one-command check that a backup really restores; an outside alert when a
@@ -216,11 +217,28 @@ the post. Left as `http://localhost:8000`, the link points at the phone itself.
 
 ## Running it at home
 
-The app runs on one machine in the house, on the home wifi only, and comes back by
-itself after a reboot (MM-10). There is no login (MM-1), so it must never be reachable
-from outside the house: **don't port-forward it, don't put it on a public hostname, and
-don't put it on a VPN** until there is a login. Reaching it away from home is a new
-decision, recorded as open in `docs/decisions.md`.
+The app runs on one machine in the house and comes back by itself after a reboot
+(MM-10). It is published on **one** address, `APP_BIND_ADDRESS`: either the machine's
+home-network address (home wifi only) or its Tailscale address (any device on the
+household's tailnet, at home or on mobile data). The household runs it on Tailscale,
+with no login (decided after MM-10, `docs/decisions.md`). That holds only while nobody
+outside the household can reach it: **don't port-forward it, don't put it on a public
+hostname, don't turn on Tailscale Funnel for it, and don't share the machine with
+anyone else's tailnet.**
+
+**On Tailscale:**
+
+- set `APP_BIND_ADDRESS` to the machine's Tailscale address (`tailscale ip -4`, a
+  `100.x.x.x`) and `APP_URL` to `http://<that address>:<APP_PORT>`, or to its MagicDNS
+  name;
+- every device that opens the app needs the Tailscale app, switched on and signed in to
+  your tailnet: both phones and **the kitchen tablet** too;
+- in the Tailscale admin console, limit who can reach the machine's port to the
+  household's devices (an ACL), if the tailnet has anyone or anything else on it;
+- check `tailscale funnel status` says nothing about this port. Funnel would put it on
+  the public internet;
+- the Slack post's link then says it opens with Tailscale switched on, and it works on
+  mobile data.
 
 `php artisan milly:doctor` (`make doctor`) checks everything in this section and says,
 in sentences, what is left to do. Run it after deploying, after a power cut and after a
@@ -295,11 +313,11 @@ make doctor
 `COMPOSE_FILE` makes every `docker compose` and `make` command use
 [`compose.home.yaml`](compose.home.yaml) as well, which:
 
-- **publishes the port on `APP_BIND_ADDRESS` only.** The app answers at
-  `http://192.168.1.50:8000` on the home wifi, and not on any other network the machine
-  is on: not a VPN, not a guest network, not a public IPv6 address. Not on `localhost`
-  either, so on the machine itself use the LAN address too. Compose refuses to start
-  until `APP_BIND_ADDRESS` is set;
+- **publishes the port on `APP_BIND_ADDRESS` only.** The app answers on that one
+  address (`http://192.168.1.50:8000` on the home wifi, or `http://100.x.x.x:8000` on
+  the tailnet) and not on any other network the machine is on: not a guest network, not
+  a public IPv6 address. Not on `localhost` either, so on the machine itself use the
+  same address. Compose refuses to start until `APP_BIND_ADDRESS` is set;
 - **restarts every service `always`**, so the stack comes back after a reboot, a crash
   or a Docker update;
 - **refuses to start without the database passwords**, instead of falling back to the

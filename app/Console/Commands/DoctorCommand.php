@@ -39,11 +39,12 @@ class DoctorCommand extends Command
 
     public function handle(): int
     {
-        $this->section('On the home network, and only there');
+        $this->section('On the home network or the tailnet, and only there');
         $this->report(
             sprintf('Published on %s:%s, links to %s', config('deploy.bind_address'), config('deploy.port'), config('app.url')),
             GoLiveChecks::address((string) config('app.url'), (string) config('deploy.bind_address'), (string) config('deploy.port')),
         );
+        $this->detail('Reachable from', GoLiveChecks::reach((string) config('deploy.bind_address')));
 
         $this->section('Secrets and safety');
         $this->report('Database passwords', GoLiveChecks::databasePasswords(

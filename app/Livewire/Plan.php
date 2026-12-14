@@ -17,10 +17,9 @@ use App\Planning\Exceptions\PlanningException;
 use App\Planning\MealPlanner;
 use App\Planning\Pick;
 use App\Planning\ShoppingWindow;
-use App\Reminders\AheadOfDinner;
-use App\Reminders\AheadTask;
-use App\Reminders\DueAhead;
 use App\Reminders\NextBlocks;
+use App\Reminders\PrepLines;
+use App\Reminders\PrepReminders;
 use App\Review\NightCard;
 use App\Review\NightCardBuilder;
 use App\Review\Refusal;
@@ -631,13 +630,12 @@ class Plan extends Component
     }
 
     /**
-     * What each night asks to be started ahead (MM-37): a recipe's prep step with a
-     * lead time, said with the day it has to start on, in the dashboard's and the
-     * reminders' words ("Soak the black beans — Start by 6:00 pm on Sun 11 Jan").
-     * AheadOfDinner's rule places it, so the card, the tablet and Slack agree.
+     * What each night asks to be started ahead (MM-37), by the night's id: the lines
+     * App\Reminders\PrepLines makes from PrepReminders::tasksFrom(), the tasks the
+     * dashboard and the Slack prep reminder read, so the three agree.
      *
      * A night that has gone by asks nothing. One more query on a poll, for the
-     * recipes' steps; the nights and their recipes are already loaded.
+     * recipes' steps; the nights, their recipes and freezer meals are already loaded.
      *
      * @return array<int, array<int, string>> the night's id => its lines
      */
@@ -645,25 +643,16 @@ class Plan extends Component
     {
         $plan->nights->loadMissing('recipe.prepSteps');
 
-        $rule = AheadOfDinner::fromSettings();
-        $now = Carbon::now()->toImmutable();
+        $coming = $plan->nights->reject(fn (PlanNight $night) => $night->hasPassed());
+        $byDate = PrepLines::fromSettings()->byNight(
+            PrepReminders::tasksFrom($coming),
+            Carbon::now()->toImmutable(),
+        );
+
         $lines = [];
 
-        foreach ($plan->nights as $night) {
-            if ($night->hasPassed() || $night->selection !== NightSelection::Recipe || $night->recipe === null) {
-                continue;
-            }
-
-            foreach ($night->recipe->prepSteps as $step) {
-                $task = AheadTask::prepStep($night->date, $night->recipe->name, $step->description, $step->lead_time_hours);
-
-                if (! $task->needsStartingAhead()) {
-                    continue;
-                }
-
-                $due = new DueAhead($task, $rule->startBy($task));
-                $lines[(int) $night->getKey()][] = $due->what().' — '.$due->datedStartLabelAt($now);
-            }
+        foreach ($coming as $night) {
+            $lines[(int) $night->getKey()] = $byDate[$night->date->toDateString()] ?? [];
         }
 
         return $lines;
@@ -671,8 +660,9 @@ class Plan extends Component
 
     /**
      * Each night's photo circle, by the night's id: null shows the dish's tinted
-     * icon instead (docs/design.md, "Photos"). Read from the files on disk, not
-     * the database: the recipes are loaded with the nights already.
+     * icon instead (docs/design.md, "Photos"). From each recipe's `photo` key,
+     * loaded with the nights already, so no query; Recipe::photoUrl() also checks
+     * the files are there, so a restore without its photos shows the icon.
      *
      * @return array<int, string|null>
      */

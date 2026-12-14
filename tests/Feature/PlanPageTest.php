@@ -671,7 +671,10 @@ it('shows a dish’s photo in its circle, and the dinner icon when it has none',
 
     $html = Livewire::test(Plan::class)->html();
 
-    expect($html)->toContain('src="/photos/'.$chili->photo.'-small.jpg"')
-        ->toContain('alt="Chili"')
-        ->toContain('aria-label="Quick Pasta: no photo yet"');
+    // Decorative, since the dish's name is printed beside it.
+    preg_match('/<img[^>]*src="\/photos\/'.$chili->photo.'-small.jpg"[^>]*>/', $html, $photo);
+
+    expect($photo[0] ?? '')->toContain('alt=""')
+        ->and($html)->toContain('aria-label="No photo yet"')
+        ->not->toContain('alt="Chili"');
 });

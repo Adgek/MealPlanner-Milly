@@ -115,9 +115,12 @@
                     ])
                 >
                     <div class="flex gap-3 p-3">
-                        {{-- The dish's photo (MM-35), or its tinted icon. --}}
+                        {{--
+                            The dish's photo (MM-35), or its tinted icon. Decorative: the
+                            dish's name is printed beside it, so the photo has no alt.
+                        --}}
                         @if ($card->dishTone() === \App\View\Meaning::Dinner)
-                            <x-recipe-photo :url="$photos[$card->id] ?? null" :alt="$card->dinner" size="56" />
+                            <x-recipe-photo :url="$photos[$card->id] ?? null" alt="" size="56" />
                         @else
                             <x-icon-dot :tone="$card->dishTone()" :icon="$card->dishIcon()" size="56" />
                         @endif
@@ -211,7 +214,7 @@
                                 <x-button tone="plain" shape="cell" words="done" icon="lock" wire:click="unlock({{ $card->id }})">
                                     Unlock<span class="sr-only"> {{ $card->date }}</span>
                                 </x-button>
-                            @else
+                            @elseif ($card->canLock())
                                 <x-button tone="plain" shape="cell" icon="lock-open-variant-outline" wire:click="lock({{ $card->id }})">
                                     Lock<span class="sr-only"> {{ $card->date }}</span>
                                 </x-button>

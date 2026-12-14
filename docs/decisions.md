@@ -3657,8 +3657,11 @@ in [`docs/design.md`](design.md), "Components: what MM-37 added".
   - **What to start ahead.** A recipe's prep step with a lead time is a tinted line with
     its day: "Marinate the beef — Start by 4:00 pm on Mon 14 Dec", "Overdue: it should
     have started by …" once that has gone by. It is AheadOfDinner's rule, the one the
-    dashboard and the Slack prep reminder use, so the three agree
-    (`DueAhead::datedStartLabelAt()`). A night that has gone by shows none. **A freezer
+    dashboard and the Slack prep reminder use, so the three agree: the tasks are
+    `PrepReminders::tasksFrom()`'s, and **`App\Reminders\PrepLines`** (a plain class,
+    unit-tested in `tests/Unit/Reminders/PrepLinesTest.php`) keeps the recipe steps with
+    a lead time and words them with `DueAhead::datedStartLabelAt()`. A night that has
+    gone by shows none. **A freezer
     meal's thaw is not on the card** (only the prep steps were asked for); it stays on
     the dashboard and in the prep reminder. One more query per poll (the recipes' steps),
     still inside `PlanPageProjectsTest`'s 20.
@@ -3689,6 +3692,8 @@ in [`docs/design.md`](design.md), "Components: what MM-37 added".
   a 56 px row around every checkbox, the row of three with Re-roll last, and the greyed
   Re-roll on a locked night. `PlanPageTest` reads the cook and the time as two chips and
   the aisles by `data-grocery-section`, and pins the badges, the prep line, the split
-  line and the photo. Unit tests pin the card's colours (`NightCardTest`), "to buy"
-  (`GroceryMergeTest`), the dated start (`AheadOfDinnerTest`) and the split left out
-  (`PickTest`).
+  line and the photo (decorative, `alt=""`: the dish's name is printed beside it).
+  Unit tests pin the card's colours (`NightCardTest`), "to buy" (`GroceryMergeTest`),
+  the dated start (`AheadOfDinnerTest`), the card's prep lines (`PrepLinesTest`) and the
+  split left out (`PickTest`). `ThemeTest` pins `x-segmented`'s `aria-current` (as a
+  nav) and `aria-pressed` (as a group), and `x-button`'s `words` and `shape="cell"`.

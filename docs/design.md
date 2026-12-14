@@ -257,7 +257,7 @@ night's cook their role colour. An unknown tone shows as `plain` grey, not an er
 | `x-chip` | A small tinted pill; `dot` for the colour's dot, `:icon="false"` for none; `size` xs (default) / sm / lg | `<x-chip tone="done" icon="lock">Locked</x-chip>` |
 | `x-section-title` | Icon plus a soft heading above a group | `<x-section-title icon="calendar-week">The nights</x-section-title>` |
 | `x-notice` | A line the page says: tint, icon, words in ink; `compact` under a field | `<x-notice tone="warn" role="alert">Nothing was saved.</x-notice>` |
-| `x-button` | `primary`, `secondary`, `plain`, `danger`; `icon`; `as="a"`; `:block="false"` | `<x-button tone="primary" icon="plus">Add</x-button>` |
+| `x-button` | `primary`, `secondary`, `plain`, `danger`; `icon`; `as="a"`; `:block="false"`; `shape="cell"` fills a cell of a card's own button row, 48 px (MM-37); `words="primary"`, `"done"` or `"warn"` writes a `plain` button's words in that word colour, anything else stays soft ink (MM-37) | `<x-button tone="primary" icon="plus">Add</x-button>`, `<x-button tone="plain" shape="cell" words="primary" icon="dice-5-outline">Re-roll</x-button>` |
 | `x-action-bar` | The sticky dark bar above the tab bar; `icon`, `message` slot, buttons in the slot | the plan page's list bar |
 | `x-save-bar` | A form's Save, in an `x-action-bar` | `<x-save-bar label="Save settings" />` |
 | `x-confirm-panel` | The inline "are you sure?"; `tone` warn (default, a remove) or done | `<x-confirm-panel :title="…" tone="done">` |
@@ -267,7 +267,7 @@ night's cook their role colour. An unknown tone shows as `plain` grey, not an er
 | `x-form.*` | `input`, `select`, `textarea`, `checkbox`, `error`, `notices`, restyled; contracts unchanged | as before (MM-4) |
 | `x-recipe-photo` | A dish's photo (MM-35): a circle (`size` 36 / 40 / 48 / 56, the small square file) or `size="card"` (4:3, the large file). No photo: an `x-icon-dot` in dinner for a circle, a dinner-tinted 4:3 tile with the fork and knife for the card. `url` is `Recipe::photoUrl()` / `photoUrl('large')`, null when there is none | `<x-recipe-photo :url="$recipe->photoUrl()" :alt="$recipe->name" />`, `<x-recipe-photo size="card" :url="$recipe->photoUrl('large')" :alt="$recipe->name" />` |
 | `x-navigation` | The tab bar on a phone, the row in the app bar from `sm` | in `layouts/app.blade.php` |
-| `x-segmented` | The segmented control (MM-37): two or three round options in a card-coloured pill, the current one basil. `label`; `as="nav"` when the options switch what the page shows (the current one gets `aria-current`), otherwise a labelled group; `columns` 2 / 3. Options are `x-segmented.option`: `current`, a `detail` slot for a smaller second line, at least 44 px | `<x-segmented label="Shopping window" as="nav"><x-segmented.option :current="$open" wire:click="show('…')">Next shop<x-slot:detail>Mon 12 Jan to Wed 14 Jan</x-slot:detail></x-segmented.option>…</x-segmented>` |
+| `x-segmented` | The segmented control (MM-37): two or three round options in a card-coloured pill, the current one basil. `label`; `as="nav"` when the options switch what the page shows (the current one gets `aria-current`), otherwise a labelled `role="group"` whose options each say `aria-pressed` true or false; `columns` 2 / 3. Options are `x-segmented.option`: `current`, a `detail` slot for a smaller second line, at least 44 px | `<x-segmented label="Shopping window" as="nav"><x-segmented.option :current="$open" wire:click="show('…')">Next shop<x-slot:detail>Mon 12 Jan to Wed 14 Jan</x-slot:detail></x-segmented.option>…</x-segmented>` |
 
 Notes from building them:
 
@@ -313,9 +313,9 @@ Notes from building them:
 - **`x-button shape="cell"`**: one button of a card's own row, filling its grid cell,
   48 px tall, with tile corners instead of a pill. `/plan`'s Lock · Change · Re-roll is
   `<div class="grid grid-cols-3 gap-1 border-t p-1">` with three of them.
-- **`x-button words="primary|done"`** writes a `plain` button's words (and icon) in one
-  of the colours words may have: Re-roll in basil, Unlock in done green, as in the
-  mockup. Anything else stays soft ink. A greyed-out button is the `disabled` attribute
+- **`x-button words="primary|done|warn"`** writes a `plain` button's words (and icon)
+  in one of the three colours words may have: Re-roll in basil, Unlock in done green,
+  as in the mockup. Any other value is ignored and the words stay soft ink. A greyed-out button is the `disabled` attribute
   (Re-roll on a locked night), which `x-button` already fades.
 - **What a night looks like comes from `App\Review\NightCard`**: `cookTone()` /
   `cookIcon()` (the role's colour; nobody is grey with `account-off-outline`),

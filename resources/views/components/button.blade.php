@@ -18,9 +18,10 @@
 
     `shape="cell"` (MM-37) is one button of a card's own row (Lock · Change ·
     Re-roll): it fills its cell of the row's grid, 48px tall, with tile corners
-    rather than a pill. `words` writes a plain button's words in one of the three
-    meanings that may be written in colour, `primary` or `done` (docs/design.md,
-    "Words in colour"): Re-roll in basil, Unlock in done green.
+    rather than a pill. `words` writes a plain button's words (and icon) in one of
+    the three meanings that may be written in colour (docs/design.md, "Words in
+    colour"): `primary` (Re-roll in basil), `done` (Unlock in done green) or `warn`.
+    Any other value is ignored, and the words stay soft ink.
 --}}
 @props([
     'tone' => 'secondary',
@@ -38,7 +39,9 @@
             .'dark:border-night-line dark:bg-night-card dark:text-night-ink dark:hover:bg-night-page dark:active:bg-night-page',
         'plain' => 'border-transparent bg-transparent font-semibold hover:bg-ink/5 active:bg-ink/10 '
             .'dark:hover:bg-night-ink/10 dark:active:bg-night-ink/15 '
-            .($words === null ? 'text-ink-soft dark:text-night-soft' : \App\View\Meaning::of($words)->words()),
+            .(in_array($words, ['primary', 'done', 'warn'], true)
+                ? \App\View\Meaning::of($words)->words()
+                : 'text-ink-soft dark:text-night-soft'),
         'danger' => 'border-warn/40 bg-card font-semibold text-warn-deep hover:bg-warn/10 active:bg-warn/15 dark:bg-night-card dark:text-night-warn',
     ];
 

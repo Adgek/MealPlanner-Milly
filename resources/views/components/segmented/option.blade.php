@@ -8,7 +8,12 @@
     "Words in colour"). The detail is the one exception to "never smaller": 12px
     semibold, still 4.54:1, because two windows' dates do not fit side by side on a
     390px phone at 14px. Narrower than that, it wraps in balanced halves.
+
+    Inside `as="nav"` the current option is `aria-current="true"` (it is the view on
+    screen); inside the default group each option says `aria-pressed`, true or false.
 --}}
+@aware(['as' => 'div'])
+
 @props([
     'current' => false,
     'detail' => null,
@@ -20,7 +25,11 @@
 
 <button
     type="button"
-    @if ($current) aria-current="true" @endif
+    @if ($as === 'nav')
+        @if ($current) aria-current="true" @endif
+    @else
+        aria-pressed="{{ $current ? 'true' : 'false' }}"
+    @endif
     {{ $attributes->class([
         'flex min-h-11 flex-col items-center justify-center rounded-full px-2 py-1 text-center text-sm leading-tight transition',
         'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',

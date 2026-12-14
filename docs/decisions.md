@@ -949,7 +949,10 @@ rather than a condition in a template (AGENTS.md).
   about the ticks — it is LAN-only (MM-1), so this is a few requests on the home
   network. **Re-roll sits apart from the controls beside it**, last and 16px
   below them: it is the one control that changes what is for dinner, it has no
-  undo, and on a phone the buttons stack where a thumb can miss.
+  undo, and on a phone the buttons stack where a thumb can miss. *(Changed in
+  MM-37, by the household's choice of mockup in MM-30: Lock · Change · Re-roll are
+  one row of three 48 px cells, Re-roll at the far end from Lock. See "What MM-37
+  added".)*
   `PhoneLayoutTest` pins all of that in the markup, which is not the same as
   having looked at it: **somebody still has to open it on a real phone, with two
   of them, before this is trusted at the fridge.**
@@ -3624,6 +3627,76 @@ shows it so far; the dashboard (MM-36) and the phone pages (MM-37, MM-38) put it
   downloaded while the form is wrong, the route), and in `BackupCommandTest` the photos
   in the backup, the copy and the pruning, a failed dump, and `milly:restore-photos`. All
   pictures are drawn in the tests; none is committed.
+
+## What MM-37 added (`/plan` and the grocery list in the new look)
+
+`/plan` rearranged into MM-30's "Smart home tiles" on a phone, built from MM-34's parts
+and MM-35's photos. Every behaviour of MM-8, MM-19, MM-20, MM-23 and MM-24 is unchanged:
+the same methods, the same sentences, the same refusals. The demo note with the
+pictures, day and evening, is [`docs/demos/MM-37.md`](demos/MM-37.md); the new parts are
+in [`docs/design.md`](design.md), "Components: what MM-37 added".
+
+- **The two shops are a segmented control** (`x-segmented`, a shared component MM-38
+  may reuse), still a `<nav aria-label="Shopping window">` with the shown one
+  `aria-current`. Each option is the name over the nights ("Next shop" / "Mon 14 Dec
+  to Wed 16 Dec"), read as "Next shop: Mon 14 Dec to Wed 16 Dec", the words it had.
+- **A badge row** above the nights: "Shop Sun 13 Dec, 10:00 am", "16 to buy" and "2
+  projects". **"To buy" is the store sections' lines not yet crossed off**
+  (`GroceryList::toBuyCount()`), so it counts down as the list is ticked; the pantry
+  basics are "look, don't buy" and never count. So it differs from the bar's "0 of 29
+  crossed off", which counts every line. The projects badge shows only when the window
+  has a prep block ("No projects" when it is empty).
+- **One card per night**, with the dish's photo (`x-recipe-photo`, 56 px; a freezer
+  meal, a night off and "Nothing fits" keep a tinted icon), the day, the dish, and the
+  cook and the time as **two chips** in place of MM-8's "Together · 30-min workhorse"
+  line: the cook in their role's colour, the time grey (dinner orange for a project, a
+  lightning bolt for 15-minute chaos), with the same words, the capped time included.
+  "Cooked", "Locked", "Just this date" and "Out of the vault" are chips too
+  (`NightCard::chips()`, the same words as `badges()`).
+- **Two things are new on the card, both asked for by the ticket:**
+  - **What to start ahead.** A recipe's prep step with a lead time is a tinted line with
+    its day: "Marinate the beef — Start by 4:00 pm on Mon 14 Dec", "Overdue: it should
+    have started by …" once that has gone by. It is AheadOfDinner's rule, the one the
+    dashboard and the Slack prep reminder use, so the three agree: the tasks are
+    `PrepReminders::tasksFrom()`'s, and **`App\Reminders\PrepLines`** (a plain class,
+    unit-tested in `tests/Unit/Reminders/PrepLinesTest.php`) keeps the recipe steps with
+    a lead time and words them with `DueAhead::datedStartLabelAt()`. A night that has
+    gone by shows none. **A freezer
+    meal's thaw is not on the card** (only the prep steps were asked for); it stays on
+    the dashboard and in the prep reminder. One more query per poll (the recipes' steps),
+    still inside `PlanPageProjectsTest`'s 20.
+  - **The raw split on its own line.** The split note used to be inside the planner's
+    words. `NightCard` now carries it apart (`splitNote`) and the rest of those words
+    without it (`plannerNote`, from `Pick::explain($label, withSplit: false)`), so the
+    page prints it once, on a tinted line with the split icon. `explanation` is unchanged,
+    so the Slack post, the reminders, the dashboard and `milly:plan` read as before.
+- **Lock · Change · Re-roll are one row of three labelled 48 px buttons**
+  (`x-button tone="plain" shape="cell"`), replacing MM-8's stacked buttons with Re-roll
+  16 px below. The household chose this row in MM-30's mockup. Re-roll is still last, at
+  the far end of the row from Lock; on a locked night it is **shown greyed out
+  (`disabled`, no `wire:click`)** instead of left out, so the row keeps its shape and the
+  "Locked" chip beside it says why. A screen reader hears "Re-roll Mon 14 Dec: unlock
+  it first". "Change this night" is **"Change"** on screen (the mockup's word) and
+  still "Change this night: Mon 14 Dec" to a screen reader; "Done" closes the panel as
+  before. The change panel, its fields and its words are as they were, now inside the
+  card under the row.
+- **The grocery list:** one card per store section (and the "check you have" section),
+  each row the whole tap target at **56 px with a 28 px box**, up from 44 and 24. A
+  crossed-off row is tinted done green with its words struck through in soft ink and a
+  green check. The keys, the two actions (tick / untick) and the sticky "0 of 28 crossed
+  off · Go to the list" bar are MM-8's.
+- **The prep block and the freezer stash** follow the same parts (section titles with
+  icons, project cards with a prep icon circle, the stash as one card of rows); their
+  words and the "Done" confirm are unchanged.
+- **Tests:** `PhoneLayoutTest` now asks for a 44 or 48 px target on every plan button,
+  a 56 px row around every checkbox, the row of three with Re-roll last, and the greyed
+  Re-roll on a locked night. `PlanPageTest` reads the cook and the time as two chips and
+  the aisles by `data-grocery-section`, and pins the badges, the prep line, the split
+  line and the photo (decorative, `alt=""`: the dish's name is printed beside it).
+  Unit tests pin the card's colours (`NightCardTest`), "to buy" (`GroceryMergeTest`),
+  the dated start (`AheadOfDinnerTest`), the card's prep lines (`PrepLinesTest`) and the
+  split left out (`PickTest`). `ThemeTest` pins `x-segmented`'s `aria-current` (as a
+  nav) and `aria-pressed` (as a group), and `x-button`'s `words` and `shape="cell"`.
 
 ## What MM-36 added (the kitchen dashboard in the new look)
 

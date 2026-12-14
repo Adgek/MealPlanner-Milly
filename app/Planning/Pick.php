@@ -261,11 +261,14 @@ final class Pick
      * because getting it wrong is invisible — the enum's own label happens to read
      * fine ("Partner") right up until somebody types their name in Settings.
      *
+     * `$withSplit: false` leaves the raw-split note out, for a page that shows it
+     * on a line of its own (`/plan` since MM-37); everything else is the same.
+     *
      * @param  Closure(CookAssignment): string  $cookLabel  pass HouseholdSettings::cookLabel(...)
      */
-    public function explain(Closure $cookLabel): ?string
+    public function explain(Closure $cookLabel, bool $withSplit = true): ?string
     {
-        $parts = array_filter([$this->note, $this->splitNote, $this->reason?->render($cookLabel)]);
+        $parts = array_filter([$this->note, $withSplit ? $this->splitNote : null, $this->reason?->render($cookLabel)]);
 
         return $parts === [] ? null : implode(' ', $parts);
     }

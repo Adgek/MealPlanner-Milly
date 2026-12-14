@@ -142,9 +142,9 @@ it('shows tonight the way the plan page does: dinner, cook and time, the kid off
         ->toContain('Quick Pasta Milly Cooking 15-min chaos (capped from 60-min+ project) Time to cook')
         ->toContain('Kids: Plain pasta with butter, sauce on the side.');
 
-    // And /plan says the same about the same night.
+    // And /plan says the same about the same night, as two chips since MM-37.
     Livewire::test(PlanPage::class)
-        ->assertSee('Milly · 15-min chaos (capped from 60-min+ project)')
+        ->assertSeeInOrder(['Milly', '15-min chaos (capped from 60-min+ project)'])
         ->assertSee('Plain pasta with butter, sauce on the side.');
 });
 

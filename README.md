@@ -63,9 +63,9 @@ Working today:
   a recipe site going away never breaks it. Replace it or remove it the same way. A file
   or link it can't use (a HEIC, a PDF, an icon, over 20 MB, a site that turns Milly away)
   is refused in a sentence. The photos are in the nightly backup and come back with a
-  restore. The edit page, `/plan` (MM-37) and the vault's rows (MM-38; a row without
-  one says "Add a photo") show them; the dashboard is MM-36. Not yet tried with a real
-  phone's camera.
+  restore. The edit page, the kitchen dashboard (MM-36), `/plan` (MM-37) and the vault's
+  rows (MM-38; a row without one says "Add a photo") show them. Not yet tried with a
+  real phone's camera.
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
   they have, narrowing a solo night (and printing the time it narrowed it to), holding
@@ -109,11 +109,14 @@ Working today:
   `--resend`. The link opens on home wifi, not on mobile data. Nothing has
   been posted to a real channel yet: that check is the household's (see
   [Slack](#the-shopping-day-post-slack)).
-- **The kitchen dashboard** for the tablet by the fridge (`/dashboard`, MM-14): tonight's
-  dinner, who is cooking and how the kids get fed, in letters you can read across the
-  room; the rest of the week, with the shops marked; what to prep or thaw today and
-  tomorrow ("Soak the beans — start by 6:00 pm, for Chili tomorrow"); the next shop and
-  prep block; the projects on that prep block, done or not, and the freezer stash. Nothing to tap and nothing
+- **The kitchen dashboard** for the tablet by the fridge (`/dashboard`, MM-14, in the new
+  look since MM-36): along the top the date, the clock and badges for the next shop
+  ("Shop in 19 min" on the day), the prep block and the freezer ("Freezer 5 · 1 low");
+  tonight's dinner with its photo, who is cooking, the time, a split bulk pack and how
+  the kids get fed, in letters you can read across the room; today's jobs as tiles in the
+  order they are due — the shop, what to prep or thaw ("Soak the beans — start by
+  6:00 pm, for Chili tomorrow"), the prep block and its projects — then tomorrow's; and
+  the week along the bottom, a photo per night and the next shop. Nothing to tap and nothing
   to sign in to: it redraws itself every 30 seconds, rolls over to the new day at
   midnight, and reloads itself if the app was down — and says "Last updated …" when it
   has not been able to reach the app for a while (MM-27). The frozen half of a split pack
@@ -150,10 +153,10 @@ Not here yet: the packaged recipe agent (MM-32), which turns a YouTube video as 
 as a web page into a recipe file. Until then, the instructions on `/recipes/file-format`
 pasted into a Claude project do the web-page half.
 
-Also not here yet: **the rest of the new look.** MM-34 laid the theme and the shared
-parts, `/plan` is rearranged (MM-37, above), and so are Recipes, Kitchen, Kid foods,
-Settings and the editors (MM-38, above); still to come is the dashboard with today's
-jobs as tiles (MM-36). The whole
+**The new look is on every page now.** MM-34 laid the theme and the shared parts; the
+dashboard (MM-36), `/plan` (MM-37, above) and Recipes, Kitchen, Kid foods, Settings and
+the editors (MM-38, above) are rearranged. Still for a person: the real phones and the
+kitchen tablet. The whole
 direction is in [`docs/design.md`](docs/design.md), with mockups to open in a browser in
 [`docs/design/mockups/`](docs/design/mockups/).
 
@@ -737,9 +740,10 @@ locked, given a dinner by hand, handed to a different cook for that date only or
 marked a night off; a night that has gone by is read-only. It refreshes itself
 every ten seconds, so the other phone's ticks arrive without a reload.
 
-**`/dashboard` is the page the tablet keeps open** (MM-14). Tonight, the rest of the
-week, the prep and thaws due today and tomorrow, the next shop and prep block, the
-projects that are due and the freezer stash, sized for a 1280×800 landscape screen
+**`/dashboard` is the page the tablet keeps open** (MM-14, MM-36). Tonight with its
+photo, today's and tomorrow's jobs as tiles (the shop, prep and thaws, the prep block
+and its projects), the week as a photo strip, and badges for the next shop, the prep
+block and the freezer, sized for a 1280×800 landscape screen
 read from across the room. It has nothing to tap, redraws itself every 30 seconds,
 and reloads itself once the app answers again after an outage. On the tablet: open
 `http://<the home machine>:<APP_PORT>/dashboard`, switch the browser to full screen or

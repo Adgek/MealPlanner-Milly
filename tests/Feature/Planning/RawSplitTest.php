@@ -343,28 +343,31 @@ it('costs the dashboard a fixed number of questions for the split notes, however
 
 it('shows on the tablet the evening before that the frozen half comes out of the freezer', function () {
     // MM-27, from MM-13's "Known and accepted": the note said "Thaw it the night
-    // before", but only on Wednesday itself. Now Tuesday's "Prep today" says it.
+    // before", but only on Wednesday itself. Now Tuesday's "Today" column says it.
     aPlannedWindowOf(aSplitDinner('Beef Bulgogi'), aSplitDinner('Lentil soup', beef: false), aSplitDinner('White Boy Tacos'));
 
     theKitchenClockSays('2026-01-12 09:00');
 
     Livewire::test(KitchenDashboard::class)
         ->assertSeeInOrder([
-            'Nothing to prep or thaw today.',
-            'Prep tomorrow',
+            // Monday: only tonight's prep block is due today. Anchored on the columns'
+            // headings, since "Today" and "Tomorrow" are in the badges too.
+            'id="today"',
+            'Prep block 8:00–9:00 pm',
+            'id="tomorrow"',
             'Ground beef: move the frozen half from the freezer to the fridge',
             'Start by 6:00 pm · for White Boy Tacos on Wed 14 Jan',
-        ]);
+        ], false);
 
     theKitchenClockSays('2026-01-13 09:00');
 
     Livewire::test(KitchenDashboard::class)
         ->assertSeeInOrder([
-            'Prep today',
+            'id="today"',
             'Ground beef: move the frozen half from the freezer to the fridge',
             'Start by 6:00 pm · for White Boy Tacos tomorrow',
-            'Prep tomorrow',
-        ]);
+            'id="tomorrow"',
+        ], false);
 });
 
 /*
@@ -523,10 +526,11 @@ it('freezes the half at the shop when the tacos are the night after the last raw
 
     Livewire::test(KitchenDashboard::class)
         ->assertSeeInOrder([
-            'Prep today',
+            'id="today"',
             'Ground beef: move the frozen half from the freezer to the fridge',
             'Start by 6:00 pm · for White Boy Tacos tomorrow',
-        ]);
+            'id="tomorrow"',
+        ], false);
 });
 
 it('says the same about a split whatever day it is read', function () {

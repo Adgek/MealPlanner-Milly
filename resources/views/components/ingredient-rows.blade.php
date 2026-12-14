@@ -7,8 +7,9 @@
     apart — which matters, because the grocery list merges what they produce into
     one table.
 
-    One bordered block per ingredient, full-width controls, and the amount and
-    unit side by side because they are read as one thing.
+    One tinted block per ingredient (MM-38: the page's grey inside the card), with
+    full-width controls, and the amount and unit side by side because they are read
+    as one thing.
 --}}
 @props([
     'ingredients' => [],
@@ -26,7 +27,7 @@
 </datalist>
 
 @forelse ($ingredients as $index => $ingredient)
-    <div wire:key="ingredient-{{ $index }}" class="rounded-tile border border-line dark:border-night-line p-3">
+    <div wire:key="ingredient-{{ $index }}" class="rounded-tile bg-page p-3 dark:bg-night-page">
         <x-form.input
             field="ingredients.{{ $index }}.name"
             label="Ingredient"
@@ -74,14 +75,14 @@
             />
         </div>
 
-        <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div class="mt-2 flex items-center justify-between gap-2">
             <x-form.checkbox
                 field="ingredients.{{ $index }}.pantry_basic"
                 label="Something we probably already have"
                 :checked="(bool) ($ingredient['pantry_basic'] ?? false)"
             />
 
-            <x-button tone="danger" wire:click="removeIngredient({{ $index }})" :block="false">
+            <x-button tone="danger" icon="close" wire:click="removeIngredient({{ $index }})" :block="false">
                 Remove<span class="sr-only"> ingredient {{ $index + 1 }}</span>
             </x-button>
         </div>
@@ -90,4 +91,4 @@
     <x-empty-state>{{ $empty }}</x-empty-state>
 @endforelse
 
-<x-button wire:click="addIngredient">Add an ingredient</x-button>
+<x-button icon="plus" wire:click="addIngredient">Add an ingredient</x-button>

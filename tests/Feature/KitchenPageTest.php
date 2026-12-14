@@ -3,6 +3,7 @@
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
 use App\Livewire\Kitchen;
+use App\Livewire\ProjectEditor;
 use App\Models\FreezerItem;
 use App\Models\Ingredient;
 use App\Models\KitchenProject;
@@ -437,10 +438,30 @@ it('says what removing a project takes with it', function () {
         'name' => 'Big batch minestrone',
     ]);
 
-    Livewire::test(Kitchen::class)
-        ->call('confirmRemoveProject', $project->id)
+    // In the project's editor since MM-38, not on the kitchen's row.
+    Livewire::test(ProjectEditor::class, ['project' => $project])
+        ->call('confirmRemove')
+        ->assertSee('Remove Big batch minestrone?')
         ->assertSee('Its 2 ingredients go with it')
         ->assertSee('Nothing will top up Frozen minestrone any more');
+});
+
+it('keeps Remove off the kitchen’s project rows: the row is the way into its editor', function () {
+    $project = KitchenProject::factory()->create(['name' => 'Fresh hummus']);
+
+    Livewire::test(Kitchen::class)
+        ->assertDontSee('confirmRemoveProject')
+        ->assertSeeHtml('href="'.route('kitchen.projects.edit', $project).'"');
+
+    Livewire::test(ProjectEditor::class, ['project' => $project])
+        ->assertSeeHtml('wire:click="confirmRemove"')
+        ->call('confirmRemove')
+        ->assertSet('removing', true)
+        ->call('cancelRemove')
+        ->assertSet('removing', false)
+        ->assertDontSee('Remove Fresh hummus?');
+
+    expect(KitchenProject::query()->count())->toBe(1);
 });
 
 it('removes a project and its ingredients, leaving the freezer count alone', function () {
@@ -449,11 +470,13 @@ it('removes a project and its ingredients, leaving the freezer count alone', fun
         'name' => 'Big batch minestrone',
     ]);
 
-    Livewire::test(Kitchen::class)
-        ->call('confirmRemoveProject', $project->id)
-        ->call('removeProject', $project->id)
-        ->assertSee('Big batch minestrone is removed.')
-        ->assertSet('removingProject', null);
+    Livewire::test(ProjectEditor::class, ['project' => $project])
+        ->call('confirmRemove')
+        ->call('remove')
+        ->assertSet('removing', false)
+        ->assertRedirect(route('kitchen'));
+
+    $this->get(route('kitchen'))->assertSee('Big batch minestrone is removed.');
 
     expect(KitchenProject::query()->count())->toBe(0)
         // Ingredients are polymorphic, so the model event has to have fired.
@@ -506,14 +529,69 @@ it('says plainly that removing a project takes its record of being made with it 
     $next = Plan::factory()->window('2026-01-11')->create();
     PlanProject::factory()->for($next)->create(['kitchen_project_id' => $project->id, 'prep_date' => '2026-01-12']);
 
-    Livewire::test(Kitchen::class)
-        ->call('confirmRemoveProject', $project->id)
+    Livewire::test(ProjectEditor::class, ['project' => $project])
+        ->call('confirmRemove')
         ->assertSee('It comes off the prep block on Mon 12 Jan, and its ingredients off that shop’s list.')
         ->assertSee('The record that it was made on Mon 5 Jan goes with it. The portions it made stay counted.')
-        ->call('removeProject', $project->id);
+        ->call('remove');
 
     expect(PlanProject::count())->toBe(0)
         ->and($soup->fresh()->portions_left)->toBe(4);
 
     Carbon::setTestNow();
+});
+
+/*
+|--------------------------------------------------------------------------
+| The stash as list rows (MM-38)
+|--------------------------------------------------------------------------
+|
+| Each freezer meal is a row that opens in place to its fields and its Remove.
+| Open or folded, its fields are on the page and the one save takes them all.
+|
+*/
+
+it('folds a saved stash row to its line, and opens it to its fields and Remove', function () {
+    $soup = FreezerItem::factory()->portions(3)->create(['name' => 'Frozen minestrone']);
+
+    $page = Livewire::test(Kitchen::class)
+        ->assertSeeHtml('aria-expanded="false"')
+        ->assertSee('3 portions');
+
+    expect($page->instance()->isOpen(0, $page->get('rows')[0]))->toBeFalse();
+
+    $page->call('toggleRow', $soup->id)
+        ->assertSet('open', [$soup->id])
+        ->assertSeeHtml('aria-expanded="true"')
+        ->assertSeeHtml('wire:click="confirmRemove('.$soup->id.')"')
+        ->call('toggleRow', $soup->id)
+        ->assertSet('open', []);
+});
+
+it('saves a folded row’s count with the rest', function () {
+    $soup = FreezerItem::factory()->portions(3)->create(['name' => 'Frozen minestrone']);
+
+    Livewire::test(Kitchen::class)
+        ->set('rows.0.portions_left', '5')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($soup->fresh()->portions_left)->toBe(5);
+});
+
+it('opens a row with a problem, so the message is never folded away', function () {
+    FreezerItem::factory()->create(['name' => 'Frozen minestrone']);
+
+    $page = Livewire::test(Kitchen::class)
+        ->set('rows.0.name', '')
+        ->call('save')
+        ->assertSee('Name the freezer meal, or remove the row.');
+
+    expect($page->instance()->isOpen(0, $page->get('rows')[0]))->toBeTrue();
+});
+
+it('keeps a new stash row open: it has nothing to fold to yet', function () {
+    $page = Livewire::test(Kitchen::class)->call('addRow');
+
+    expect($page->instance()->isOpen(0, $page->get('rows')[0]))->toBeTrue();
 });

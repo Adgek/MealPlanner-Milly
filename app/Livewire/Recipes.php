@@ -2,44 +2,58 @@
 
 namespace App\Livewire;
 
+use App\Models\BulkIngredient;
 use App\Models\Recipe;
-use App\Review\Refusal;
 use App\Settings\HouseholdSettings;
-use App\Vault\MealUsage;
 use App\Vault\Retirement;
+use App\Vault\VaultFilter;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\View\View;
-use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
-use Throwable;
 
 /**
- * The recipe vault (MM-15): what is in it, and the way in and out.
+ * The recipe vault (MM-15): what is in it, and the way in.
  *
  * Editing a recipe happens on its own page (RecipeEditor), because a recipe is
- * every field in AppPlan.md's list plus two repeaters. This page is the list,
- * and the one place removing a recipe is possible — which is the part that needs
- * care, not the list.
+ * every field in AppPlan.md's list plus two repeaters. This page is the list: one
+ * row per recipe, the whole row the way into its editor (MM-38).
  *
- * Removing is never a plain delete. App\Vault\Retirement retires the recipe and
- * repairs the plan; App\Vault\MealUsage says, before the household presses
- * anything, exactly what still points at it. See docs/decisions.md.
+ * Removing a recipe is in its editor now, behind the same confirm panel (MM-38):
+ * App\Vault\Retirement retires it and repairs the plan, App\Vault\MealUsage says
+ * first what still points at it (docs/decisions.md). What stays here is bringing
+ * one back from "Out of the vault", which only ever adds to what the picker can
+ * choose.
+ *
+ * The search field and the chips narrow the list on the page (MM-38). The rules
+ * are App\Vault\VaultFilter's; they are kept in the address, so the browser's Back
+ * from a recipe lands on the same list.
  */
 #[Title('Recipes')]
 class Recipes extends Component
 {
     /**
-     * The recipe the household is being asked about, if any. An id rather than a
-     * model, so nothing is carried between requests but the question.
-     */
-    public ?int $removing = null;
-
-    /**
      * What the last action did, in a sentence. Replaced by each action, and
      * seeded from the flash a redirect from the editor leaves behind.
      */
     public ?string $status = null;
+
+    /** Words to find in a recipe's name or its bulk packs. */
+    #[Url(as: 'q', except: '')]
+    public string $search = '';
+
+    /** A cook's chip, "me" or "partner", or "" for none. */
+    #[Url(except: '')]
+    public string $cook = '';
+
+    /** The 15 min chip. */
+    #[Url(except: false)]
+    public bool $quick = false;
+
+    /** The "splits a bulk pack" chip. */
+    #[Url(except: false)]
+    public bool $splits = false;
 
     public function mount(): void
     {
@@ -47,43 +61,32 @@ class Recipes extends Component
     }
 
     /**
-     * Open the question: what removing this recipe would touch.
+     * Choose a cook's chip, or put it down again. One cook at a time.
      */
-    public function confirmRemove(int $recipe): void
+    public function chooseCook(string $cook): void
     {
-        $this->removing = $recipe;
-        $this->status = null;
+        $this->cook = $this->cook === $cook ? '' : $cook;
     }
 
-    public function cancelRemove(): void
+    public function toggleQuick(): void
     {
-        $this->removing = null;
+        $this->quick = ! $this->quick;
+    }
+
+    public function toggleSplits(): void
+    {
+        $this->splits = ! $this->splits;
     }
 
     /**
-     * Take it out of the vault, and tell the household what that did to the plan.
+     * The "All" chip: every recipe in the vault again.
      */
-    public function retire(int $recipe): void
+    public function showAll(): void
     {
-        $model = Recipe::query()->find($recipe);
-
-        if ($model === null) {
-            $this->done('That recipe is already gone.');
-
-            return;
-        }
-
-        try {
-            $removal = (new Retirement)->retire($model);
-        } catch (Throwable $failure) {
-            // Nothing was removed (the change is rolled back), so the recipe stays
-            // in the vault and the page says why (MM-24 review).
-            $this->done(Refusal::of($failure) ?? throw $failure);
-
-            return;
-        }
-
-        $this->done($removal->describe());
+        $this->search = '';
+        $this->cook = '';
+        $this->quick = false;
+        $this->splits = false;
     }
 
     public function bringBack(int $recipe): void
@@ -91,49 +94,14 @@ class Recipes extends Component
         $model = Recipe::query()->find($recipe);
 
         if ($model === null) {
-            $this->done('That recipe is already gone.');
+            $this->status = 'That recipe is already gone.';
 
             return;
         }
 
         (new Retirement)->bringBack($model);
 
-        $this->done($model->name.' is back in the vault, and the picker can choose it again.');
-    }
-
-    /**
-     * Delete the row itself, which is only possible while nothing points at it.
-     *
-     * Checked here as well as in the panel: a page left open while the plan moved
-     * on would otherwise offer a button that quietly destroys history.
-     */
-    public function deleteForGood(int $recipe): void
-    {
-        $model = Recipe::query()->find($recipe);
-
-        if ($model === null) {
-            $this->done('That recipe is already gone.');
-
-            return;
-        }
-
-        $name = $model->name;
-        $why = MealUsage::of($model)->whyItCannotBeDeleted();
-
-        if (! (new Retirement)->deleteForGood($model)) {
-            // Nothing is written: the household asked for the destructive one,
-            // and quietly doing the safe one instead would be a different answer
-            // to the question they asked.
-            $this->done(sprintf(
-                '%s was kept. %s Take it out of the vault instead.',
-                $name,
-                (string) $why,
-            ));
-
-            return;
-        }
-
-        $this->done($name.' is deleted.');
+        $this->status = $model->name.' is back in the vault, and the picker can choose it again.';
     }
 
     /**
@@ -148,27 +116,38 @@ class Recipes extends Component
     }
 
     /**
-     * What still points at the recipe in question.
+     * The cooks' chips, under the household's names.
      *
-     * Computed, so the panel can ask it more than once in a render without
-     * repeating the queries.
+     * @return array<string, string>
      */
-    #[Computed]
-    public function usage(): ?MealUsage
+    public function cookChips(): array
     {
-        $recipe = $this->removing === null ? null : Recipe::query()->find($this->removing);
+        $chips = [];
 
-        return $recipe === null ? null : MealUsage::of($recipe);
+        foreach (VaultFilter::COOKS as $cook) {
+            $chips[$cook->value] = HouseholdSettings::cookableByLabel($cook).' can cook';
+        }
+
+        return $chips;
     }
 
     public function render(): View
     {
         $vault = $this->recipes(retired: false);
         $waiting = $vault->filter(fn (Recipe $recipe): bool => $recipe->isWaitingToBeChecked())->count();
+        $filter = VaultFilter::from($this->search, $this->cook, $this->quick, $this->splits);
 
         return view('livewire.recipes', [
             'vault' => $vault,
+            'shown' => $vault->filter(fn (Recipe $recipe): bool => $filter->matches(
+                $recipe->name,
+                $recipe->cookable_by,
+                $recipe->effort_tier,
+                $recipe->bulkIngredients->pluck('name')->all(),
+            )),
+            'filter' => $filter,
             'retired' => $this->recipes(retired: true),
+            'bulkPackCount' => BulkIngredient::query()->count(),
             // A recipe a file left to check is in the vault but not drawn until
             // it is saved in the editor (MM-29), so it is not counted as one the
             // picker can choose.
@@ -193,12 +172,5 @@ class Recipes extends Component
             ->withCount(['ingredients', 'prepSteps'])
             ->orderBy('name')
             ->get();
-    }
-
-    private function done(string $status): void
-    {
-        $this->status = $status;
-        $this->removing = null;
-        unset($this->usage);
     }
 }

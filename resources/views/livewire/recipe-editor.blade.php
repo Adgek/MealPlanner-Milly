@@ -1,9 +1,11 @@
 {{--
-    One recipe, every field (MM-15).
+    One recipe, every field (MM-15), in the MM-30 look (MM-38).
 
-    Phone first: a single column of cards, each ingredient and prep step its own
-    bordered block with full-width controls, and the save button sticky at the
-    bottom so a long recipe never has to be scrolled to be saved.
+    Phone first: a single column of cards, each with its icon circle, each
+    ingredient and prep step its own tinted block with full-width controls, and the
+    save button sticky at the bottom so a long recipe never has to be scrolled to be
+    saved. Removing the recipe is the last card (MM-38: it left the vault's rows),
+    behind the same confirm panel.
 --}}
 <div>
     <x-page-heading
@@ -175,6 +177,8 @@
         <x-settings-section
             title="The recipe"
             description="The three things the picker needs to match a recipe to a night."
+            icon="silverware-fork-knife"
+            tone="dinner"
         >
             <x-form.input
                 field="name"
@@ -239,6 +243,8 @@
         <x-settings-section
             title="Bulk packs it splits"
             description="Tag the shared ingredients this recipe draws on, so the planner can pair it with another meal that uses the same pack and buy one between them."
+            icon="call-split"
+            tone="prep"
         >
             @forelse ($bulkIngredients as $ingredient)
                 <div wire:key="bulk-{{ $ingredient->id }}">
@@ -267,6 +273,8 @@
         <x-settings-section
             title="Ingredients"
             description="What the shop has to cover. Amounts and units are kept apart so the grocery list can add them up: 1 lb and 1 lb become 2 lb."
+            icon="cart"
+            tone="shop"
         >
             <x-ingredient-rows
                 :ingredients="$ingredients"
@@ -278,11 +286,13 @@
         <x-settings-section
             title="Upstream prep"
             description="Anything that has to happen before the night of: beans soaked, meat marinated, a soup thawed. The hours ahead are what turns it into a reminder at the right time."
+            icon="water"
+            tone="prep"
         >
             <x-form.error field="prepSteps" />
 
             @forelse ($prepSteps as $index => $step)
-                <div wire:key="prep-{{ $index }}" class="rounded-tile border border-line dark:border-night-line p-3">
+                <div wire:key="prep-{{ $index }}" class="rounded-tile bg-page p-3 dark:bg-night-page">
                     <x-form.input
                         field="prepSteps.{{ $index }}.description"
                         label="Step {{ $index + 1 }}"
@@ -292,8 +302,8 @@
                         placeholder="Soak the beans"
                     />
 
-                    <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                        <div class="sm:w-56">
+                    <div class="mt-3 flex items-end justify-between gap-2">
+                        <div class="min-w-0 flex-1 sm:w-56 sm:flex-none">
                             <x-form.input
                                 field="prepSteps.{{ $index }}.lead_time_hours"
                                 label="Hours before dinner"
@@ -307,7 +317,7 @@
                             />
                         </div>
 
-                        <x-button tone="danger" wire:click="removePrepStep({{ $index }})" :block="false">
+                        <x-button tone="danger" icon="close" wire:click="removePrepStep({{ $index }})" :block="false">
                             Remove<span class="sr-only"> prep step {{ $index + 1 }}</span>
                         </x-button>
                     </div>
@@ -318,7 +328,7 @@
                 </x-empty-state>
             @endforelse
 
-            <x-button wire:click="addPrepStep">Add a prep step</x-button>
+            <x-button icon="plus" wire:click="addPrepStep">Add a prep step</x-button>
         </x-settings-section>
 
         <x-save-bar
@@ -326,8 +336,81 @@
             note="Saving takes you back to the vault."
         />
 
-        <x-button as="a" href="{{ route('recipes') }}" wire:navigate>
+        <x-button tone="plain" icon="arrow-left" as="a" href="{{ route('recipes') }}" wire:navigate>
             Back to the recipes without saving
         </x-button>
     </form>
+
+    {{--
+        Removing the recipe (MM-38: here, not on the vault's rows). Out of the vault
+        when anything points at it, deleted for good only when nothing does; the
+        panel says which before anything is pressed (MealUsage).
+    --}}
+    @if ($recipeId !== null)
+        <x-settings-section
+            :title="$retired ? 'Delete it' : 'Remove it'"
+            :description="$retired
+                ? 'It is out of the vault already. Deleting it for good is only possible while nothing you have cooked or planned points at it.'
+                : 'Out of the vault, it stops being planned. What you have cooked with it stays true.'"
+            icon="delete-outline"
+            tone="warn"
+            id="remove"
+            class="mt-6"
+        >
+            @if ($removalNote)
+                <x-notice tone="warn" role="alert">{{ $removalNote }}</x-notice>
+            @endif
+
+            @if (! $removing)
+                <x-button tone="danger" icon="delete-outline" wire:click="confirmRemove">
+                    {{ $retired ? 'Delete' : 'Remove' }}<span class="sr-only"> {{ $savedName }}</span>
+                </x-button>
+            @elseif ($retired)
+                <x-confirm-panel
+                    :title="'Delete '.$savedName.' for good?'"
+                    :warnings="$this->usage()?->warnings() ?? []"
+                    class="!mt-0"
+                >
+                    @if ($this->usage()?->canBeDeletedForGood())
+                        <x-button tone="danger" wire:click="deleteForGood">
+                            Delete it for good
+                        </x-button>
+                    @else
+                        <p class="text-sm font-medium text-ink sm:basis-full dark:text-night-ink">
+                            It cannot be deleted. {{ $this->usage()?->whyItCannotBeDeleted() }}
+                            Leaving it out of the vault keeps all of that true.
+                        </p>
+                    @endif
+
+                    <x-button wire:click="cancelRemove">Keep it</x-button>
+                </x-confirm-panel>
+            @else
+                <x-confirm-panel
+                    :title="'Remove '.$savedName.' from the vault?'"
+                    :warnings="$this->usage()?->warnings() ?? []"
+                    class="!mt-0"
+                >
+                    <x-button tone="danger" wire:click="retire">
+                        Take it out of the vault
+                    </x-button>
+
+                    @if ($this->usage()?->canBeDeletedForGood())
+                        <x-button tone="danger" wire:click="deleteForGood">
+                            Delete it for good
+                        </x-button>
+                    @endif
+
+                    <x-button wire:click="cancelRemove">Keep it</x-button>
+
+                    @unless ($this->usage()?->canBeDeletedForGood())
+                        <p class="text-sm font-medium text-ink sm:basis-full dark:text-night-ink">
+                            There is no "delete for good" here.
+                            {{ $this->usage()?->whyItCannotBeDeleted() }}
+                            Out of the vault, it stops being planned and everything else stays true.
+                        </p>
+                    @endunless
+                </x-confirm-panel>
+            @endif
+        </x-settings-section>
+    @endif
 </div>

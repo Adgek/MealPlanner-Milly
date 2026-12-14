@@ -8,14 +8,19 @@ use App\Livewire\Concerns\EditsIngredients;
 use App\Livewire\Concerns\EditsPhoto;
 use App\Models\BulkIngredient;
 use App\Models\Recipe;
+use App\Review\Refusal;
 use App\Settings\HouseholdSettings;
+use App\Vault\MealUsage;
 use App\Vault\RecipeRules;
+use App\Vault\Retirement;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Throwable;
 
 /**
  * One recipe, with every field AppPlan.md's recipe vault lists (MM-15):
@@ -32,6 +37,13 @@ use Livewire\Component;
  *
  * The photo of the dish (MM-35) is EditsPhoto's: resized or downloaded once the
  * rest of the form is valid, and swapped in with the same transaction.
+ *
+ * Removing the recipe is here too, at the end of the page (MM-38: it left the
+ * vault's rows). Never a plain delete: App\Vault\Retirement retires the recipe
+ * and repairs the plan, and App\Vault\MealUsage says, before the household
+ * presses anything, exactly what still points at it (docs/decisions.md). A
+ * removal that works goes back to the vault and says there what it did; one that
+ * is refused stays here and says why.
  */
 #[Title('Recipe')]
 class RecipeEditor extends Component
@@ -95,6 +107,23 @@ class RecipeEditor extends Component
     public ?string $status = null;
 
     /**
+     * Whether the household is being asked about removing this recipe.
+     */
+    public bool $removing = false;
+
+    /**
+     * The name as it is saved, for the removal question: the field above may hold
+     * a new one nobody has saved.
+     */
+    #[Locked]
+    public string $savedName = '';
+
+    /**
+     * Why a removal was refused, in a sentence, shown beside the Remove button.
+     */
+    public ?string $removalNote = null;
+
+    /**
      * Fill the form from the recipe, or offer an empty one.
      *
      * The starting values for a new recipe are the middle of each scale — anyone
@@ -116,6 +145,7 @@ class RecipeEditor extends Component
 
         $this->recipeId = (int) $recipe->getKey();
         $this->name = $recipe->name;
+        $this->savedName = $recipe->name;
         $this->cookableBy = $recipe->cookable_by->value;
         $this->effortTier = $recipe->effort_tier->value;
         $this->kidOffRamp = (string) $recipe->kid_off_ramp;
@@ -276,6 +306,112 @@ class RecipeEditor extends Component
 
             return $recipe;
         });
+    }
+
+    /**
+     * Open the question: what removing this recipe would touch.
+     */
+    public function confirmRemove(): void
+    {
+        $this->removing = $this->recipeId !== null;
+        $this->removalNote = null;
+        unset($this->usage);
+    }
+
+    public function cancelRemove(): void
+    {
+        $this->removing = false;
+    }
+
+    /**
+     * Take it out of the vault, and tell the household on the vault what that did
+     * to the plan.
+     */
+    public function retire(): void
+    {
+        $model = $this->recipeId === null ? null : Recipe::query()->find($this->recipeId);
+
+        if ($model === null) {
+            $this->backToTheVault('That recipe is already gone.');
+
+            return;
+        }
+
+        try {
+            $removal = (new Retirement)->retire($model);
+        } catch (Throwable $failure) {
+            // Nothing was removed (the change is rolled back), so the recipe stays
+            // in the vault and the page says why (MM-24 review).
+            $this->refused(Refusal::of($failure) ?? throw $failure);
+
+            return;
+        }
+
+        $this->backToTheVault($removal->describe());
+    }
+
+    /**
+     * Delete the row itself, which is only possible while nothing points at it.
+     *
+     * Checked here as well as in the panel: a page left open while the plan moved
+     * on would otherwise offer a button that quietly destroys history.
+     */
+    public function deleteForGood(): void
+    {
+        $model = $this->recipeId === null ? null : Recipe::query()->find($this->recipeId);
+
+        if ($model === null) {
+            $this->backToTheVault('That recipe is already gone.');
+
+            return;
+        }
+
+        $name = $model->name;
+        $why = MealUsage::of($model)->whyItCannotBeDeleted();
+
+        if (! (new Retirement)->deleteForGood($model)) {
+            // Nothing is written: the household asked for the destructive one,
+            // and quietly doing the safe one instead would be a different answer
+            // to the question they asked.
+            $this->refused(sprintf(
+                '%s was kept. %s Take it out of the vault instead.',
+                $name,
+                (string) $why,
+            ));
+
+            return;
+        }
+
+        $this->backToTheVault($name.' is deleted.');
+    }
+
+    /**
+     * What still points at this recipe, while the question is open.
+     *
+     * Computed, so the panel can ask it more than once in a render without
+     * repeating the queries.
+     */
+    #[Computed]
+    public function usage(): ?MealUsage
+    {
+        $recipe = ! $this->removing || $this->recipeId === null ? null : Recipe::query()->find($this->recipeId);
+
+        return $recipe === null ? null : MealUsage::of($recipe);
+    }
+
+    private function backToTheVault(string $status): void
+    {
+        $this->removing = false;
+        session()->flash('status', $status);
+
+        $this->redirect(route('recipes'), navigate: true);
+    }
+
+    private function refused(string $why): void
+    {
+        $this->removing = false;
+        $this->removalNote = $why;
+        unset($this->usage);
     }
 
     /**

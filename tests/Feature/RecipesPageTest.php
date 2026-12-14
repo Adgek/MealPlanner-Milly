@@ -2,6 +2,7 @@
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Livewire\RecipeEditor;
 use App\Livewire\Recipes;
 use App\Models\BulkIngredient;
 use App\Models\MealHistoryEntry;
@@ -10,10 +11,12 @@ use App\Models\PlanNight;
 use App\Models\Recipe;
 use App\Planning\MealPlanner;
 use App\Settings\HouseholdSettings;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
 /*
- * The recipe list (MM-15), and the one dangerous thing on it: removing a recipe.
+ * The recipe list (MM-15), and the one dangerous thing about a recipe: removing
+ * it, which is in the recipe's editor since MM-38 and lands back on the list.
  *
  * The data layer is tested in tests/Feature/Vault/RetirementTest.php. These are
  * about the screen: that the household is told the truth before they press
@@ -47,9 +50,10 @@ it('shows the vault with what the picker matches on', function () {
         ->assertOk()
         ->assertSee('Chili')
         ->assertSee('60-min+ project')
-        ->assertSee('2 ingredients')
         ->assertSee('1 prep step')
-        ->assertSee('splits Ground beef');
+        ->assertSee('splits Ground beef')
+        // No photo yet: the row says where to add one (MM-38).
+        ->assertSee('Add a photo');
 });
 
 it('offers the way in: add, edit and the bulk ingredients', function () {
@@ -99,17 +103,50 @@ it('keeps what is out of the vault in its own list', function () {
 
 /*
 |--------------------------------------------------------------------------
-| What the household is told before removing one
+| What the household is told before removing one (in the editor, MM-38)
 |--------------------------------------------------------------------------
 */
+
+/**
+ * The recipe's editor, with the removal question open.
+ */
+function askingToRemove(Recipe $recipe): Testable
+{
+    return Livewire::test(RecipeEditor::class, ['recipe' => $recipe])->call('confirmRemove');
+}
+
+/**
+ * What the vault says after a removal from the editor: the sentence it carries
+ * back, flashed for the list to show.
+ */
+function whatTheVaultSays(): string
+{
+    return (string) session('status');
+}
+
+it('keeps Remove off the vault’s rows: each row is the way into its editor', function () {
+    $chili = Recipe::factory()->create(['name' => 'Chili']);
+    Recipe::factory()->retired()->create(['name' => 'Pupusas']);
+
+    Livewire::test(Recipes::class)
+        ->assertDontSee('confirmRemove')
+        ->assertDontSee('Take it out of the vault')
+        ->assertSeeHtml('href="'.route('recipes.edit', $chili).'"')
+        // Bringing one back only adds to what the picker can choose, so it stays.
+        ->assertSee('Bring back');
+
+    Livewire::test(RecipeEditor::class, ['recipe' => $chili])
+        ->assertSee('Remove it')
+        ->assertSeeHtml('wire:click="confirmRemove"');
+});
 
 it('names the night a removal would change', function () {
     $chili = Recipe::factory()->create(['name' => 'Chili']);
     $plan = Plan::factory()->create();
     $night = PlanNight::factory()->for($plan)->on(aVaultNight(2))->withRecipe($chili)->create();
 
-    Livewire::test(Recipes::class)
-        ->call('confirmRemove', $chili->id)
+    askingToRemove($chili)
+        ->assertSee('Remove Chili from the vault?')
         ->assertSee('It is dinner on '.$night->date->format('D j M'))
         ->assertSee('picks something else for that night');
 });
@@ -124,8 +161,7 @@ it('promises the cooking history survives, and offers no way to destroy it', fun
         ]);
     }
 
-    Livewire::test(Recipes::class)
-        ->call('confirmRemove', $chili->id)
+    askingToRemove($chili)
         ->assertSee('You have cooked it 3 times')
         ->assertSee('Removing it keeps that record')
         ->assertSee('You have eaten this, and deleting it would take that record with it.')
@@ -136,25 +172,44 @@ it('promises the cooking history survives, and offers no way to destroy it', fun
 it('offers a real delete for a recipe typed by mistake', function () {
     $mistake = Recipe::factory()->create(['name' => 'Chlii']);
 
-    Livewire::test(Recipes::class)
-        ->call('confirmRemove', $mistake->id)
+    askingToRemove($mistake)
         ->assertSee('Delete it for good')
-        ->call('deleteForGood', $mistake->id)
-        ->assertSee('Chlii is deleted.');
+        ->call('deleteForGood')
+        ->assertRedirect(route('recipes'));
 
-    expect(Recipe::query()->count())->toBe(0);
+    expect(whatTheVaultSays())->toBe('Chlii is deleted.')
+        ->and(Recipe::query()->count())->toBe(0);
 });
 
 it('lets the question be dropped', function () {
     $chili = Recipe::factory()->create(['name' => 'Chili']);
 
-    Livewire::test(Recipes::class)
-        ->call('confirmRemove', $chili->id)
-        ->assertSet('removing', $chili->id)
+    askingToRemove($chili)
+        ->assertSet('removing', true)
         ->call('cancelRemove')
-        ->assertSet('removing', null);
+        ->assertSet('removing', false)
+        ->assertDontSee('Remove Chili from the vault?');
 
     expect($chili->fresh()->isRetired())->toBeFalse();
+});
+
+it('asks the question under the saved name, whatever is typed in the field', function () {
+    $chili = Recipe::factory()->create(['name' => 'Chili']);
+
+    Livewire::test(RecipeEditor::class, ['recipe' => $chili])
+        ->set('name', 'Chili con carne')
+        ->call('confirmRemove')
+        ->assertSee('Remove Chili from the vault?');
+});
+
+it('shows the vault’s list after the removal, with what it did', function () {
+    $chili = Recipe::factory()->create(['name' => 'Chili']);
+
+    askingToRemove($chili)->call('retire')->assertRedirect(route('recipes'));
+
+    $this->get(route('recipes'))
+        ->assertOk()
+        ->assertSee('Chili is out of the vault');
 });
 
 /*
@@ -170,12 +225,14 @@ it('takes a recipe out of the vault and says what that did to the plan', functio
     $plan = Plan::factory()->create();
     $night = PlanNight::factory()->for($plan)->on(aVaultNight(1))->withRecipe($chili)->create();
 
-    Livewire::test(Recipes::class)
-        ->call('confirmRemove', $chili->id)
-        ->call('retire', $chili->id)
-        ->assertSee('Chili is out of the vault')
-        ->assertSee($night->date->format('D j M').' now has a different dinner.')
-        ->assertSet('removing', null);
+    askingToRemove($chili)
+        ->call('retire')
+        ->assertSet('removing', false)
+        ->assertRedirect(route('recipes'));
+
+    expect(whatTheVaultSays())
+        ->toContain('Chili is out of the vault')
+        ->toContain($night->date->format('D j M').' now has a different dinner.');
 
     expect($chili->fresh()->isRetired())->toBeTrue()
         ->and($night->fresh()->recipe_id)->toBe($pasta->id);
@@ -190,10 +247,9 @@ it('keeps the history and the past night when it removes a recipe that has been 
     $plan = Plan::factory()->create();
     $past = PlanNight::factory()->for($plan)->on(aVaultNight(-3))->withRecipe($chili)->create();
 
-    Livewire::test(Recipes::class)
-        ->call('confirmRemove', $chili->id)
-        ->call('retire', $chili->id)
-        ->assertSee('Nothing you have cooked was lost.');
+    askingToRemove($chili)->call('retire');
+
+    expect(whatTheVaultSays())->toContain('Nothing you have cooked was lost.');
 
     expect(Recipe::query()->whereKey($chili->id)->exists())->toBeTrue()
         ->and(MealHistoryEntry::query()->where('recipe_id', $chili->id)->count())->toBe(1)
@@ -208,12 +264,12 @@ it('never claims a dinner changed when nothing else fitted', function () {
     $plan = Plan::factory()->create();
     $night = PlanNight::factory()->for($plan)->on(aVaultNight(1))->withRecipe($chili)->create();
 
-    Livewire::test(Recipes::class)
-        ->call('confirmRemove', $chili->id)
-        ->call('retire', $chili->id)
-        ->assertDontSee('now has a different dinner')
-        ->assertSee($night->date->format('D j M').' kept it')
-        ->assertSee('Add a recipe that fits');
+    askingToRemove($chili)->call('retire');
+
+    expect(whatTheVaultSays())
+        ->not->toContain('now has a different dinner')
+        ->toContain($night->date->format('D j M').' kept it')
+        ->toContain('Add a recipe that fits');
 
     // The banner and the plan agree: the night still has chili on it.
     expect($night->fresh()->recipe_id)->toBe($chili->id)
@@ -229,11 +285,11 @@ it('reports only the nights that really changed', function () {
     // One alternative in the vault, and it can only be on one night of a window.
     $tuesday = PlanNight::factory()->for($plan)->on(aVaultNight(2))->withRecipe($chili)->create();
 
-    Livewire::test(Recipes::class)
-        ->call('confirmRemove', $chili->id)
-        ->call('retire', $chili->id)
-        ->assertSee($monday->date->format('D j M').' now has a different dinner.')
-        ->assertSee($tuesday->date->format('D j M').' kept it');
+    askingToRemove($chili)->call('retire');
+
+    expect(whatTheVaultSays())
+        ->toContain($monday->date->format('D j M').' now has a different dinner.')
+        ->toContain($tuesday->date->format('D j M').' kept it');
 
     expect($monday->fresh()->recipe_id)->toBe($pasta->id)
         ->and($tuesday->fresh()->recipe_id)->toBe($chili->id);
@@ -246,11 +302,11 @@ it('leaves a locked night its dinner, and says so', function () {
     $plan = Plan::factory()->create();
     $friday = PlanNight::factory()->for($plan)->on(aVaultNight(3))->withRecipe($chili)->locked()->create();
 
-    Livewire::test(Recipes::class)
-        ->call('confirmRemove', $chili->id)
+    askingToRemove($chili)
         ->assertSee('is locked, so it keeps this meal')
-        ->call('retire', $chili->id)
-        ->assertSee($friday->date->format('D j M').' keeps it');
+        ->call('retire');
+
+    expect(whatTheVaultSays())->toContain($friday->date->format('D j M').' keeps it');
 
     expect($friday->fresh()->recipe_id)->toBe($chili->id);
 });
@@ -265,16 +321,45 @@ it('brings a recipe back', function () {
     expect($chili->fresh()->isRetired())->toBeFalse();
 });
 
+it('deletes a recipe out of the vault for good from its editor, while nothing points at it', function () {
+    $mistake = Recipe::factory()->retired()->create(['name' => 'Chlii']);
+
+    Livewire::test(RecipeEditor::class, ['recipe' => $mistake])
+        ->assertSee('Delete it')
+        ->call('confirmRemove')
+        ->assertSee('Delete Chlii for good?')
+        ->assertDontSee('Take it out of the vault')
+        ->call('deleteForGood')
+        ->assertRedirect(route('recipes'));
+
+    expect(whatTheVaultSays())->toBe('Chlii is deleted.')
+        ->and(Recipe::query()->count())->toBe(0);
+});
+
+it('says why a recipe out of the vault cannot be deleted', function () {
+    $chili = Recipe::factory()->retired()->create(['name' => 'Chili']);
+    MealHistoryEntry::factory()->create(['recipe_id' => $chili->id, 'cooked_on' => aVaultNight(-2)]);
+
+    Livewire::test(RecipeEditor::class, ['recipe' => $chili])
+        ->call('confirmRemove')
+        ->assertSee('It cannot be deleted.')
+        ->assertDontSee('Delete it for good');
+});
+
 it('refuses a delete that would destroy history, even from a stale page', function () {
     // The page was opened when nothing pointed at the recipe; by the time the
     // button is pressed, the household has cooked it.
     $chili = Recipe::factory()->create(['name' => 'Chili']);
 
-    $page = Livewire::test(Recipes::class)->call('confirmRemove', $chili->id);
+    $page = askingToRemove($chili);
 
     MealHistoryEntry::factory()->create(['recipe_id' => $chili->id, 'cooked_on' => aVaultNight(-1)]);
 
-    $page->call('deleteForGood', $chili->id)->assertSee('Chili was kept.');
+    // The editor stays, and says so beside the Remove button.
+    $page->call('deleteForGood')
+        ->assertNoRedirect()
+        ->assertSet('removing', false)
+        ->assertSee('Chili was kept.');
 
     expect(Recipe::query()->whereKey($chili->id)->exists())->toBeTrue()
         ->and(MealHistoryEntry::query()->where('recipe_id', $chili->id)->count())->toBe(1)
@@ -285,11 +370,13 @@ it('refuses a delete that would destroy history, even from a stale page', functi
 
 it('shrugs at a recipe somebody else has already removed', function () {
     $chili = Recipe::factory()->create(['name' => 'Chili']);
-    $page = Livewire::test(Recipes::class)->call('confirmRemove', $chili->id);
+    $page = askingToRemove($chili);
 
     $chili->delete();
 
-    $page->call('retire', $chili->id)->assertSee('already gone')->assertOk();
+    $page->call('retire')->assertOk()->assertRedirect(route('recipes'));
+
+    expect(whatTheVaultSays())->toBe('That recipe is already gone.');
 });
 
 it('says so, and keeps the recipe, when both phones collide while the removal re-plans a night', function () {
@@ -305,11 +392,103 @@ it('says so, and keeps the recipe, when both phones collide while the removal re
         'SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction',
     ))));
 
-    Livewire::test(Recipes::class)
-        ->call('confirmRemove', $chili->id)
-        ->call('retire', $chili->id)
+    askingToRemove($chili)
+        ->call('retire')
+        ->assertNoRedirect()
         ->assertSee('Nothing changed. Both phones were changing the plan')
         ->assertDontSee('is out of the vault');
 
     expect($chili->fresh()->isRetired())->toBeFalse();
+});
+
+/*
+|--------------------------------------------------------------------------
+| Search and the filter chips (MM-38)
+|--------------------------------------------------------------------------
+|
+| The rules are App\Vault\VaultFilter's, unit-tested on their own; these check
+| the page wires them up: the chips, the count, and the way back to all of them.
+|
+*/
+
+function aSmallVault(): void
+{
+    Recipe::factory()->cookableBy(CookableBy::Me)->effort(EffortTier::Project60)->create(['name' => 'Chili']);
+    Recipe::factory()->cookableBy(CookableBy::Partner)->effort(EffortTier::Chaos15)->create(['name' => 'Pupusas']);
+    Recipe::factory()->cookableBy(CookableBy::Both)->effort(EffortTier::Chaos15)->create(['name' => 'Quick Pasta']);
+    $bulgogi = Recipe::factory()->cookableBy(CookableBy::Both)->effort(EffortTier::Workhorse30)->create(['name' => 'Beef Bulgogi']);
+    $bulgogi->bulkIngredients()->attach(BulkIngredient::factory()->create(['name' => 'Ground beef']));
+}
+
+it('finds a recipe by what is typed', function () {
+    aSmallVault();
+
+    Livewire::test(Recipes::class)
+        ->set('search', 'pupu')
+        ->assertSee('Pupusas')
+        ->assertDontSee('Chili')
+        ->assertSee('Showing 1 of 4.');
+});
+
+it('narrows to what a cook can make, under their own name', function () {
+    HouseholdSettings::set(HouseholdSettings::KEY_COOK_NAMES, ['me' => 'Adrian', 'partner' => 'Milly']);
+    aSmallVault();
+
+    Livewire::test(Recipes::class)
+        ->assertSee('Milly can cook')
+        ->call('chooseCook', 'partner')
+        ->assertSet('cook', 'partner')
+        ->assertSee('Pupusas')
+        ->assertSee('Quick Pasta')
+        ->assertDontSee('Chili')
+        // Choosing the chip again puts it down.
+        ->call('chooseCook', 'partner')
+        ->assertSet('cook', '')
+        ->assertSee('Chili');
+});
+
+it('narrows to the 15-minute recipes and the ones that split a pack, together', function () {
+    aSmallVault();
+
+    Livewire::test(Recipes::class)
+        ->call('toggleQuick')
+        ->assertSee('Pupusas')
+        ->assertSee('Quick Pasta')
+        ->assertDontSee('Beef Bulgogi')
+        ->call('toggleQuick')
+        ->call('toggleSplits')
+        ->assertSee('Beef Bulgogi')
+        ->assertDontSee('Pupusas')
+        ->call('toggleQuick')
+        ->assertSee('No recipe in the vault matches that.');
+});
+
+it('shows them all again from the All chip', function () {
+    aSmallVault();
+
+    Livewire::test(Recipes::class)
+        ->set('search', 'nothing like this')
+        ->call('toggleQuick')
+        ->assertSee('No recipe in the vault matches that.')
+        ->call('showAll')
+        ->assertSet('search', '')
+        ->assertSet('quick', false)
+        ->assertSee('Chili')
+        ->assertSee('Pupusas');
+});
+
+it('keeps the search in the address, so Back from a recipe lands on the same list', function () {
+    aSmallVault();
+
+    $this->get(route('recipes', ['q' => 'bulgogi', 'quick' => 0]))
+        ->assertOk()
+        ->assertSee('Beef Bulgogi')
+        ->assertDontSee('Pupusas');
+});
+
+it('says what an empty vault means rather than that nothing matched', function () {
+    Livewire::test(Recipes::class)
+        ->set('search', 'chili')
+        ->assertSee('No recipes yet')
+        ->assertDontSee('No recipe in the vault matches that.');
 });

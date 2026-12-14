@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\View\Meaning;
 
@@ -56,6 +57,12 @@ it('colours a cook by the role, and a night off by nothing', function () {
         ->and(Meaning::forCook(CookAssignment::Partner))->toBe(Meaning::Partner)
         ->and(Meaning::forCook(CookAssignment::Together))->toBe(Meaning::Together)
         ->and(Meaning::forCook(CookAssignment::Nobody))->toBe(Meaning::Plain);
+});
+
+it('colours who can cook a recipe like the night’s cook, and both as together', function () {
+    expect(Meaning::forCookableBy(CookableBy::Me))->toBe(Meaning::Me)
+        ->and(Meaning::forCookableBy(CookableBy::Partner))->toBe(Meaning::Partner)
+        ->and(Meaning::forCookableBy(CookableBy::Both))->toBe(Meaning::Together);
 });
 
 it('reads a component’s tone, and shows a typo as plain grey rather than failing', function () {

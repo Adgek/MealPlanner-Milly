@@ -2,6 +2,7 @@
 
 namespace App\View;
 
+use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 
 /**
@@ -56,6 +57,19 @@ enum Meaning: string
             CookAssignment::Partner => self::Partner,
             CookAssignment::Together => self::Together,
             CookAssignment::Nobody => self::Plain,
+        };
+    }
+
+    /**
+     * Who may cook a recipe, in the same colours as the night's cook (MM-38): a
+     * recipe either of them can cook is "together" teal, the colour of both.
+     */
+    public static function forCookableBy(CookableBy $cookableBy): self
+    {
+        return match ($cookableBy) {
+            CookableBy::Me => self::Me,
+            CookableBy::Partner => self::Partner,
+            CookableBy::Both => self::Together,
         };
     }
 

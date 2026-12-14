@@ -1,11 +1,16 @@
 {{--
-    The recipe vault (MM-15).
+    The recipe vault (MM-15), in the MM-30 look (MM-38).
 
-    A phone-first list: one card per recipe, every control a 44px target, and the
-    "are you sure" for a removal opening inline under the card it belongs to
-    rather than in a dialog.
+    "Add" in the app bar; the recipe-file upload (MM-29) where it always was; a
+    search field and filter chips that narrow the vault on the page
+    (App\Vault\VaultFilter); then one list row per recipe: its photo or the dinner
+    icon, its name, a meta line (the cook's dot, the time, prep and bulk packs), and
+    the whole row the way into its editor. Removing a recipe is in the editor now,
+    behind the confirm panel; only "Bring back" stays on a row, beside it.
 --}}
 <div class="space-y-6">
+    @section('app-bar-action')<x-button tone="primary" icon="plus" as="a" href="{{ route('recipes.new') }}" wire:navigate :block="false">Add<span class="sr-only"> a recipe</span></x-button>@endsection
+
     <x-page-heading
         title="Recipes"
         description="The vault the picker draws from. Every field the plan, the grocery list and the reminders use lives on a recipe."
@@ -13,141 +18,172 @@
 
     <x-form.notices :saved="filled($status)" :message="$status" :heading="null" />
 
-    <div class="flex flex-col gap-2 sm:flex-row">
-        <x-button tone="primary" as="a" href="{{ route('recipes.new') }}" wire:navigate>
-            Add a recipe
-        </x-button>
-
-        <x-button as="a" href="{{ route('recipes.bulk-ingredients') }}" wire:navigate>
-            Bulk ingredients
-        </x-button>
-    </div>
-
     <livewire:recipe-upload />
 
-    <x-settings-section
-        title="In the vault"
-        :description="$vaultDescription"
-    >
-        @forelse ($vault as $recipe)
-            <article wire:key="recipe-{{ $recipe->id }}" class="rounded-tile border border-line dark:border-night-line p-3">
-                <h3 class="text-base font-semibold text-ink dark:text-night-ink">{{ $recipe->name }}</h3>
+    <div class="space-y-3">
+        <label class="flex min-h-11 items-center gap-2 rounded-full border border-line bg-card px-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25 dark:border-night-line dark:bg-night-card">
+            <x-icon name="magnify" class="text-xl text-ink-soft dark:text-night-soft" />
+            <span class="sr-only">Search the vault</span>
+            <input
+                type="search"
+                wire:model.live.debounce.250ms="search"
+                placeholder="Search the vault"
+                autocomplete="off"
+                enterkeyhint="search"
+                class="min-h-11 w-full min-w-0 border-0 bg-transparent text-base text-ink placeholder:text-ink-soft focus:outline-none dark:text-night-ink dark:placeholder:text-night-soft"
+            >
+        </label>
 
-                <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">
-                    {{ $this->whoCanCookIt($recipe) }} &middot; {{ $recipe->effort_tier->label() }}
+        {{-- The chips: who can cook it, 15 min, a bulk pack. They narrow together. --}}
+        @php
+            $chip = 'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-4 text-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
+            $on = 'border-transparent bg-primary font-bold text-white';
+            $off = 'border-line bg-card font-semibold text-ink hover:bg-page dark:border-night-line dark:bg-night-card dark:text-night-ink dark:hover:bg-night-page';
+        @endphp
+
+        <div class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter the vault">
+            <button type="button" wire:click="showAll" aria-pressed="{{ $filter->isActive() ? 'false' : 'true' }}" class="{{ $chip }} {{ $filter->isActive() ? $off : $on }}">
+                All <span class="tabular-nums">{{ $vault->count() }}</span>
+            </button>
+
+            @foreach ($cookChips as $cookValue => $cookLabel)
+                @php($chosen = $cook === $cookValue)
+                <button type="button" wire:key="chip-{{ $cookValue }}" wire:click="chooseCook('{{ $cookValue }}')" aria-pressed="{{ $chosen ? 'true' : 'false' }}" class="{{ $chip }} {{ $chosen ? $on : $off }}">
+                    <span @class(['size-2.5 rounded-full', \App\View\Meaning::forCookableBy(\App\Enums\CookableBy::from($cookValue))->solid(), 'ring-2 ring-white' => $chosen]) aria-hidden="true"></span>
+                    {{ $cookLabel }}
+                </button>
+            @endforeach
+
+            <button type="button" wire:click="toggleQuick" aria-pressed="{{ $quick ? 'true' : 'false' }}" class="{{ $chip }} {{ $quick ? $on : $off }}">
+                <x-icon name="lightning-bolt" class="{{ $quick ? '' : 'text-dinner' }}" />
+                {{ \App\Enums\EffortTier::Chaos15->minutes() }} min
+            </button>
+
+            <button type="button" wire:click="toggleSplits" aria-pressed="{{ $splits ? 'true' : 'false' }}" class="{{ $chip }} {{ $splits ? $on : $off }}">
+                <x-icon name="call-split" class="{{ $splits ? '' : 'text-prep' }}" />
+                Splits a bulk pack
+            </button>
+        </div>
+    </div>
+
+    <x-row-group title="In the vault" icon="book-open-variant" :description="$vaultDescription">
+        <x-slot:before>
+            @if ($filter->isActive() && $vault->isNotEmpty())
+                <p class="text-sm font-semibold text-ink dark:text-night-ink" role="status" aria-live="polite">
+                    Showing {{ $shown->count() }} of {{ $vault->count() }}.
                 </p>
+            @endif
+        </x-slot:before>
 
-                <p class="mt-1 text-xs text-ink-soft dark:text-night-soft">
-                    {{ $recipe->ingredients_count }} {{ Str::plural('ingredient', $recipe->ingredients_count) }}
-                    &middot;
-                    {{ $recipe->prep_steps_count }} {{ Str::plural('prep step', $recipe->prep_steps_count) }}
+        @foreach ($shown as $recipe)
+            @php($photo = $recipe->photoUrl())
+            <x-list-row
+                wire:key="recipe-{{ $recipe->id }}"
+                :href="route('recipes.edit', $recipe)"
+                wire:navigate
+                :title="$recipe->name"
+            >
+                <x-slot:media>
+                    <x-recipe-photo :url="$photo" alt="" size="56" />
+                </x-slot:media>
+
+                <x-slot:meta>
+                    <span class="inline-flex items-center gap-1">
+                        <span class="size-2 rounded-full {{ \App\View\Meaning::forCookableBy($recipe->cookable_by)->solid() }}" aria-hidden="true"></span>
+                        {{ $cookLabels[$recipe->cookable_by->value] }}
+                    </span>
+                    <span class="inline-flex items-center gap-1">
+                        <x-icon :name="$recipe->effort_tier === \App\Enums\EffortTier::Chaos15 ? 'lightning-bolt' : 'timer-outline'" />
+                        {{ $recipe->effort_tier->label() }}
+                    </span>
+                    @if ($recipe->prep_steps_count > 0)
+                            <span class="inline-flex items-center gap-1">
+                            <x-icon name="water" class="text-prep" />
+                            {{ $recipe->prep_steps_count }} {{ Str::plural('prep step', $recipe->prep_steps_count) }}
+                        </span>
+                    @endif
                     @if ($recipe->bulkIngredients->isNotEmpty())
-                        &middot; splits {{ $recipe->bulkIngredients->pluck('name')->join(', ') }}
+                            <span class="inline-flex items-center gap-1">
+                            <x-icon name="call-split" class="text-prep" />
+                            splits {{ $recipe->bulkIngredients->pluck('name')->join(', ') }}
+                        </span>
                     @endif
                     @unless ($recipe->kid_off_ramp)
-                        &middot; no kid off-ramp yet
+                            <span class="inline-flex items-center gap-1">
+                            <x-icon name="human-child" class="text-kids" />
+                            no kid off-ramp yet
+                        </span>
                     @endunless
-                </p>
+                    @if ($photo === null)
+                            <span class="inline-flex items-center gap-1 font-semibold text-primary-deep dark:text-night-primary">
+                            <x-icon name="camera-plus-outline" />
+                            Add a photo
+                        </span>
+                    @endif
+                    @if ($recipe->isWaitingToBeChecked())
+                        <span class="mt-1 flex basis-full items-start gap-1.5 rounded-lg bg-prep/15 px-2 py-1 font-medium text-ink dark:text-night-ink">
+                            <x-icon name="alert-outline" class="mt-0.5 text-prep" />
+                            <span>To check: {{ \App\Vault\RecipeFile\RecipeFileSaved::fieldList($recipe->to_check) }}. Not planned until you save it.</span>
+                        </span>
+                    @endif
+                </x-slot:meta>
+            </x-list-row>
+        @endforeach
 
-                @if ($recipe->isWaitingToBeChecked())
-                    <x-notice tone="prep" compact class="mt-2">
-                        To check: {{ \App\Vault\RecipeFile\RecipeFileSaved::fieldList($recipe->to_check) }}. Not planned until you save it.
-                    </x-notice>
-                @endif
+        <x-slot:empty>
+            @if ($vault->isEmpty())
+                <x-empty-state icon="book-open-variant">
+                    No recipes yet. Add the meals you already cook — the picker needs something to
+                    choose from before it can plan a week.
+                </x-empty-state>
+            @else
+                <x-empty-state icon="magnify">
+                    <p>No recipe in the vault matches that.</p>
+                    <button type="button" wire:click="showAll" class="mt-1 inline-flex min-h-11 items-center gap-1 font-semibold text-primary-deep underline underline-offset-2 dark:text-night-primary">
+                        Show all {{ $vault->count() }}
+                    </button>
+                </x-empty-state>
+            @endif
+        </x-slot:empty>
+    </x-row-group>
 
-                <div class="mt-3 flex flex-col gap-2 sm:flex-row">
-                    <x-button as="a" href="{{ route('recipes.edit', $recipe) }}" wire:navigate>
-                        Edit<span class="sr-only"> {{ $recipe->name }}</span>
-                    </x-button>
-
-                    <x-button tone="danger" wire:click="confirmRemove({{ $recipe->id }})">
-                        Remove<span class="sr-only"> {{ $recipe->name }}</span>
-                    </x-button>
-                </div>
-
-                @if ($removing === $recipe->id)
-                    <x-confirm-panel
-                        :title="'Remove '.$recipe->name.' from the vault?'"
-                        :warnings="$this->usage()?->warnings() ?? []"
-                    >
-                        <x-button tone="danger" wire:click="retire({{ $recipe->id }})">
-                            Take it out of the vault
-                        </x-button>
-
-                        @if ($this->usage()?->canBeDeletedForGood())
-                            <x-button tone="danger" wire:click="deleteForGood({{ $recipe->id }})">
-                                Delete it for good
-                            </x-button>
-                        @endif
-
-                        <x-button wire:click="cancelRemove">Keep it</x-button>
-
-                        @unless ($this->usage()?->canBeDeletedForGood())
-                            <p class="text-sm font-medium text-ink sm:basis-full dark:text-night-ink">
-                                There is no "delete for good" here.
-                                {{ $this->usage()?->whyItCannotBeDeleted() }}
-                                Out of the vault, it stops being planned and everything else stays true.
-                            </p>
-                        @endunless
-                    </x-confirm-panel>
-                @endif
-            </article>
-        @empty
-            <x-empty-state>
-                No recipes yet. Add the meals you already cook — the picker needs something to
-                choose from before it can plan a week.
-            </x-empty-state>
-        @endforelse
-    </x-settings-section>
+    <x-tile
+        tone="prep"
+        icon="package-variant-closed"
+        title="Bulk ingredients"
+        :state="$bulkPackCount === 0 ? 'None yet: the packs worth buying whole' : $bulkPackCount.' '.Str::plural('pack', $bulkPackCount).' the picker can split'"
+        :href="route('recipes.bulk-ingredients')"
+        wire:navigate
+    />
 
     @if ($retired->isNotEmpty())
-        <x-settings-section
+        <x-row-group
             title="Out of the vault"
+            icon="archive-outline"
             description="Kept, but never planned. The nights these were cooked on, and the record of cooking them, are untouched — bring one back and the picker can choose it again."
         >
             @foreach ($retired as $recipe)
-                <article wire:key="retired-{{ $recipe->id }}" class="rounded-tile border border-line dark:border-night-line bg-page dark:bg-night-page p-3">
-                    <h3 class="text-base font-medium text-ink dark:text-night-ink">{{ $recipe->name }}</h3>
+                <x-list-row
+                    wire:key="retired-{{ $recipe->id }}"
+                    :href="route('recipes.edit', $recipe)"
+                    wire:navigate
+                    :title="$recipe->name"
+                >
+                    <x-slot:media>
+                        <x-recipe-photo :url="$recipe->photoUrl()" alt="" size="48" />
+                    </x-slot:media>
 
-                    <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">
-                        {{ $this->whoCanCookIt($recipe) }} &middot; {{ $recipe->effort_tier->label() }}
-                    </p>
+                    <x-slot:meta>
+                        <span>{{ $cookLabels[$recipe->cookable_by->value] }} &middot; {{ $recipe->effort_tier->label() }}</span>
+                    </x-slot:meta>
 
-                    <div class="mt-3 flex flex-col gap-2 sm:flex-row">
-                        <x-button wire:click="bringBack({{ $recipe->id }})">
+                    <x-slot:trailing>
+                        <x-button wire:click="bringBack({{ $recipe->id }})" icon="undo" :block="false" class="!px-3">
                             Bring back<span class="sr-only"> {{ $recipe->name }}</span>
                         </x-button>
-
-                        <x-button as="a" href="{{ route('recipes.edit', $recipe) }}" wire:navigate>
-                            Edit<span class="sr-only"> {{ $recipe->name }}</span>
-                        </x-button>
-
-                        <x-button tone="danger" wire:click="confirmRemove({{ $recipe->id }})">
-                            Delete<span class="sr-only"> {{ $recipe->name }}</span>
-                        </x-button>
-                    </div>
-
-                    @if ($removing === $recipe->id)
-                        <x-confirm-panel
-                            :title="'Delete '.$recipe->name.' for good?'"
-                            :warnings="$this->usage()?->warnings() ?? []"
-                        >
-                            @if ($this->usage()?->canBeDeletedForGood())
-                                <x-button tone="danger" wire:click="deleteForGood({{ $recipe->id }})">
-                                    Delete it for good
-                                </x-button>
-                            @else
-                                <p class="text-sm font-medium text-ink sm:basis-full dark:text-night-ink">
-                                    It cannot be deleted. {{ $this->usage()?->whyItCannotBeDeleted() }}
-                                    Leaving it out of the vault keeps all of that true.
-                                </p>
-                            @endif
-
-                            <x-button wire:click="cancelRemove">Keep it</x-button>
-                        </x-confirm-panel>
-                    @endif
-                </article>
+                    </x-slot:trailing>
+                </x-list-row>
             @endforeach
-        </x-settings-section>
+        </x-row-group>
     @endif
 </div>

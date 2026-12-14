@@ -18,6 +18,12 @@ use Closure;
  * something else may point at, so it goes through a confirmation and is removed
  * on its own, immediately, leaving whatever else the household has typed
  * untouched.
+ *
+ * On the phone each row is a list row (MM-38): its name and a meta line, which
+ * opens to the row's fields and its Remove. A row nobody has saved yet is always
+ * open, and so is one with a problem to fix after a save, so the message is never
+ * folded away. Open or not, every row's fields are on the page, and the save
+ * takes them all.
  */
 trait EditsRows
 {
@@ -41,12 +47,56 @@ trait EditsRows
     public ?string $status = null;
 
     /**
+     * The saved rows the household has opened, by id.
+     *
+     * @var array<int, int>
+     */
+    public array $open = [];
+
+    /**
      * Any edit retires the "Saved" banner, so it always refers to what is in the
      * database rather than to what is on screen (MM-4).
      */
     public function updated(string $property): void
     {
         $this->saved = false;
+    }
+
+    /**
+     * Open a saved row to its fields, or fold it back to its line.
+     */
+    public function toggleRow(int $id): void
+    {
+        $this->open = in_array($id, $this->open, true)
+            ? array_values(array_diff($this->open, [$id]))
+            : [...$this->open, $id];
+
+        if (! in_array($id, $this->open, true) && $this->removing === $id) {
+            $this->removing = null;
+        }
+    }
+
+    /**
+     * Whether a row shows its fields: opened, never saved, being asked about, or
+     * holding a problem from the last save.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    public function isOpen(int $index, array $row): bool
+    {
+        $id = $row['id'] ?? null;
+
+        if ($id === null || in_array((int) $id, $this->open, true) || $this->removing === (int) $id) {
+            return true;
+        }
+
+        foreach ($this->getErrorBag()->keys() as $key) {
+            if (str_starts_with($key, "rows.{$index}.")) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function addRow(): void
@@ -98,6 +148,11 @@ trait EditsRows
         ));
 
         $this->removing = null;
+        $this->open = array_values(array_diff($this->open, [$id]));
+
+        // Errors are keyed by row index, and the rows below this one have just moved
+        // up one: an old error would open, and show under, the wrong row.
+        $this->resetValidation();
     }
 
     /**

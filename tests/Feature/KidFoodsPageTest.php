@@ -231,3 +231,18 @@ it('leaves the stored grocery list to catch up with the change itself', function
 
     Carbon::setTestNow();
 });
+
+it('forgets the last save’s problems when a row is taken off, so none lands on the wrong row', function () {
+    // Errors are keyed by the row's place on the form, and taking a row off moves
+    // every row under it up one (MM-38 review).
+    $bread = KidBackupFood::factory()->create(['name' => 'Bread']);
+    KidBackupFood::factory()->create(['name' => 'Yogurt tubes']);
+
+    Livewire::test(KidFoods::class)
+        ->set('rows.1.name', '')
+        ->call('save')
+        ->assertHasErrors('rows.1.name')
+        ->call('confirmRemove', $bread->id)
+        ->call('remove', $bread->id)
+        ->assertHasNoErrors();
+});

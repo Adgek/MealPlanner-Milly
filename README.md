@@ -39,7 +39,14 @@ Working today:
 - **The vault and the inventories**: **Recipes** (`/recipes`) for the recipes, their
   ingredients, their upstream prep and their bulk packs; **Kitchen** (`/kitchen`) for
   the recurring projects and the freezer stash; **Kid foods** (`/kid-foods`) for the
-  backup inventory. Each list page is also where something gets retired or removed.
+  backup inventory. Remove is in each thing's editor (MM-38): the last card of a
+  recipe's or a project's page, or the last thing in an opened stash, kid food or bulk
+  pack row, behind the same "are you sure?".
+- **Finding a recipe** (MM-38): on **Recipes**, type in **Search the vault** (any part of
+  the name, or a bulk pack it splits, like "beef"), or tap the chips: **Me can cook** /
+  **Partner can cook** (under your own names; a recipe for both counts for either),
+  **15 min**, **Splits a bulk pack**. They narrow together, **All** clears them, and
+  Back from a recipe keeps them.
 - **Loading your own recipes from a file** (MM-29): on **Recipes**, **Upload a recipe
   file** takes one `.json` recipe file and saves it whole, or lists every problem by
   its field and saves nothing. A name already in the vault asks first: replace that
@@ -56,8 +63,9 @@ Working today:
   a recipe site going away never breaks it. Replace it or remove it the same way. A file
   or link it can't use (a HEIC, a PDF, an icon, over 20 MB, a site that turns Milly away)
   is refused in a sentence. The photos are in the nightly backup and come back with a
-  restore. The edit page and the kitchen dashboard show them (MM-36); the phone pages
-  are MM-37 and MM-38. Not yet tried with a real phone's camera.
+  restore. The edit page, the kitchen dashboard (MM-36), `/plan` (MM-37) and the vault's
+  rows (MM-38; a row without one says "Add a photo") show them. Not yet tried with a
+  real phone's camera.
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
   they have, narrowing a solo night (and printing the time it narrowed it to), holding
@@ -145,9 +153,10 @@ Not here yet: the packaged recipe agent (MM-32), which turns a YouTube video as 
 as a web page into a recipe file. Until then, the instructions on `/recipes/file-format`
 pasted into a Claude project do the web-page half.
 
-Also not here yet: **the rest of the new look.** MM-34 laid the theme and the shared
-parts; `/plan` (MM-37, above) and the dashboard (MM-36) are rearranged; still to come
-are the other pages as rows with photos (MM-38). The whole
+**The new look is on every page now.** MM-34 laid the theme and the shared parts; the
+dashboard (MM-36), `/plan` (MM-37, above) and Recipes, Kitchen, Kid foods, Settings and
+the editors (MM-38, above) are rearranged. Still for a person: the real phones and the
+kitchen tablet. The whole
 direction is in [`docs/design.md`](docs/design.md), with mockups to open in a browser in
 [`docs/design/mockups/`](docs/design/mockups/).
 

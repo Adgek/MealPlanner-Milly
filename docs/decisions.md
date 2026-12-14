@@ -3718,12 +3718,16 @@ more than before). Demo: [`docs/demos/MM-36.md`](demos/MM-36.md).
   19 min", "in 2 h 5 min", "now"; whole minutes, as `NextBlocks` counts a shop for its
   whole minute). After that it stays in Today as a plain tile, "Gone by · for Thu 15 Jan
   to Sun 18 Jan", so the column still reads in time order; the badge moves to the next
-  shop. Tomorrow's shop is plain, with no countdown.
+  shop. Tomorrow's shop is plain, with no countdown. "Gone by" is `NextBlocks`' answer (a
+  shop before `nextShop()` has gone by), handed to `Job::shop()`, so there is one rule
+  for it, not two.
 - **Projects follow their prep block.** Under tonight's block, a tile each with the plan
   page's status ("Never done before", "Done Mon 12 Jan" in done's words with the tick);
   under tomorrow's, their names on the block's tile. A block further off shows only as
   its badge. "Nothing due on the prep block. Next: Hummus, due Sun 18 Jan." and "On the
-  list once the Sun 11 Jan shop is planned." stay, on the block's tile.
+  list once the Sun 11 Jan shop is planned." stay, on the block's tile, tomorrow's too:
+  "Big batch minestrone · Fresh hummus. On the list once the Sun 11 Jan shop is
+  planned." (every Sunday morning before the shop is planned).
 - **The freezer stash is a badge, not a list**: "Freezer 5 · 1 low" (portions in the
   stash, meals running low by the Settings warning), "Freezer empty". The names are on
   `/kitchen`. This is the design's badge; the board's own list of the stash is gone.
@@ -3732,17 +3736,31 @@ more than before). Demo: [`docs/demos/MM-36.md`](demos/MM-36.md).
   shop." is gone: the strip then opens with the shop tile.
 - **Badges and the strip say things short:** "Shop tomorrow 8 am", "Prep block Mon 8 pm",
   "Prep block now, until 9 pm" (`KitchenBoard::shortDay()`, `shortTime()`), and "Tue" for
-  a night in the strip. The tiles keep the full times. The top bar is one row; a long
+  a night in the strip. A badge a week away is dated, "Prep block Mon 19 Jan 8 pm":
+  after Monday's block has ended, "Mon" on a Monday evening would read as tonight. The tiles keep the full times. The top bar is one row; a long
   date beside long badges ("Wednesday 30 September", "Prep block now, until 10:30 pm")
   ends the shop and prep badges in "…" rather than push the clock off.
 - **One screen, by limits rather than luck.** Four of today's jobs, then two of
-  tomorrow's (one when today is full), each column ending "and N more". A tile's title
+  tomorrow's (one when today is full), each column ending "and N more".
+- **Today first, when a column is full (MM-36 review, the board's call).** What is behind
+  us gives up its place first: a shop gone by and a project done, earliest first, only
+  as many as needed (`Job::fitting()`, `spent`). Then the latest are left for "and N
+  more", and what is shown keeps its time order. A step that is overdue but not done
+  still counts as still to do. So the morning's shop cannot push tonight's 8:00 pm block
+  off the screen. Unit-tested in `JobTest`.
+- **A quiet column** is one calm tile: "Nothing due today" / "Nothing due tomorrow",
+  "Nothing to prep or thaw today, and no shop." (`KitchenBoard::quietDay()`). The board's
+  few fixed labels ("Cooking", "Time to cook", the strip's "Shop") are its constants, so
+  no word is made up in the view. A tile's title
   and state are one line each (cut with "…"), two each while the column holds no more
   than two jobs. Tonight's photo gives up height first; the dish is one line at 48 px.
   Checked at 1280×800 in every walked case, both themes, with nothing scrolled or cut.
 - **Tonight's card is a white card** with the photo inside it, no longer the dinner tint,
   so the soft ink is allowed on it again. The raw split and the kids' line are rows of
-  their own; "Nothing fits" says why and what to do on a warn-tinted row, in ink.
+  their own; "Nothing fits" says why and what to do on a warn-tinted row, in ink. The
+  household's free text (the split, the kids' line, a night off's reason) is held to two
+  lines, the planner's note to two and "Nothing fits" to three, each ending in "…", so a
+  long one never pushes the card's last line off.
 - **A night looks as it does on `/plan`**: the colours and icons are its `NightCard`'s
   (MM-37: `dishTone()` / `dishIcon()` in the photo's place, `cookTone()`, `timeTone()`),
   and the raw split and the planner's other words are its `splitNote` and `plannerNote`,

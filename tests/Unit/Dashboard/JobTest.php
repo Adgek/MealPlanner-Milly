@@ -39,29 +39,44 @@ it('makes today\'s shop the strong tile, counting down, until its time has gone 
     $shop = kitchen('2026-01-14 17:30');
     $about = 'No plan yet for Thu 15 Jan to Sun 18 Jan';
 
-    $before = Job::shop($shop, kitchen('2026-01-14 17:11'), $about);
+    $before = Job::shop($shop, kitchen('2026-01-14 17:11'), $about, hasPassed: false);
 
     expect($before->title)->toBe('Shop at 5:30 pm')
         ->and($before->state)->toBe('in 19 min · No plan yet for Thu 15 Jan to Sun 18 Jan')
         ->and($before->strong)->toBeTrue()
         ->and([$before->tone, $before->icon])->toBe(['shop', 'cart']);
 
-    // Within its minute it is still the shop to go to.
-    expect(Job::shop($shop, kitchen('2026-01-14 17:30:40'), $about))
+    // Within its minute it is still the next shop (NextBlocks), so not gone by.
+    expect(Job::shop($shop, kitchen('2026-01-14 17:30:40'), $about, hasPassed: false))
         ->strong->toBeTrue()
         ->state->toBe('now · '.$about);
 
-    $after = Job::shop($shop, kitchen('2026-01-14 17:31'), 'for Thu 15 Jan to Sun 18 Jan');
+    $after = Job::shop($shop, kitchen('2026-01-14 17:31'), 'for Thu 15 Jan to Sun 18 Jan', hasPassed: true);
 
     expect($after->strong)->toBeFalse()
+        ->and($after->spent)->toBeTrue()
         ->and($after->state)->toBe('Gone by · for Thu 15 Jan to Sun 18 Jan');
 });
 
 it('shows tomorrow\'s shop plainly, with no countdown', function () {
-    $job = Job::shop(kitchen('2026-01-14 17:30'), kitchen('2026-01-13 20:00'), 'Planned: Thu 15 Jan to Sun 18 Jan');
+    $job = Job::shop(kitchen('2026-01-14 17:30'), kitchen('2026-01-13 20:00'), 'Planned: Thu 15 Jan to Sun 18 Jan', hasPassed: false);
 
     expect($job->strong)->toBeFalse()
         ->and($job->state)->toBe('Planned: Thu 15 Jan to Sun 18 Jan');
+});
+
+it('reads "today" on the kitchen clock, not UTC\'s', function () {
+    // 2:00 am UTC on the 14th is 9:00 pm on the 13th in Toronto: the shop on the
+    // 14th is tomorrow's, plain, with no countdown.
+    $job = Job::shop(kitchen('2026-01-14 17:30'), CarbonImmutable::parse('2026-01-14 02:00', 'UTC'), 'for Thu 15 Jan to Sun 18 Jan', hasPassed: false);
+
+    expect($job->strong)->toBeFalse()
+        ->and($job->state)->toBe('for Thu 15 Jan to Sun 18 Jan');
+
+    // And 9:00 pm UTC on the 14th is 4:00 pm in Toronto: today's, counting down.
+    expect(Job::shop(kitchen('2026-01-14 17:30'), CarbonImmutable::parse('2026-01-14 21:00', 'UTC'), 'for …', hasPassed: false))
+        ->strong->toBeTrue()
+        ->state->toBe('in 1 h 30 min · for …');
 });
 
 it('words a prep step and a thaw as the prep reminder does, with their own colours', function () {
@@ -115,7 +130,7 @@ it('puts a day\'s jobs in time order, keeping a prep block\'s projects under it'
         Job::project(['name' => 'Hummus', 'status' => 'Never done before', 'done' => false], $block),
         Job::project(['name' => 'Chicken stock', 'status' => 'Never done before', 'done' => false], $block),
         Job::due(dueAt('2026-01-12 18:00', '2026-01-13'), $now, $today),
-        Job::shop(kitchen('2026-01-12 10:00'), $now, 'for Tue 13 Jan to Wed 14 Jan'),
+        Job::shop(kitchen('2026-01-12 10:00'), $now, 'for Tue 13 Jan to Wed 14 Jan', hasPassed: false),
         Job::due(dueAt('2026-01-12 16:00', '2026-01-12', what: 'Marinate the beef'), $now, $today),
     ]);
 
@@ -136,5 +151,64 @@ it('says a badge\'s day and time as short as they read', function () {
         ->and(KitchenBoard::shortTime(kitchen('2026-01-14 17:30')))->toBe('5:30 pm')
         ->and(KitchenBoard::shortDay(CarbonImmutable::parse('2026-01-12'), $today))->toBe('today')
         ->and(KitchenBoard::shortDay(CarbonImmutable::parse('2026-01-13'), $today))->toBe('tomorrow')
-        ->and(KitchenBoard::shortDay(CarbonImmutable::parse('2026-01-14'), $today))->toBe('Wed');
+        ->and(KitchenBoard::shortDay(CarbonImmutable::parse('2026-01-14'), $today))->toBe('Wed')
+        ->and(KitchenBoard::shortDay(CarbonImmutable::parse('2026-01-18'), $today))->toBe('Sun')
+        // A week away is dated: Monday evening's "Mon" would read as tonight.
+        ->and(KitchenBoard::shortDay(CarbonImmutable::parse('2026-01-19'), $today))->toBe('Mon 19 Jan');
+});
+
+it('says a quiet day plainly, with no "else"', function () {
+    expect(KitchenBoard::quietDay('today'))->toBe(['Nothing due today', 'Nothing to prep or thaw today, and no shop.'])
+        ->and(KitchenBoard::quietDay('tomorrow'))->toBe(['Nothing due tomorrow', 'Nothing to prep or thaw tomorrow, and no shop.']);
+});
+
+/** @param  array<int, Job>  $jobs */
+function titles(array $jobs): array
+{
+    return array_map(fn (Job $job) => $job->title, $jobs);
+}
+
+it('keeps every job when they fit', function () {
+    $now = kitchen('2026-01-12 19:00');
+    $jobs = [
+        Job::shop(kitchen('2026-01-12 10:00'), $now, 'for …', hasPassed: true),
+        Job::prepBlock(kitchen('2026-01-12 20:00'), kitchen('2026-01-12 21:00'), $now),
+    ];
+
+    expect(titles(Job::fitting($jobs, 4)))->toBe(['Shop at 10:00 am', 'Prep block 8:00–9:00 pm']);
+});
+
+it('gives a full column\'s places to what is still to do: a shop gone by and a done project go first', function () {
+    $now = kitchen('2026-01-12 19:00');
+    $today = CarbonImmutable::parse('2026-01-12');
+    $block = kitchen('2026-01-12 20:00');
+
+    $jobs = Job::inTimeOrder([
+        Job::shop(kitchen('2026-01-12 10:00'), $now, 'for …', hasPassed: true),
+        Job::due(dueAt('2026-01-12 16:00', '2026-01-12', what: 'Marinate the beef'), $now, $today),
+        Job::due(dueAt('2026-01-12 18:00', '2026-01-13'), $now, $today),
+        Job::prepBlock($block, kitchen('2026-01-12 21:00'), $now),
+        Job::project(['name' => 'Hummus', 'status' => 'Done Mon 12 Jan', 'done' => true], $block),
+        Job::project(['name' => 'Chicken stock', 'status' => 'Never done before', 'done' => false], $block),
+    ]);
+
+    // Six for four places: the shop and the done hummus give theirs up; the overdue
+    // marinade keeps its, and the rest stay in time order.
+    expect(titles(Job::fitting($jobs, 4)))->toBe(['Marinate the beef', 'Soak the beans', 'Prep block 8:00–9:00 pm', 'Chicken stock']);
+
+    // Five for four: only the first of what is behind us goes.
+    expect(titles(Job::fitting(array_slice($jobs, 0, 5), 4)))
+        ->toBe(['Marinate the beef', 'Soak the beans', 'Prep block 8:00–9:00 pm', 'Hummus']);
+});
+
+it('leaves the latest for "and N more" when nothing is behind us', function () {
+    $now = kitchen('2026-01-12 09:00');
+    $today = CarbonImmutable::parse('2026-01-12');
+
+    $jobs = Job::inTimeOrder(array_map(
+        fn (string $at) => Job::due(dueAt("2026-01-12 {$at}", '2026-01-13', what: "Step at {$at}"), $now, $today),
+        ['10:00', '12:00', '14:00', '16:00', '18:00'],
+    ));
+
+    expect(titles(Job::fitting($jobs, 4)))->toBe(['Step at 10:00', 'Step at 12:00', 'Step at 14:00', 'Step at 16:00']);
 });

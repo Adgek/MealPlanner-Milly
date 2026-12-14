@@ -8,7 +8,7 @@
 
     Sizes are 36, 40 (the default), 48 and 56 px. `solid` fills the circle with the colour
     itself and draws the icon white, for the one "do this next" tile (the dashboard's
-    shop, MM-36); white on any meaning but kids and prep is at least 3:1, so keep it to those.
+    shop, MM-36). White on kids or prep is under 3:1, so not on kids or prep.
 --}}
 @props([
     'tone' => 'plain',

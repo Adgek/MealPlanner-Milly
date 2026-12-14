@@ -52,7 +52,7 @@ follows from them.
 5. **Food is shown, not named.** Wherever a dish appears, its photo is next to it: big
    on tonight's card, a circle everywhere else. No photo yet means a tinted icon, never a
    grey box.
-6. **Quiet days look calm, not broken.** Nothing due gets one calm line ("Nothing else
+6. **Quiet days look calm, not broken.** Nothing due gets one calm line ("Nothing due
    today"), not a row of empty boxes.
 
 ## Theme tokens (Tailwind v4)
@@ -398,7 +398,9 @@ added"). Where it settled what the plan above left open:
   and the time; the raw split and the kids' line are rows below them, each with its icon.
 - **The badge row** says times short ("Prep block Mon 8 pm"); the shop and prep badges
   end in "…" before the clock is pushed off a narrow day.
-- **A quiet day** is one tile with `coffee-outline`: "Nothing else today".
+- **A quiet day** is one tile with `coffee-outline`: "Nothing due today".
+- **A full column** keeps today first: a shop gone by or a project done gives up its
+  place before anything still to do (`Job::fitting()`).
 - **The strip's shop tile** is a narrow blue tile, "Shop / Wed 5:30 pm", and only the
   next shop gets one.
 

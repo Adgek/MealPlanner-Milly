@@ -17,9 +17,7 @@ use App\Planning\Pick;
 use App\Planning\PlanningRules;
 use App\Planning\RawSplitPairing;
 use App\Planning\ShoppingCalendar;
-use App\Planning\ShoppingWindow;
 use App\Reminders\AheadOfDinner;
-use App\Reminders\DueAhead;
 use App\Reminders\NextBlocks;
 use App\Reminders\PrepReminders;
 use App\Review\NightCard;
@@ -66,14 +64,22 @@ final class KitchenBoard
      */
     public const NIGHTS_AFTER_TONIGHT = 6;
 
+    /** Under the cook's name on tonight's card. */
+    public const COOK_LABEL = 'Cooking';
+
+    /** Under the time on tonight's card. */
+    public const TIME_LABEL = 'Time to cook';
+
+    /** The week strip's tile where the next shop falls. */
+    public const SHOP_LABEL = 'Shop';
+
     /**
-     * @param  array<int, array{kind: 'night', date: string, day: string, card: ?NightCard, photo: ?string}|array{kind: 'shop', when: string}>  $comingUp
+     * Only what the page reads: what the jobs and the strip are made from stays
+     * inside read().
+     *
+     * @param  array<int, array{kind: 'night', day: string, card: ?NightCard, photo: ?string}|array{kind: 'shop', when: string}>  $comingUp
      * @param  array<int, Job>  $todayJobs
      * @param  array<int, Job>  $tomorrowJobs
-     * @param  array<int, DueAhead>  $prepToday
-     * @param  array<int, DueAhead>  $prepTomorrow
-     * @param  array<int, array{name: string, status: string, done: bool}>  $prepProjects
-     * @param  array{name: string, when: string}|null  $nextProject
      * @param  array<int, array{name: string, portions: int, low: bool}>  $stash
      */
     public function __construct(
@@ -93,22 +99,12 @@ final class KitchenBoard
         public readonly array $todayJobs,
         /** Tomorrow's, the same way, with the block's projects named under it. */
         public readonly array $tomorrowJobs,
-        public readonly array $prepToday,
-        public readonly array $prepTomorrow,
+        /** The next shop, for its badge. */
         public readonly CarbonImmutable $nextShop,
-        public readonly ShoppingWindow $nextShopWindow,
-        /** The nights the next shop's plan holds (NightRuns), or null when it has no plan yet. */
-        public readonly ?string $nextShopPlanned,
+        /** The next prep block, for its badge. */
         public readonly CarbonImmutable $prepBlockStart,
         public readonly CarbonImmutable $prepBlockEnd,
-        /** The kitchen projects on the next prep block (MM-12). */
-        public readonly array $prepProjects,
-        /**
-         * The shop that buys for the next prep block, when it has no plan yet: then
-         * $prepProjects is what planning it will put there, not what is there.
-         */
-        public readonly ?CarbonImmutable $prepBlockUnplannedShop,
-        public readonly ?array $nextProject,
+        /** The freezer meals in the vault, for the freezer badge. */
         public readonly array $stash,
     ) {}
 
@@ -172,7 +168,6 @@ final class KitchenBoard
 
             $comingUp[] = [
                 'kind' => 'night',
-                'date' => NextBlocks::dayWords($date, $today),
                 // The strip's short day: a week fits, so the weekday is enough.
                 'day' => $date->format('D'),
                 'card' => $card($date->toDateString()),
@@ -214,12 +209,14 @@ final class KitchenBoard
         // the prep block if it falls that day. Today lists the block's projects as
         // tiles of their own; tomorrow names them under the block.
         $jobsOn = function (CarbonImmutable $day, array $due, bool $detailed) use (
-            $blocks, $now, $today, $shopAbout, $prepStart, $prepEnd, $block, $prepProjects, $unplannedShop, $nextProject,
+            $blocks, $now, $today, $nextShop, $shopAbout, $prepStart, $prepEnd, $block, $prepProjects, $unplannedShop, $nextProject,
         ): array {
             $jobs = [];
 
             if (($shop = $blocks->shopOn($day)) !== null) {
-                $jobs[] = Job::shop($shop, $now, $shopAbout($shop));
+                // Gone by is NextBlocks' answer, not a second rule: a shop before the
+                // next one is behind us.
+                $jobs[] = Job::shop($shop, $now, $shopAbout($shop), hasPassed: $shop->lessThan($nextShop));
             }
 
             foreach ($due as $item) {
@@ -232,9 +229,16 @@ final class KitchenBoard
                     : null;
                 $unplanned = $unplannedShop === null ? null : 'On the list once the '.$unplannedShop->format('D j M').' shop is planned.';
 
-                $jobs[] = Job::prepBlock($prepStart, $prepEnd, $now, $nothing ?? ($detailed
-                    ? $unplanned
-                    : implode(' · ', array_column($prepProjects, 'name'))));
+                // Tomorrow names the projects, and says when they are only what
+                // planning will put there: "Big batch minestrone · Fresh hummus. On
+                // the list once the Sun 11 Jan shop is planned."
+                $named = implode(' · ', array_column($prepProjects, 'name'));
+
+                $jobs[] = Job::prepBlock($prepStart, $prepEnd, $now, $nothing ?? match (true) {
+                    $detailed => $unplanned,
+                    $unplanned === null => $named,
+                    default => $named.'. '.$unplanned,
+                });
 
                 if ($detailed) {
                     foreach ($prepProjects as $project) {
@@ -255,16 +259,9 @@ final class KitchenBoard
             comingUp: $comingUp,
             todayJobs: $jobsOn($today, $prepToday, detailed: true),
             tomorrowJobs: $jobsOn($tomorrow, $prepTomorrow, detailed: false),
-            prepToday: $prepToday,
-            prepTomorrow: $prepTomorrow,
             nextShop: $nextShop,
-            nextShopWindow: $nextShopWindow,
-            nextShopPlanned: $nextShopPlanned,
             prepBlockStart: $prepStart,
             prepBlockEnd: $prepEnd,
-            prepProjects: $prepProjects,
-            prepBlockUnplannedShop: $unplannedShop,
-            nextProject: $nextProject,
             stash: $stash
                 ->map(fn (FreezerItem $item) => [
                     'name' => $item->name,
@@ -373,16 +370,31 @@ final class KitchenBoard
     }
 
     /**
-     * A day within the coming week, said short for a badge or the week strip:
-     * "today", "tomorrow", "Wed". Nothing on the board is more than a week away.
+     * A day, said short for a badge or the week strip: "today", "tomorrow", "Wed",
+     * and from a week away the date, "Mon 21 Dec", since "Mon" on a Monday evening
+     * would read as tonight. The next shop and prep block are at most a week away.
      */
     public static function shortDay(DateTimeInterface $date, DateTimeInterface $today): string
     {
-        return match (CalendarDate::daysBetween($today, $date)) {
-            0 => 'today',
-            1 => 'tomorrow',
+        $days = CalendarDate::daysBetween($today, $date);
+
+        return match (true) {
+            $days === 0 => 'today',
+            $days === 1 => 'tomorrow',
+            $days >= 7 => CalendarDate::of($date)->format('D j M'),
             default => CalendarDate::of($date)->format('D'),
         };
+    }
+
+    /**
+     * The one calm tile a column shows when nothing is due: [title, state].
+     *
+     * @param  'today'|'tomorrow'  $day
+     * @return array{0: string, 1: string}
+     */
+    public static function quietDay(string $day): array
+    {
+        return ["Nothing due {$day}", "Nothing to prep or thaw {$day}, and no shop."];
     }
 
     // -----------------------------------------------------------------

@@ -350,23 +350,24 @@ it('shows on the tablet the evening before that the frozen half comes out of the
 
     Livewire::test(KitchenDashboard::class)
         ->assertSeeInOrder([
-            // Monday: only tonight's prep block is due today.
-            'Today',
+            // Monday: only tonight's prep block is due today. Anchored on the columns'
+            // headings, since "Today" and "Tomorrow" are in the badges too.
+            'id="today"',
             'Prep block 8:00–9:00 pm',
-            'Tomorrow',
+            'id="tomorrow"',
             'Ground beef: move the frozen half from the freezer to the fridge',
             'Start by 6:00 pm · for White Boy Tacos on Wed 14 Jan',
-        ]);
+        ], false);
 
     theKitchenClockSays('2026-01-13 09:00');
 
     Livewire::test(KitchenDashboard::class)
         ->assertSeeInOrder([
-            'Today',
+            'id="today"',
             'Ground beef: move the frozen half from the freezer to the fridge',
             'Start by 6:00 pm · for White Boy Tacos tomorrow',
-            'Tomorrow',
-        ]);
+            'id="tomorrow"',
+        ], false);
 });
 
 /*
@@ -525,10 +526,11 @@ it('freezes the half at the shop when the tacos are the night after the last raw
 
     Livewire::test(KitchenDashboard::class)
         ->assertSeeInOrder([
-            'Today',
+            'id="today"',
             'Ground beef: move the frozen half from the freezer to the fridge',
             'Start by 6:00 pm · for White Boy Tacos tomorrow',
-        ]);
+            'id="tomorrow"',
+        ], false);
 });
 
 it('says the same about a split whatever day it is read', function () {

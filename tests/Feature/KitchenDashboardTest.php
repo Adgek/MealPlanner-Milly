@@ -316,7 +316,15 @@ it('names the projects under tomorrow\'s prep block', function () {
     KitchenProject::factory()->create(['name' => 'Big batch minestrone', 'every_days' => 21, 'last_done_on' => null]);
     KitchenProject::factory()->create(['name' => 'Fresh hummus', 'every_days' => 7, 'last_done_on' => null]);
 
-    expect(theDashboardReads())->toContain('Tomorrow Prep block 8:00–9:00 pm Big batch minestrone · Fresh hummus');
+    // Sunday noon, and the Sunday shop not planned: these are what planning it will
+    // put on the block, and the tile says so.
+    expect(theDashboardReads())->toContain('Tomorrow Prep block 8:00–9:00 pm Big batch minestrone · Fresh hummus. On the list once the Sun 11 Jan shop is planned.');
+
+    // Once it is planned, the names alone.
+    (new MealPlanner)->planWindow((new MealPlanner)->windowFor(aDate('2026-01-11')));
+
+    expect(theDashboardReads())->toContain('Tomorrow Prep block 8:00–9:00 pm Big batch minestrone · Fresh hummus This week')
+        ->not->toContain('On the list once');
 });
 
 it('says when nothing is on the prep block, and which project comes next', function () {
@@ -351,7 +359,7 @@ it('gives a quiet day one calm tile', function () {
     theKitchenClockSays('2026-01-15 09:00');
 
     expect(theDashboardReads())
-        ->toContain('Today Nothing else today Nothing to prep or thaw today, and no shop. Tomorrow');
+        ->toContain('Today Nothing due today Nothing to prep or thaw today, and no shop. Tomorrow');
 
     expect(substr_count(Livewire::test(KitchenDashboard::class)->html(), 'data-quiet='))->toBe(2);
 });
@@ -396,15 +404,23 @@ it('moves tonight on at midnight in the kitchen, with nobody touching it', funct
     $page = Livewire::test(KitchenDashboard::class);
     $page->assertSeeInOrder(['Monday 12 January', 'Tonight', 'Beef Bulgogi', 'This week', 'White Boy Tacos']);
 
+    // The same component, redrawn by the poll: what it now reads, as on the screen.
+    $reads = fn () => trim(preg_replace('/\s+/', ' ', strip_tags($page->html())));
+
     theKitchenClockSays('2026-01-12 23:59:30');
-    $page->call('$refresh')
-        ->assertSeeInOrder(['Monday 12 January', 'Tonight', 'Beef Bulgogi', 'Tomorrow', 'Soak the beans', 'for Chili on Wed 14 Jan', 'This week', 'White Boy Tacos', 'Tue']);
+    $page->call('$refresh');
+    expect($reads())->toContain('Monday 12 January')
+        ->toContain('Tonight · 6:00 pm Beef Bulgogi')
+        ->toContain('Tomorrow Soak the beans Start by 6:00 pm · for Chili on Wed 14 Jan This week White Boy Tacos Tue');
 
     // The next poll, a minute later: the same component, a new day.
     theKitchenClockSays('2026-01-13 00:00:30');
-    $page->call('$refresh')
-        ->assertSeeInOrder(['Tuesday 13 January', 'Tonight', 'White Boy Tacos', 'Today', 'Soak the beans', 'for Chili tomorrow', 'Tomorrow', 'This week', 'Chili', 'Wed'])
-        ->assertDontSee('Beef Bulgogi');
+    $page->call('$refresh');
+    expect($reads())->toContain('Tuesday 13 January')
+        ->toContain('Tonight · 6:00 pm White Boy Tacos')
+        ->toContain('Today Soak the beans Start by 6:00 pm · for Chili tomorrow')
+        ->toContain('This week Chili Wed')
+        ->not->toContain('Beef Bulgogi');
 });
 
 // ---------------------------------------------------------------------
@@ -594,4 +610,32 @@ it('keeps a busy day to one screen: four of today\'s jobs, one of tomorrow\'s, a
     expect(theDashboardReads())
         ->toContain('Today Pickle the onions Start by 12:00 pm · for Pulled pork tonight Shred the cabbage')
         ->toContain('and 1 more Tomorrow Soak the lentils Start by 2:00 pm · for Dal on Wed 14 Jan and 2 more This week');
+});
+
+it('dates a badge a week away, so Monday evening\'s "Prep block Mon" cannot read as tonight', function () {
+    // Monday's block ended at 9:00 pm: the next one is next Monday.
+    theKitchenClockSays('2026-01-12 21:30');
+
+    expect(theDashboardReads())->toContain('Prep block Mon 19 Jan 8 pm');
+});
+
+it('lets a shop gone by give up its place before tonight\'s prep block does', function () {
+    // Wednesday 7:00 pm, the prep block moved to Wednesday 8:00 pm. Today: the 5:30 pm
+    // shop (gone by), steps at 6:00 (overdue, still to do), 7:00, 8:00 and 9:00 pm,
+    // and the block at 8:00 pm. Six for four places: the shop gives up its place, and
+    // the 9:00 pm step is the one left for "and N more", not the block.
+    HouseholdSettings::set(HouseholdSettings::KEY_PREP_BLOCK, ['weekday' => 'wednesday', 'start' => '20:00', 'end' => '21:00']);
+    theKitchenClockSays('2026-01-14 19:00');
+    $planner = new MealPlanner;
+    $plan = $planner->planWindow($planner->windowFor(aDate('2026-01-14')));
+    $planner->chooseMeal(theNight($plan, 0), aKitchenRecipe('Pulled pork', prep: [
+        ['Soak the beans', 24], ['Brine the chicken', 23], ['Start the dough', 22], ['Rub the pork', 21],
+    ]));
+
+    expect(theDashboardReads())
+        ->toContain('Today Soak the beans Overdue: it should have started by 6:00 pm')
+        ->toContain('Start the dough Start by 8:00 pm · for Pulled pork tomorrow Prep block 8:00–9:00 pm')
+        ->toContain('and 2 more Tomorrow')
+        ->not->toContain('Shop at 5:30 pm')
+        ->not->toContain('Rub the pork');
 });

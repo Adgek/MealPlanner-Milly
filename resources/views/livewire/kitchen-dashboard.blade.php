@@ -33,7 +33,9 @@
 --}}
 @php
     // Kept short so the board fits the tablet without scrolling: nobody is there to scroll it.
-    // Four of today's, then two of tomorrow's, or one when today is full.
+    // Four of today's, then two of tomorrow's, or one when today is full. What a
+    // full column shows is Job::fitting()'s: a shop gone by or a project done gives
+    // up its place first.
     $todayLimit = 4;
     $tomorrowLimit = count($board->todayJobs) >= $todayLimit ? 1 : 2;
 
@@ -106,7 +108,7 @@
                         <p class="text-xl">Nothing is planned for tonight. Plan the shop on a phone, on the Plan page.</p>
                     @elseif ($card->isNightOff)
                         <p class="text-5xl font-extrabold leading-tight tracking-tight">Night off</p>
-                        <p class="text-xl">{{ $card->dinner }}</p>
+                        <p class="line-clamp-2 text-xl">{{ $card->dinner }}</p>
                     @else
                         <div class="flex items-center gap-3">
                             <p class="line-clamp-1 text-5xl font-extrabold leading-tight tracking-tight {{ $card->nothingFits ? 'text-warn-deep dark:text-night-warn' : '' }}">{{ $card->dinner }}</p>
@@ -119,21 +121,21 @@
 
                         {{-- Under the household's own name for the cook (MM-4), with the time the picker allowed (MM-20). --}}
                         <div class="grid grid-cols-2 gap-2">
-                            <x-tile scale="md" :tone="$card->cookTone()" :icon="$card->cookIcon()" :title="$card->cook" state="Cooking" />
-                            <x-tile scale="md" :tone="$card->timeTone()" :icon="$card->timeIcon()" :title="$card->timeAvailable" state="Time to cook" />
+                            <x-tile scale="md" :tone="$card->cookTone()" :icon="$card->cookIcon()" :title="$card->cook" state="{{ \App\Dashboard\KitchenBoard::COOK_LABEL }}" />
+                            <x-tile scale="md" :tone="$card->timeTone()" :icon="$card->timeIcon()" :title="$card->timeAvailable" state="{{ \App\Dashboard\KitchenBoard::TIME_LABEL }}" />
                         </div>
 
                         @if ($card->splitNote)
                             <div class="flex items-center gap-3 rounded-tile border border-line px-3 py-2 dark:border-night-line">
                                 <x-icon-dot tone="prep" icon="call-split" />
-                                <p class="text-lg leading-snug">{{ $card->splitNote }}</p>
+                                <p class="line-clamp-2 text-lg leading-snug">{{ $card->splitNote }}</p>
                             </div>
                         @endif
 
                         @if ($card->kidOffRamp)
                             <div class="flex items-center gap-3 rounded-tile border border-line px-3 py-2 dark:border-night-line">
                                 <x-icon-dot tone="kids" icon="human-child" />
-                                <p class="text-xl leading-snug"><span class="font-semibold">Kids:</span> {{ $card->kidOffRamp }}</p>
+                                <p class="line-clamp-2 text-xl leading-snug"><span class="font-semibold">Kids:</span> {{ $card->kidOffRamp }}</p>
                             </div>
                         @endif
 
@@ -166,7 +168,7 @@
                     'scale' => 'xl',
                     // Two lines for a title and a state while the column holds no more than two jobs.
                     'roomy' => count($board->todayJobs) <= 2,
-                    'quiet' => ['Nothing else today', 'Nothing to prep or thaw today, and no shop.'],
+                    'quiet' => \App\Dashboard\KitchenBoard::quietDay('today'),
                 ])
             </section>
 
@@ -178,7 +180,7 @@
                     'limit' => $tomorrowLimit,
                     'scale' => 'lg',
                     'roomy' => count($board->tomorrowJobs) <= 2 && count($board->todayJobs) <= 1,
-                    'quiet' => ['Nothing due tomorrow', 'Nothing to prep or thaw tomorrow, and no shop.'],
+                    'quiet' => \App\Dashboard\KitchenBoard::quietDay('tomorrow'),
                 ])
             </section>
         </div>
@@ -192,7 +194,7 @@
             @foreach ($board->comingUp as $row)
                 @if ($row['kind'] === 'shop')
                     <li class="flex w-32 shrink-0 flex-col justify-center rounded-tile border px-3 py-2 {{ \App\View\Meaning::Shop->tint() }} {{ \App\View\Meaning::Shop->border() }}" data-week-shop>
-                        <p class="flex items-center gap-1.5 text-lg font-bold leading-tight"><x-icon name="cart" class="text-xl text-shop" />Shop</p>
+                        <p class="flex items-center gap-1.5 text-lg font-bold leading-tight"><x-icon name="cart" class="text-xl text-shop" />{{ \App\Dashboard\KitchenBoard::SHOP_LABEL }}</p>
                         <p class="text-sm leading-snug">{{ $row['when'] }}</p>
                     </li>
                 @else

@@ -38,6 +38,12 @@ final class Job
         public readonly bool $overdue = false,
         /** A kitchen project already done: the state in done's words, with the tick. */
         public readonly bool $done = false,
+        /**
+         * Behind us: a shop gone by, a project done. Still shown in its place, but the
+         * first to give up its place when a column is full (fitting()). An overdue
+         * step is not spent: it still has to be done.
+         */
+        public readonly bool $spent = false,
     ) {}
 
     /**
@@ -48,15 +54,16 @@ final class Job
      * at its place in the day ("Gone by · …"), so the column still reads in time
      * order. Tomorrow's is plain, with no countdown.
      *
+     * Whether it has gone by is the caller's, from NextBlocks::nextShop() (a shop
+     * before the next one has), so the board has one rule for it, not two.
+     *
      * @param  string  $about  what it buys for, in the board's words: "Planned: Thu 15 Jan to Sun 18 Jan",
      *                         "No plan yet for Thu 15 Jan to Sun 18 Jan"
      */
-    public static function shop(CarbonImmutable $at, DateTimeInterface $now, string $about): self
+    public static function shop(CarbonImmutable $at, DateTimeInterface $now, string $about, bool $hasPassed): self
     {
-        // Both on the shop's own clock, so "today" is the kitchen's day.
-        $now = CarbonImmutable::instance($now)->setTimezone($at->getTimezone());
-        $isToday = $at->isSameDay($now);
-        $hasPassed = $at->lessThan($now->startOfMinute());
+        // Both on the shop's own clock, so "today" is the kitchen's day, not UTC's.
+        $isToday = $at->isSameDay(CarbonImmutable::instance($now)->setTimezone($at->getTimezone()));
 
         $state = match (true) {
             $hasPassed => 'Gone by · '.$about,
@@ -71,6 +78,7 @@ final class Job
             tone: 'shop',
             icon: 'cart',
             strong: $isToday && ! $hasPassed,
+            spent: $hasPassed,
         );
     }
 
@@ -127,6 +135,7 @@ final class Job
             tone: $project['done'] ? 'done' : 'prep',
             icon: $project['done'] ? 'check' : 'knife',
             done: $project['done'],
+            spent: $project['done'],
         );
     }
 
@@ -143,6 +152,39 @@ final class Job
         usort($jobs, fn (self $a, self $b) => $a->at->getTimestamp() <=> $b->at->getTimestamp());
 
         return $jobs;
+    }
+
+    /**
+     * The jobs a column has room for, in time order: all of them when they fit.
+     * When they do not, what is behind us (a shop gone by, a project done) gives up
+     * its place first, so tonight's prep block is not pushed into "and N more" by
+     * the morning's shop; then the latest are left for "and N more". An overdue step
+     * still counts: it still has to be done (MM-36 review).
+     *
+     * @param  array<int, self>  $jobs  in time order
+     * @return array<int, self>
+     */
+    public static function fitting(array $jobs, int $limit): array
+    {
+        $over = count($jobs) - $limit;
+
+        if ($over <= 0) {
+            return $jobs;
+        }
+
+        $kept = [];
+
+        foreach ($jobs as $job) {
+            if ($job->spent && $over > 0) {
+                $over--;
+
+                continue;
+            }
+
+            $kept[] = $job;
+        }
+
+        return array_slice($kept, 0, $limit);
     }
 
     /**

@@ -52,7 +52,7 @@ follows from them.
 5. **Food is shown, not named.** Wherever a dish appears, its photo is next to it: big
    on tonight's card, a circle everywhere else. No photo yet means a tinted icon, never a
    grey box.
-6. **Quiet days look calm, not broken.** Nothing due gets one calm line ("Nothing else
+6. **Quiet days look calm, not broken.** Nothing due gets one calm line ("Nothing due
    today"), not a row of empty boxes.
 
 ## Theme tokens (Tailwind v4)
@@ -127,8 +127,8 @@ So (MM-34 review):
   chips, notices, the confirm panel. Ink is 12–15:1 on any tint; done-deep on done's
   own tint would be 4.38.
 - **The soft ink holds on a tint over white** (4.6–5.3 on every meaning's 15% tint), but
-  not on the dinner tint over the grey page (4.38): tonight's card on the dashboard is
-  written in full ink.
+  not on the dinner tint over the grey page (4.38): anything on that tint is written in
+  full ink. (Tonight's card on the dashboard was, until MM-36 made it a white card.)
 - **No dimmed text below the soft ink.** An overdue prep step and a crossed-off line
   are `ink-soft` (5.75 on card), not a fainter shade; the line-through and the word
   "Overdue" say the rest.
@@ -333,6 +333,17 @@ Notes from building them:
   the box 28 px (`accent-done`). A crossed-off row is tinted `bg-done/10`, its words
   `ink-soft` with a line through and a done-green check at the end.
 
+### Components: what MM-36 added
+
+All additive: without the new props each draws exactly what it did.
+
+| Component | Added | Call it like this |
+| --- | --- | --- |
+| `x-tile` | `scale`: `sm` (default, the phone), `md` 18 px title, `lg` 20 px, `xl` 24 px with an 18 px state, for a screen read from across a room. `title` and `state` can be slots, for words with their own colour or clamp | `<x-tile scale="xl" size="48" tone="prep" icon="water" title="Soak the beans" state="Start by 6:00 pm" />` |
+| `x-badge` | `size="lg"` (18 px); `shrink` lets it give up width and end in "…" in a full row | `<x-badge tone="shop" icon="cart" size="lg" shrink>Shop in 19 min</x-badge>` |
+| `x-section-title` | `tone` colours the icon (the words stay soft); `size="lg"` (20 px) | `<x-section-title icon="calendar-check" tone="primary" size="lg">Today</x-section-title>` |
+| `x-icon-dot` | `solid`: the colour as the fill and the icon white, for the one "do this next" tile. Not for kids or prep, where white is under 3:1 | `<x-icon-dot tone="shop" icon="cart" size="48" solid />` |
+
 ## Photos
 
 - **One photo per recipe**, uploaded from a phone or pasted as a link. A link is
@@ -373,6 +384,25 @@ What it puts first, and where, at 1280×800, light by day, dark by the tablet's 
 
 Still nothing to tap, still one screen, still the same words as `/plan` and Slack
 (MM-14's rules hold); only how it looks changes.
+
+**Built in MM-36** ([demo](demos/MM-36.md), the details in `decisions.md`, "What MM-36
+added"). Where it settled what the plan above left open:
+
+- **Sizes:** badges 18 px (`x-badge size="lg"`), section headings 20 px
+  (`x-section-title size="lg"`), a Today tile's title 24 px and its state 18 px
+  (`x-tile scale="xl"`), Tomorrow's 20 / 16 px (`scale="lg"`), tonight's facts and the
+  week strip 18 / 14 px (`scale="md"`). Today's strong shop tile has the solid blue
+  circle (`x-icon-dot solid`).
+- **Tonight's card** is white, with the photo inset at the top (`x-recipe-photo
+  size="card"`, stretched to the height left over) and the facts as two tiles, the cook
+  and the time; the raw split and the kids' line are rows below them, each with its icon.
+- **The badge row** says times short ("Prep block Mon 8 pm"); the shop and prep badges
+  end in "…" before the clock is pushed off a narrow day.
+- **A quiet day** is one tile with `coffee-outline`: "Nothing due today".
+- **A full column** keeps today first: a shop gone by or a project done gives up its
+  place before anything still to do (`Job::fitting()`).
+- **The strip's shop tile** is a narrow blue tile, "Shop / Wed 5:30 pm", and only the
+  next shop gets one.
 
 ## The phone pages
 

@@ -39,7 +39,14 @@ Working today:
 - **The vault and the inventories**: **Recipes** (`/recipes`) for the recipes, their
   ingredients, their upstream prep and their bulk packs; **Kitchen** (`/kitchen`) for
   the recurring projects and the freezer stash; **Kid foods** (`/kid-foods`) for the
-  backup inventory. Each list page is also where something gets retired or removed.
+  backup inventory. Remove is in each thing's editor (MM-38): the last card of a
+  recipe's or a project's page, or the last thing in an opened stash, kid food or bulk
+  pack row, behind the same "are you sure?".
+- **Finding a recipe** (MM-38): on **Recipes**, type in **Search the vault** (any part of
+  the name, or a bulk pack it splits, like "beef"), or tap the chips: **Me can cook** /
+  **Partner can cook** (under your own names; a recipe for both counts for either),
+  **15 min**, **Splits a bulk pack**. They narrow together, **All** clears them, and
+  Back from a recipe keeps them.
 - **Loading your own recipes from a file** (MM-29): on **Recipes**, **Upload a recipe
   file** takes one `.json` recipe file and saves it whole, or lists every problem by
   its field and saves nothing. A name already in the vault asks first: replace that
@@ -56,8 +63,9 @@ Working today:
   a recipe site going away never breaks it. Replace it or remove it the same way. A file
   or link it can't use (a HEIC, a PDF, an icon, over 20 MB, a site that turns Milly away)
   is refused in a sentence. The photos are in the nightly backup and come back with a
-  restore. Only the edit page shows them so far: the dashboard and the phone pages are
-  MM-36 to MM-38. Not yet tried with a real phone's camera.
+  restore. The edit page and the vault's rows show them (a row without one says "Add a
+  photo"); the dashboard and `/plan` are MM-36 and MM-37. Not yet tried with a real
+  phone's camera.
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
   they have, narrowing a solo night (and printing the time it narrowed it to), holding

@@ -3624,3 +3624,51 @@ shows it so far; the dashboard (MM-36) and the phone pages (MM-37, MM-38) put it
   downloaded while the form is wrong, the route), and in `BackupCommandTest` the photos
   in the backup, the copy and the pruning, a failed dump, and `milly:restore-photos`. All
   pictures are drawn in the tests; none is committed.
+
+## What MM-38 added (the rest of the phone pages in the new look)
+
+`/recipes`, the recipe editor, `/kitchen` and the project editor, `/kid-foods`, the bulk
+ingredients page and `/settings` in MM-30's look, built from MM-34's parts and three new
+ones (`x-list-row`, `x-row-group`, `x-settings-row`; [`design.md`](design.md),
+"Components: what MM-38 built"). Every rule and message of MM-4, MM-15, MM-22, MM-25,
+MM-29 and MM-31 is unchanged; what changed is the look, the search and chips on
+`/recipes`, and where Remove sits. Demo: [`docs/demos/MM-38.md`](demos/MM-38.md).
+
+- **Remove moved from the list rows into the editors**, behind the same confirm panel
+  with the same warnings and sentences. A recipe's removal (`retire`, `deleteForGood`)
+  is `RecipeEditor`'s now, a project's (`remove`, its warnings) `ProjectEditor`'s; the
+  vault and the kitchen no longer have those actions. A removal that works goes back to
+  the list and says there what it did (the same sentence, as the flash the list already
+  showed after a save); one that is refused (a stale "delete for good", two phones
+  colliding) stays in the editor and says why beside the Remove button. The question
+  names the recipe or project as it is saved, not what is typed in the name field.
+- **The short lists edited in place stay one form with one save** (the freezer stash,
+  kid foods, bulk ingredients: MM-15's "bump three counts, press save once"). Their
+  "editor" is the row itself: a list row that opens to its fields, with Remove as the
+  last thing in it. This was the reading of "Remove moves into each editor" for items
+  that have no page of their own; giving each its own page would have broken the one
+  save. Bulk ingredients follow the same pattern, though the brief only named the other
+  three. A row with an error, a new row and a row being asked about are always open.
+  `EditsRows` holds which saved rows are open (`$open`, by id); toggling one is a
+  Livewire round trip, which on the home network is not felt.
+- **"Bring back" stays on a retired row**, beside it rather than in it: bringing one back
+  only adds to what the picker can choose. "Delete" for a retired recipe is in its
+  editor; for a retired stash meal (which has no editor), in its opened row.
+- **Search and filter on `/recipes` are `App\Vault\VaultFilter`**, a plain class pinned
+  in `tests/Unit/Vault/VaultFilterTest.php`: every word typed in the name or a bulk
+  pack's name, case and accents aside; "<cook> can cook" keeps their recipes *and* the
+  ones tagged for both; "15 min" is the chaos tier; "Splits a bulk pack" is any pack.
+  Chips narrow together; one cook chip at a time. Only the vault is filtered ("Out of the
+  vault" is listed whole), nothing is stored, and the picker never reads it. The search
+  and the chips are in the address (`?q=`, `cook`, `quick`, `splits`), so Back from a
+  recipe lands on the same list.
+- **The recipe-file upload kept its place** above the vault list (the brief: "keeps its
+  place and flow"), so on a phone the search sits under it. If the household would
+  rather have the search first, it is a move of one line.
+- **The week's time chip says minutes** ("15 min", "30 min", "60+ min"), so a night fits
+  one phone line; the select's values are the tiers, and every other place keeps the
+  tier names. The cook chip takes the cook's colour as soon as it is changed (Alpine),
+  before the save, which is still the only thing that writes.
+- **`x-form.input` and `x-form.select` take `bare`**, and `select` takes `chip`, for the
+  settings rows; their contract (`field` is the property, the id and the error key) is
+  unchanged.

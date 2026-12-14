@@ -118,9 +118,12 @@ evening following the device's own dark mode. It is written down in
 Figtree and Material Design Icons, light by day and dark when the device is in dark mode
 (the dashboard too, which was dark all day), and on a phone a bottom tab bar in place of
 the links that wrapped onto two lines. **Recipe photos exist (MM-35)**, shown on the
-recipe's edit page only so far. No page is rearranged yet: MM-36 (the dashboard), MM-37
-(`/plan`) and MM-38 (the other phone pages) do that, and put the photos in.
-[demo](demos/MM-30.md), [demo](demos/MM-34.md), [demo](demos/MM-35.md)
+recipe's edit page and, since MM-38, on the vault's rows. **MM-38 rearranged the
+other phone pages** (`/recipes` with search and filter chips, the editors, `/kitchen`,
+`/kid-foods`, bulk ingredients, `/settings`): list rows and settings rows, and Remove
+moved from the rows into each editor. MM-36 (the dashboard) and MM-37 (`/plan`) do the
+rest. [demo](demos/MM-30.md), [demo](demos/MM-34.md), [demo](demos/MM-35.md),
+[demo](demos/MM-38.md)
 
 ---
 
@@ -203,7 +206,7 @@ flowchart LR
         import(["Upload a recipe file<br/>built · MM-29"])
         links(["Turn a recipe page or video<br/>into a recipe file<br/>planned · MM-32"])
         photo(["Give a recipe a photo of the dish<br/>built · MM-35"])
-        find(["Find a recipe by searching<br/>or filtering the vault<br/>planned · MM-38"])
+        find(["Find a recipe by searching<br/>or filtering the vault<br/>built · MM-38"])
     end
 
     cooks --> see
@@ -233,12 +236,12 @@ flowchart LR
 | See every recipe, and what each one is missing | built · MM-15 | `/recipes`. Opened: the five seeded recipes, each with who may cook it, its effort tier, its counts and its bulk packs |
 | Add or edit a recipe | built · MM-15 | `/recipes/new`, `/recipes/{recipe}/edit`. Opened: name, who can cook it, effort tier, kid off-ramp, where it is from (MM-29), the bulk-pack checkboxes, the ingredient rows (amount, unit, store section, pantry basic) and the prep steps with hours ahead. One transaction per save. A recipe with no ingredients is refused (MM-5, the household's call); a cupboard-only meal ticks them as pantry basics |
 | Keep the bulk packs | built · MM-15 | `/recipes/bulk-ingredients`. Opened: `Ground beef` at 2 days, `Tortillas` blank — blank means the Settings default. 1–14 days, the same range as the Settings default, from one place (MM-25) |
-| Retire a recipe so the picker stops drawing it, or bring it back | built · MM-15 | `/recipes`. `recipes.retired_at`, not a delete: `meal_history` and any plan night pointing at it stay true |
-| Delete a recipe for good | built · MM-15 | `/recipes`, offered only when no history and no plan night point at it, re-checked inside the transaction |
+| Retire a recipe so the picker stops drawing it, or bring it back | built · MM-15, MM-38 | The recipe's editor → "Remove it" (MM-38: no longer on the vault's rows); "Bring back" on its row under "Out of the vault". `recipes.retired_at`, not a delete: `meal_history` and any plan night pointing at it stay true |
+| Delete a recipe for good | built · MM-15, MM-38 | In the recipe's editor (MM-38), offered only when no history and no plan night point at it, re-checked inside the transaction |
 | Keep the kid off-ramp inventory | built · MM-15 | `/kid-foods`. Opened: the five seeded backups, each with the amount and the unit it is bought in. A name on the list twice, accents and case aside, is refused on the form (MM-25) |
 | Load the household's own recipes from a file | built · MM-29 ([demo](demos/MM-29.md)) | `/recipes` → "Upload a recipe file": one `milly-recipe/1` JSON file ([spec](recipe-file-format.md), [schema](recipe-file.schema.json), also at `/recipes/file-format`). Saved in one transaction, or refused with every problem named by its field (`ingredients[3].unit (Lime): "handful" is not a unit…`). A name already in the vault asks: replace it in place, or save under another name. Fields the file leaves to the household, and guessed amounts, open in the editor marked, and the picker skips the recipe until it is saved there. Packs and store sections match existing ones ignoring case. Never deletes. One file at a time. Kid foods, kitchen projects and the freezer stash are typed in on their own pages (MM-15) |
-| Give a recipe a photo of the dish | built · MM-35 ([demo](demos/MM-35.md)) | `/recipes/{recipe}/edit` and `/recipes/new` → "Photo": take or choose one on a phone, or paste a link to a picture or to a recipe page (its `og:image`), downloaded once on save. Resized to `<key>-large.jpg` (1600 px) and `<key>-small.jpg` (320 px square) in `storage/app/photos`, served from `/photos/…`; replace and remove on save. JPEG, PNG, WebP or GIF up to 20 MB, refused in a sentence otherwise. In the nightly backup as `milly-….photos.tar`, put back by `make restore`, proved by `make restore-check`. No photo is the dinner `x-icon-dot` with a fork and knife (`x-recipe-photo`, in `design.md`'s components, for MM-36 to MM-38 to use). Walked at 390 px with headless Chrome, not yet with a real phone's camera. Only the editor shows photos: the dashboard (MM-36) and the phone pages (MM-37, MM-38) are next |
-| Find a recipe by searching or filtering the vault | planned · MM-38 | `/recipes`: a search field and filter chips (who can cook it, 15 min, splits a bulk pack), from MM-30's mockup (`docs/design/mockups/c-phone-recipes.html`). Today the vault is one list in name order |
+| Give a recipe a photo of the dish | built · MM-35 ([demo](demos/MM-35.md)) | `/recipes/{recipe}/edit` and `/recipes/new` → "Photo": take or choose one on a phone, or paste a link to a picture or to a recipe page (its `og:image`), downloaded once on save. Resized to `<key>-large.jpg` (1600 px) and `<key>-small.jpg` (320 px square) in `storage/app/photos`, served from `/photos/…`; replace and remove on save. JPEG, PNG, WebP or GIF up to 20 MB, refused in a sentence otherwise. In the nightly backup as `milly-….photos.tar`, put back by `make restore`, proved by `make restore-check`. No photo is the dinner `x-icon-dot` with a fork and knife (`x-recipe-photo`, in `design.md`'s components, for MM-36 to MM-38 to use). Walked at 390 px with headless Chrome, not yet with a real phone's camera. The editor and, since MM-38, the vault's rows show them (a row without one says "Add a photo"); the dashboard (MM-36) and `/plan` (MM-37) are next |
+| Find a recipe by searching or filtering the vault | built · MM-38 ([demo](demos/MM-38.md)) | `/recipes`: a search field (every word typed, in the name or a bulk pack's name, case and accents aside) and filter chips — "Me can cook" / "Partner can cook" under the household's names (a recipe for both counts for either), "15 min", "Splits a bulk pack" — narrowing the vault together, with "All N" to clear them and "Showing 2 of 5." while any is on. Kept in the address, so Back from a recipe returns to the same list. Rules in `App\Vault\VaultFilter` (unit-tested). Only the in-vault list is filtered |
 | Import a recipe from a link or a YouTube video | planned · MM-32 | A Claude skill the household runs on their own, writing MM-29's file. The app never calls it. Until then, the "Instructions for the recipe agent" block in [`recipe-file-format.md`](recipe-file-format.md) pasted into a Claude project does the web-page half (MM-29 tried it on one real page) |
 
 ---
@@ -526,7 +529,7 @@ flowchart LR
 | Keep the recurring projects: cadence, what they yield, what to buy | built · MM-15 | `/kitchen`, `/kitchen/projects/new`, `/kitchen/projects/{project}/edit`. Opened: `Big batch minestrone`, every 21 days, makes 6 portions of `Frozen minestrone`, 5 ingredients |
 | See what is due | built · MM-15, MM-14 | `/kitchen`. Opened: both seeded projects read *"due now"* — a project never done is due. Also on `/dashboard` → "Projects due", read-only ("never done", "due since Fri 9 Jan"), with the freezer stash counts beside it and "low" from `FreezerItem::isRunningLow()` (MM-14) |
 | Keep the freezer stash counts, thaw time and kid off-ramp | built · MM-15, MM-25 | `/kitchen` → "Freezer stash". Opened: `Frozen minestrone`, 4 portions, 24 thaw hours. The save writes only counts the household actually typed, so it cannot undo the planner. A new row's thaw hours come from Settings (MM-25: walked at 12, while minestrone kept its 24), and two new rows the database would call one name ("Crème fraîche", "Creme fraiche") are refused on the form, as on bulk ingredients and kid foods, instead of a server error. [demo](demos/MM-25.md) |
-| Take a stash item out of play, or bring it back | built · MM-15 | `/kitchen`. `freezer_items.retired_at`; the portions stay counted |
+| Take a stash item out of play, or bring it back | built · MM-15, MM-38 | `/kitchen`: open the meal's row, Remove is the last thing in it (MM-38); "Bring back" beside its row under "Out of the stash". `freezer_items.retired_at`; the portions stay counted |
 | Have a planned chaos or solo night hold a portion, and hand it back on a re-roll | built · MM-6, MM-18 | `plan_nights.holds_freezer_portion`; `PlanNight::releaseFreezerPortion()`. MM-18 gave a stash item its own recency (the last night a portion was spent on) and opened the stash on her solo nights whatever the cap, so raising the cap no longer shuts it |
 | Record a project as done and have the portions added | built · MM-12 | `/plan` → "Prep block" → Done → "Yes, it's done". Walked: "Fresh hummus is done, on the Fri 4 Dec prep block. Next due Fri 11 Dec." — tapped the day after the block, and recorded for the block, so the next plan put it on Fri 11's (MM-12 review). `KitchenProjects::markDone()` records the block's day (or the day it was made, if earlier) on the project and the placement and adds `produces_portions`, in one transaction on locked rows, so a second phone is told "Nothing changed. … was already marked done on …" (walked in two tabs). Before the shop that buys for the block there is no Done button; once the window is over it is refused. The picker, the hand-pick list and MM-18's recency agree with no change of their own. [demo](demos/MM-12.md) |
 | Have a due project land on the next prep block and reach the grocery list | built · MM-12 | `planWindow()` puts every project due by the window's prep block on it (`plan_projects`), after the dinners, in the plan's own transaction: `milly:plan` prints "Prep block Mon 7 Dec: Big batch minestrone (Never done before), Fresh hummus (Never done before)". The shop that buys a prep block is the one whose nights include its date, like that night's dinner. Group 4 has the list. `/dashboard` → "On the prep block" shows the same, done ones included |
@@ -544,7 +547,7 @@ flowchart LR
 | `php artisan milly:post-plan` | The shopping-day post: `--dry-run` prints it, `--now` and `--shopping-date` send it, and the scheduler sends the due one (MM-9) |
 | `php artisan milly:reminders` / `milly:remind` | The next 7 days of Slack reminders, read only; and the sender the scheduler runs, with `--dry-run`, `--kind= --date=` to send one now, and `--resend` (MM-13) |
 | `/settings` | Every household value: all 17 settings and the weekly cook schedule (MM-4, MM-22, MM-13, MM-25, MM-27, MM-31), and Slack: whether it works, its channel, a test post (MM-31) |
-| `/recipes` + 3 editor routes | The vault, the bulk packs, the ingredients, the prep steps |
+| `/recipes` + 3 editor routes | The vault as list rows with search and filter chips (MM-38), the bulk packs, the ingredients, the prep steps; Remove in the editor |
 | `/kitchen` + 2 editor routes | The projects and the stash counts |
 | `/kid-foods` | The off-ramp inventory |
 | `/plan` | The window's nights, the one-night changes, the prep block's projects with "done", the freezer stash counts with the low ones flagged (MM-12), and the tickable list (MM-8) |

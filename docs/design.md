@@ -264,9 +264,12 @@ night's cook their role colour. An unknown tone shows as `plain` grey, not an er
 | `x-empty-state` | One calm dashed line with an icon | `<x-empty-state>No recipes yet.</x-empty-state>` |
 | `x-page-heading` | The page's title and what it is for; hands the title to the app bar | `<x-page-heading title="Plan" description="…" />` |
 | `x-settings-section` | A grouped card with a title; optional `icon` and `tone` beside it | `<x-settings-section title="The week" icon="calendar-week">` |
-| `x-form.*` | `input`, `select`, `textarea`, `checkbox`, `error`, `notices`, restyled; contracts unchanged | as before (MM-4) |
+| `x-form.*` | `input`, `select`, `textarea`, `checkbox`, `error`, `notices`, restyled; contracts unchanged. `input` and `select` take `bare` (the control alone, for `x-settings-row`), `select` takes `chip="<tone>"` (a 16 px round tinted chip: the week on `/settings`) (MM-38) | as before (MM-4) |
 | `x-recipe-photo` | A dish's photo (MM-35): a circle (`size` 36 / 40 / 48 / 56, the small square file) or `size="card"` (4:3, the large file). No photo: an `x-icon-dot` in dinner for a circle, a dinner-tinted 4:3 tile with the fork and knife for the card. `url` is `Recipe::photoUrl()` / `photoUrl('large')`, null when there is none | `<x-recipe-photo :url="$recipe->photoUrl()" :alt="$recipe->name" />`, `<x-recipe-photo size="card" :url="$recipe->photoUrl('large')" :alt="$recipe->name" />` |
 | `x-navigation` | The tab bar on a phone, the row in the app bar from `sm` | in `layouts/app.blade.php` |
+| `x-list-row` | A list row (MM-38): photo or icon circle, title, `meta` line, chevron; the whole row is one link (`href`) or one button. With `expanded` it opens in place to its editor (the default slot) under it; `trailing` sits beside it, outside the link ("Bring back"); `wire:key`/`id` go on the row | `<x-list-row :href="route('recipes.edit', $r)" wire:navigate :title="$r->name"><x-slot:media>…</x-slot:media><x-slot:meta>…</x-slot:meta></x-list-row>` |
+| `x-row-group` | A section title with its icon, a line on what it is for, and one card of rows divided by lines (MM-38). Slots: `before` (a summary, an error), `empty` (no rows), `footer` (the group's "Add") | `<x-row-group title="In the vault" icon="book-open-variant" :description="…">…rows…</x-row-group>` |
+| `x-settings-row` | A settings row (MM-38): icon circle, label, the control at the end (`width`, `w-36`) or under it (`stacked`); its hint and error across the row. Give the control `bare` | `<x-settings-row field="dinnerTime" label="Dinner" icon="silverware-fork-knife" tone="dinner"><x-form.input bare field="dinnerTime" type="time" :value="$dinnerTime" /></x-settings-row>` |
 
 Notes from building them:
 
@@ -298,9 +301,47 @@ Notes from building them:
 - **A phone on its side:** the layout asks for the whole screen (`viewport-fit=cover`),
   so the body pads itself by the left and right safe areas, and the fixed tab bar pads
   itself (bottom too).
-- **Not built yet**, because nothing uses them until the page tickets: the segmented
-  control and the list row (MM-37, MM-38) and the settings row (MM-38). Build them as
-  components when the first page needs one, and add them to the table.
+- **Not built yet**, because nothing uses it until its page ticket: the segmented
+  control (MM-37). The list row and the settings row are MM-38's (below).
+
+### Components: what MM-38 built
+
+- **`x-list-row` is the one row** on `/recipes`, `/kitchen`, `/kid-foods` and the bulk
+  ingredients page: a 48 px icon circle (56 px photo on `/recipes`), the title at 18 px
+  bold, a meta line of short facts, each with its own dot or icon instead of "·"
+  separators (they dangle when a phone wraps the line), and a chevron. It is at least
+  44 px (`min-h-11`, as `PhoneLayoutTest` asks of every button) and 72 px with its circle.
+- **Two kinds of row, one shape.** Where a thing has its own page (a recipe, a kitchen
+  project), the row is a link to it, chevron right. Where a short list is edited in place
+  with one save for the lot (the freezer stash, kid foods, bulk ingredients), the row is
+  a button that opens its fields under it, chevron down / up, `aria-expanded`. A closed
+  row's fields stay on the page (hidden), so the one save still takes every row. A row
+  nobody has saved yet, a row being asked about, and a row with an error from the last
+  save are always open, so a message is never folded away (`EditsRows::isOpen()`).
+- **Remove is in the editor.** No list row carries Remove any more: it is the last card
+  of the recipe and project editors ("Remove it" / "Delete it", the `warn` icon circle,
+  then the same confirm panel as before), and the last thing in an opened stash, kid
+  food or bulk ingredient row. "Bring back" stays on a retired row, beside it
+  (`trailing`), because it only ever adds back.
+- **`x-row-group` is how every list and every settings group is laid out:** section
+  title outside the card, as in the mockups, then the card. The editors keep
+  `x-settings-section` (a card with its title inside), with an icon circle each.
+- **`x-settings-row` holds a field in a row.** The label is the row's, so the control is
+  passed `bare`; long hints sit under the label across the row rather than under a
+  narrow control. The time zone and the Slack channel are `stacked`. A checkbox row has
+  no label: the checkbox labels itself.
+- **The week is a row per night**: the day's short name, the cook as a chip in their
+  colour (`select chip`, recoloured by Alpine as soon as the cook is changed, before the
+  save) and the time as a grey chip. The time chip says "15 min", "30 min", "60+ min"
+  (`Settings::weekTimeOptions()`), the same tiers, so a night fits on one line of a
+  phone; everywhere else the tiers keep their names.
+- **Filter chips on `/recipes`** are 44 px pills (`aria-pressed`): off is a card pill
+  with a line border, on is basil with white bold words (4.54:1, as the primary button).
+  The cooks' chips carry the cook's dot; "15 min" the lightning bolt in dinner, "Splits
+  a bulk pack" the split icon in prep.
+- **Words in colour stay three:** "Add a photo" on a row is a link's word
+  (`primary-deep` / `night-primary`); Remove is `warn-deep` / `night-warn` through
+  `x-button tone="danger"`; everything else on a row is ink or soft ink.
 
 ## Photos
 
@@ -350,7 +391,7 @@ Still nothing to tap, still one screen, still the same words as `/plan` and Slac
   grocery list keeps its sticky bar.
 - **`/recipes`:** an "Add" button in the app bar, a search field, filter chips (who can
   cook it, 15 min, splits a bulk pack), and the vault as list rows with photos. Tap a
-  row to edit.
+  row to edit. Built in MM-38; the recipe-file upload (MM-29) stays above the search.
 - **`/settings`:** grouped cards of settings rows. The week is a row per night with
   the cook as a chip in their colour and the time as a second chip. Save stays a sticky
   bar.

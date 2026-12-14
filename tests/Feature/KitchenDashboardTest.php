@@ -25,6 +25,9 @@ use Livewire\Livewire;
 
 /*
  * The kitchen dashboard (MM-14): the tablet by the fridge, which nobody touches.
+ * In the new look since MM-36: badges along the top, tonight's card on the left,
+ * Today and Tomorrow as tiles on the right, This week along the bottom. The words
+ * are still the board's and NightCard's.
  *
  * The clock is Monday 12 January 2026, 9:00 am in Toronto, with the starting
  * settings: shops on Sunday 10:00 and Wednesday 5:30 pm, so tonight is the first
@@ -133,9 +136,10 @@ it('shows tonight the way the plan page does: dinner, cook and time, the kid off
 
     expect($text)
         ->toContain('Monday 12 January')
-        ->toContain('Tonight Quick Pasta')
+        // Dinner time from Settings beside "Tonight".
+        ->toContain('Tonight · 6:00 pm Quick Pasta')
         // The household's name, and the time the picker allowed rather than the week's hour (MM-20).
-        ->toContain('Cooking: Milly · 15-min chaos (capped from 60-min+ project)')
+        ->toContain('Quick Pasta Milly Cooking 15-min chaos (capped from 60-min+ project) Time to cook')
         ->toContain('Kids: Plain pasta with butter, sauce on the side.');
 
     // And /plan says the same about the same night.
@@ -144,39 +148,63 @@ it('shows tonight the way the plan page does: dinner, cook and time, the kid off
         ->assertSee('Plain pasta with butter, sauce on the side.');
 });
 
-it('lists the rest of the week, marking where the next shop starts', function () {
+it('lists this week along the bottom, with a shop tile where the next shop falls', function () {
     theKitchenWeekIs(aKitchenRecipe('Quick Pasta'), aKitchenRecipe('Beef Bulgogi'), 'off');
 
     $text = theDashboardReads();
 
-    expect($text)->toContain('The rest of the week Tomorrow Beef Bulgogi Together · 30-min workhorse')
-        ->toContain('Wed 14 Jan Night off — Out for dinner')
-        ->toContain('Shopping Wed 14 Jan, 5:30 pm Thu 15 Jan Not planned yet')
-        ->toContain('Sun 18 Jan Not planned yet')
+    expect($text)->toContain('This week Beef Bulgogi Tue Together')
+        ->toContain('Night off Wed · Out for dinner')
+        ->toContain('Shop Wed 5:30 pm Not planned yet Thu')
+        ->toContain('Not planned yet Sun')
         // A week: tonight and six more, no further.
-        ->not->toContain('Mon 19 Jan');
+        ->not->toContain('Not planned yet Mon');
+
+    // One shop tile, before the first night it buys for.
+    expect(substr_count(Livewire::test(KitchenDashboard::class)->html(), 'data-week-shop'))->toBe(1);
 });
 
-it('says when tonight is the last night of its shop', function () {
+it('puts the shop first in the week when tonight is the last night before it', function () {
     theKitchenClockSays('2026-01-14 09:00');
 
-    expect(theDashboardReads())->toContain('Tonight is the last night of this shop.')
-        ->toContain('Shopping today, 5:30 pm Tomorrow Not planned yet');
+    expect(theDashboardReads())->toContain('This week Shop Today 5:30 pm Not planned yet Thu');
+});
+
+it('counts down to a shop on its day, as the strong tile, until it has gone by', function () {
+    theKitchenClockSays('2026-01-14 17:11');
+
+    $page = Livewire::test(KitchenDashboard::class);
+
+    expect(theDashboardReads())
+        ->toContain('Shop in 19 min Prep block Mon 8 pm')
+        ->toContain('Today Shop at 5:30 pm in 19 min · No plan yet for Thu 15 Jan to Sun 18 Jan');
+    expect($page->html())->toMatch('/<li[^>]*data-strong[^>]*>\s*<div\s+class="[^"]*bg-shop\/15/');
+
+    theKitchenClockSays('2026-01-14 19:00');
+
+    expect(theDashboardReads())
+        ->toContain('Shop Sun 10 am')
+        ->toContain('Today Shop at 5:30 pm Gone by · for Thu 15 Jan to Sun 18 Jan');
+    expect(Livewire::test(KitchenDashboard::class)->html())->not->toContain('data-strong');
 });
 
 it('names the next shop, what it buys for, and the prep block', function () {
+    theKitchenClockSays('2026-01-13 09:00');
+
     expect(theDashboardReads())
-        ->toContain('Next shop Wed 14 Jan, 5:30 pm No plan yet for Thu 15 Jan to Sun 18 Jan.')
-        ->toContain('Prep block Today, 8:00–9:00 pm');
+        ->toContain('Shop tomorrow 5:30 pm Prep block Mon 8 pm')
+        ->toContain('Tomorrow Shop at 5:30 pm No plan yet for Thu 15 Jan to Sun 18 Jan');
 
     $planner = new MealPlanner;
     $planner->planWindow($planner->windowFor(aDate('2026-01-14')));
 
+    expect(theDashboardReads())->toContain('Tomorrow Shop at 5:30 pm Planned: Thu 15 Jan to Sun 18 Jan');
+
     theKitchenClockSays('2026-01-12 20:15');
 
     expect(theDashboardReads())
-        ->toContain('Next shop Wed 14 Jan, 5:30 pm Planned: Thu 15 Jan to Sun 18 Jan.')
-        ->toContain('Prep block Now, until 9:00 pm');
+        ->toContain('Prep block now, until 9 pm')
+        ->toContain('Today Prep block now, until 9:00 pm');
 });
 
 it('reads the shopping days and prep block from Settings', function () {
@@ -189,9 +217,9 @@ it('reads the shopping days and prep block from Settings', function () {
     ]);
 
     expect(theDashboardReads())
-        ->toContain('Next shop Tomorrow, 8:00 am No plan yet for Wed 14 Jan to Fri 16 Jan.')
-        ->toContain('Prep block Sat 17 Jan, 9:30–11:00 am')
-        ->toContain('Shopping tomorrow, 8:00 am Wed 14 Jan');
+        ->toContain('Shop tomorrow 8 am Prep block Sat 9:30 am')
+        ->toContain('Tomorrow Shop at 8:00 am No plan yet for Wed 14 Jan to Fri 16 Jan')
+        ->toContain('Shop Tomorrow 8:00 am Not planned yet Wed');
 });
 
 // ---------------------------------------------------------------------
@@ -210,8 +238,9 @@ it('shows what to prep or thaw today and tomorrow, from the plan', function () {
     $text = theDashboardReads();
 
     expect($text)
-        ->toContain('Prep today Marinate the beef Start by 4:00 pm · for Beef Bulgogi tonight Soak the beans Start by 6:00 pm · for Chili tomorrow Prep tomorrow')
-        ->toContain('Prep tomorrow Move Frozen minestrone from the freezer to the fridge Start by 6:00 pm · for dinner on Wed 14 Jan')
+        // In time order, with tonight's prep block after them.
+        ->toContain('Today Marinate the beef Start by 4:00 pm · for Beef Bulgogi tonight Soak the beans Start by 6:00 pm · for Chili tomorrow Prep block 8:00–9:00 pm')
+        ->toContain('Tomorrow Move Frozen minestrone from the freezer to the fridge Start by 6:00 pm · for dinner on Wed 14 Jan')
         ->not->toContain('Rinse the rice')
         ->not->toContain('Dice the onions');
 
@@ -251,12 +280,10 @@ it('shows what is due on the next prep block before its shop is planned, and the
     $text = theDashboardReads();
 
     expect($text)
-        ->toContain('On the prep block Big batch minestrone Never done before Chicken stock Due since Fri 9 Jan')
-        ->toContain('On the list once the Sun 11 Jan shop is planned.')
+        ->toContain('Today Prep block 8:00–9:00 pm On the list once the Sun 11 Jan shop is planned. Big batch minestrone Never done before Chicken stock Due since Fri 9 Jan')
         ->not->toContain('Hummus')
-        ->toContain('Freezer stash Frozen dumplings 1 low Frozen minestrone 4')
-        // A meal taken out of the stash is not counted on the board.
-        ->not->toContain('Frozen lasagne');
+        // Five portions, one meal running low; a meal taken out of the stash is not counted.
+        ->toContain('Freezer 5 · 1 low');
 });
 
 it('shows the projects the plan put on the prep block, and the ones that are done (MM-12)', function () {
@@ -267,30 +294,42 @@ it('shows the projects the plan put on the prep block, and the ones that are don
     theKitchenWeekIs();
 
     expect(theDashboardReads())
-        ->toContain('On the prep block Big batch minestrone Due since Mon 22 Dec Chicken stock Never done before')
+        ->toContain('Today Prep block 8:00–9:00 pm Big batch minestrone Due since Mon 22 Dec Chicken stock Never done before')
         ->not->toContain('On the list once')
-        ->toContain('Frozen minestrone 1 low');
+        ->toContain('Freezer 1 · 1 low');
 
     theKitchenClockSays('2026-01-12 20:40');
     (new KitchenProjects)->markDone(PlanProject::query()->whereHas('project', fn ($q) => $q->where('name', 'Big batch minestrone'))->firstOrFail());
 
     expect(theDashboardReads())
         ->toContain('Big batch minestrone Done Mon 12 Jan')
-        ->toContain('Frozen minestrone 7')
-        ->not->toContain('Frozen minestrone 7 low');
+        ->toContain('Freezer 7 8:40 pm')
+        ->not->toContain('low');
+
+    // Done, in done's words with the tick.
+    expect(Livewire::test(KitchenDashboard::class)->html())
+        ->toMatch('/<span class="font-semibold text-done-deep dark:text-night-done">\s*<span[^>]*mdi-check[^>]*><\/span>\s*Done Mon 12 Jan/');
+});
+
+it('names the projects under tomorrow\'s prep block', function () {
+    theKitchenClockSays('2026-01-11 12:00');
+    KitchenProject::factory()->create(['name' => 'Big batch minestrone', 'every_days' => 21, 'last_done_on' => null]);
+    KitchenProject::factory()->create(['name' => 'Fresh hummus', 'every_days' => 7, 'last_done_on' => null]);
+
+    expect(theDashboardReads())->toContain('Tomorrow Prep block 8:00–9:00 pm Big batch minestrone · Fresh hummus');
 });
 
 it('says when nothing is on the prep block, and which project comes next', function () {
     KitchenProject::factory()->create(['name' => 'Hummus', 'every_days' => 7, 'last_done_on' => '2026-01-11']);
 
-    expect(theDashboardReads())->toContain('Nothing due on the prep block. Next: Hummus, due Sun 18 Jan.');
+    expect(theDashboardReads())->toContain('Prep block 8:00–9:00 pm Nothing due on the prep block. Next: Hummus, due Sun 18 Jan.');
 });
 
 it('marks nothing low when the warning level is zero', function () {
     HouseholdSettings::set(HouseholdSettings::KEY_LOW_FREEZER_STASH_PORTIONS, 0);
     FreezerItem::factory()->create(['name' => 'Frozen dumplings', 'portions_left' => 1]);
 
-    expect(theDashboardReads())->toContain('Frozen dumplings 1')->not->toContain('Frozen dumplings 1 low');
+    expect(theDashboardReads())->toContain('Freezer 1 ')->not->toContain('low');
 });
 
 // ---------------------------------------------------------------------
@@ -302,11 +341,19 @@ it('says plainly when nothing is planned at all', function () {
 
     expect($text)
         ->toContain('Tonight No plan yet Nothing is planned for tonight.')
-        ->toContain('Tomorrow Not planned yet')
-        ->toContain('Nothing to prep or thaw today.')
-        ->toContain('Nothing to prep or thaw tomorrow.')
-        ->toContain('Nothing due on the prep block.')
-        ->toContain('The freezer stash is empty.');
+        ->toContain('This week Not planned yet Tue')
+        ->toContain('Today Prep block 8:00–9:00 pm Nothing due on the prep block.')
+        ->toContain('Tomorrow Nothing due tomorrow Nothing to prep or thaw tomorrow, and no shop.')
+        ->toContain('Freezer empty');
+});
+
+it('gives a quiet day one calm tile', function () {
+    theKitchenClockSays('2026-01-15 09:00');
+
+    expect(theDashboardReads())
+        ->toContain('Today Nothing else today Nothing to prep or thaw today, and no shop. Tomorrow');
+
+    expect(substr_count(Livewire::test(KitchenDashboard::class)->html(), 'data-quiet='))->toBe(2);
 });
 
 it('shows a night off as a night off', function () {
@@ -314,7 +361,7 @@ it('shows a night off as a night off', function () {
 
     expect(theDashboardReads())
         ->toContain('Tonight Night off Nobody cooking — Out for dinner')
-        ->not->toContain('Cooking:');
+        ->not->toContain('Time to cook');
 });
 
 it('shows a night nothing fitted, with why and what to do', function () {
@@ -322,16 +369,15 @@ it('shows a night nothing fitted, with why and what to do', function () {
     theKitchenWeekIs();
 
     expect(theDashboardReads())
-        ->toContain('Tonight Nothing fits')
-        ->toContain('Add something that fits, or put a dinner on by hand.')
-        ->toContain('Tomorrow Nothing fits');
+        ->toContain('Tonight · 6:00 pm Nothing fits')
+        ->toContain('the recipe vault is empty; the freezer stash is empty. Add something that fits, or put a dinner on by hand.')
+        ->toContain('This week Nothing fits Tue Together');
 });
 
 it('calls a stash with nothing left in it empty', function () {
     FreezerItem::factory()->create(['name' => 'Frozen minestrone', 'portions_left' => 0]);
 
-    expect(theDashboardReads())->toContain('The freezer stash is empty.')
-        ->toContain('Nothing to prep or thaw today.');
+    expect(theDashboardReads())->toContain('Freezer empty');
 });
 
 // ---------------------------------------------------------------------
@@ -348,19 +394,17 @@ it('moves tonight on at midnight in the kitchen, with nobody touching it', funct
     // 7:30 pm in Toronto is already Tuesday in UTC. Still Monday in the kitchen.
     theKitchenClockSays('2026-01-12 19:30');
     $page = Livewire::test(KitchenDashboard::class);
-    $page->assertSeeInOrder(['Monday 12 January', 'Tonight', 'Beef Bulgogi', 'The rest of the week', 'White Boy Tacos']);
+    $page->assertSeeInOrder(['Monday 12 January', 'Tonight', 'Beef Bulgogi', 'This week', 'White Boy Tacos']);
 
     theKitchenClockSays('2026-01-12 23:59:30');
     $page->call('$refresh')
-        ->assertSeeInOrder(['Monday 12 January', 'Tonight', 'Beef Bulgogi', 'The rest of the week', 'Tomorrow', 'White Boy Tacos'])
-        ->assertSeeInOrder(['Prep tomorrow', 'Soak the beans', 'for Chili on Wed 14 Jan']);
+        ->assertSeeInOrder(['Monday 12 January', 'Tonight', 'Beef Bulgogi', 'Tomorrow', 'Soak the beans', 'for Chili on Wed 14 Jan', 'This week', 'White Boy Tacos', 'Tue']);
 
     // The next poll, a minute later: the same component, a new day.
     theKitchenClockSays('2026-01-13 00:00:30');
     $page->call('$refresh')
-        ->assertSeeInOrder(['Tuesday 13 January', 'Tonight', 'White Boy Tacos', 'The rest of the week', 'Tomorrow', 'Chili'])
-        ->assertDontSee('Beef Bulgogi')
-        ->assertSeeInOrder(['Prep today', 'Soak the beans', 'for Chili tomorrow', 'Prep tomorrow']);
+        ->assertSeeInOrder(['Tuesday 13 January', 'Tonight', 'White Boy Tacos', 'Today', 'Soak the beans', 'for Chili tomorrow', 'Tomorrow', 'This week', 'Chili', 'Wed'])
+        ->assertDontSee('Beef Bulgogi');
 });
 
 // ---------------------------------------------------------------------
@@ -444,13 +488,13 @@ it('asks the database the same few questions on every refresh, however much data
         ->and(array_filter($loaded, fn (string $sql) => str_contains($sql, '`settings`')))->toHaveCount(1);
 
     // And what it drew is the full board, not an empty one.
-    expect(theDashboardReads())->toContain('Prep today')->toContain('Start by')->not->toContain('No plan yet');
+    expect(theDashboardReads())->toContain('Today')->toContain('Start by')->not->toContain('No plan yet');
 });
 
 it('writes a prep block across noon so the morning cannot be mistaken for the evening (MM-12 review)', function () {
     HouseholdSettings::set(HouseholdSettings::KEY_PREP_BLOCK, ['weekday' => 'tuesday', 'start' => '10:00', 'end' => '13:00']);
 
-    expect(theDashboardReads())->toContain('Prep block Tomorrow, 10:00 am–1:00 pm');
+    expect(theDashboardReads())->toContain('Tomorrow Prep block 10:00 am–1:00 pm');
 });
 
 // ---------------------------------------------------------------------
@@ -479,8 +523,8 @@ it('labels a retired dinner on a locked night "Out of the vault", as the plan pa
     $chili->retire();
 
     expect(theDashboardReads())
-        ->toContain('Tonight Beef Bulgogi Out of the vault')
-        ->toContain('Tomorrow Chili Out of the vault');
+        ->toContain('Tonight · 6:00 pm Beef Bulgogi Out of the vault')
+        ->toContain('This week Chili Tue Out of the vault');
 });
 
 it('dims a start that has gone by and says it is overdue, in Slack’s words', function () {
@@ -497,7 +541,7 @@ it('dims a start that has gone by and says it is overdue, in Slack’s words', f
 
     $html = Livewire::test(KitchenDashboard::class)->html();
 
-    expect($html)->toMatch('/<li[^>]*data-overdue[^>]*>\s*<p class="[^"]*text-ink-soft[^"]*">Marinate the beef/')
+    expect($html)->toMatch('/<li[^>]*data-overdue[^>]*>.*?<span class="[^"]*text-ink-soft dark:text-night-soft[^"]*">Marinate the beef/s')
         ->and(substr_count($html, 'data-overdue'))->toBe(1);
 });
 
@@ -513,7 +557,7 @@ it('shows a lead time longer than a week a week ahead, rather than dropping it',
     $ham->prepSteps()->update(['lead_time_hours' => 400]);
     $planner->chooseMeal($next->nights()->where('date', '2026-01-19')->sole(), $ham);
 
-    expect(theDashboardReads())->toContain('Prep today Start the brine Start by 6:00 pm · for Brined ham on Mon 19 Jan');
+    expect(theDashboardReads())->toContain('Today Start the brine Start by 6:00 pm · for Brined ham on Mon 19 Jan');
 });
 
 it('gives the tablet a page that recovers by itself when it reloads during an outage', function () {
@@ -533,4 +577,21 @@ it('gives the tablet a page that recovers by itself when it reloads during an ou
         ->assertStatus(500)
         ->assertSee('Server Error')
         ->assertDontSee('data-kiosk-recovery', false);
+});
+
+it('keeps a busy day to one screen: four of today\'s jobs, one of tomorrow\'s, and "and N more"', function () {
+    theKitchenClockSays('2026-01-12 07:00');
+    KitchenProject::factory()->create(['name' => 'Chicken stock', 'every_days' => 7, 'last_done_on' => null]);
+
+    theKitchenWeekIs(
+        aKitchenRecipe('Pulled pork', prep: [['Rub the pork', 20], ['Pickle the onions', 6], ['Shred the cabbage', 3]]),
+        aKitchenRecipe('Gochujang chicken', prep: [['Marinate the chicken', 22], ['Rinse the rice', 1]]),
+        aKitchenRecipe('Dal', prep: [['Soak the lentils', 28], ['Toast the spices', 26]]),
+    );
+
+    // Today: pickle 12 pm, shred 3 pm, marinate 8 pm, the prep block 8 pm, chicken stock.
+    // Tomorrow: rinse the rice, soak the lentils (2 pm), toast the spices (4 pm).
+    expect(theDashboardReads())
+        ->toContain('Today Pickle the onions Start by 12:00 pm · for Pulled pork tonight Shred the cabbage')
+        ->toContain('and 1 more Tomorrow Soak the lentils Start by 2:00 pm · for Dal on Wed 14 Jan and 2 more This week');
 });

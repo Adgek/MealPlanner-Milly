@@ -43,7 +43,10 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
  *   - **which nights a shop buys for is ShoppingCalendar's** (MM-6), and when the
  *     next shop and prep block are is NextBlocks', both from Settings;
  *   - **what to start today and tomorrow is AheadOfDinner's**, over the tasks
- *     PrepReminders reads off the same nights.
+ *     PrepReminders reads off the same nights;
+ *   - **how a night looks** (MM-36: its photo or icon, the cook's colour) is
+ *     NightLook's, and a day's jobs, in time order, are Job's, both plain values
+ *     worded here so the view only lays them out.
  *
  * Its cost is fixed, because the page polls: one settings read (when drawn inside
  * HouseholdSettings::readingOnce(), as the page does), one query for the nights
@@ -62,7 +65,9 @@ final class KitchenBoard
     public const NIGHTS_AFTER_TONIGHT = 6;
 
     /**
-     * @param  array<int, array{kind: 'night', date: string, card: ?NightCard}|array{kind: 'shop', label: string}>  $comingUp
+     * @param  array<int, array{kind: 'night', date: string, day: string, card: ?NightCard, look: NightLook}|array{kind: 'shop', when: string}>  $comingUp
+     * @param  array<int, Job>  $todayJobs
+     * @param  array<int, Job>  $tomorrowJobs
      * @param  array<int, DueAhead>  $prepToday
      * @param  array<int, DueAhead>  $prepTomorrow
      * @param  array<int, array{name: string, status: string, done: bool}>  $prepProjects
@@ -76,10 +81,20 @@ final class KitchenBoard
         public readonly CarbonImmutable $today,
         /** Tonight's card, or null when nothing is planned for tonight. */
         public readonly ?NightCard $tonight,
-        /** Is tonight the last night the shop before it bought for? */
-        public readonly bool $tonightEndsAWindow,
+        /** Tonight's photo, or the icon in its place, the cook's colour and the time's icon (MM-36). */
+        public readonly NightLook $tonightLook,
+        /** Tonight's raw-split note (MM-11), the same sentence `/plan` says, or null. */
+        public readonly ?string $tonightSplit,
+        /** The planner's words about tonight other than the split (Pick::explain()), or null. */
+        public readonly ?string $tonightNote,
+        /** When dinner is, from Settings: "6:00 pm". */
+        public readonly string $dinnerTime,
         /** The nights after tonight, with a "shop" row where a new window starts. */
         public readonly array $comingUp,
+        /** Today's jobs in time order (MM-36): the shop, prep and thaws, the prep block and its projects. */
+        public readonly array $todayJobs,
+        /** Tomorrow's, the same way, with the block's projects named under it. */
+        public readonly array $tomorrowJobs,
         public readonly array $prepToday,
         public readonly array $prepTomorrow,
         public readonly CarbonImmutable $nextShop,
@@ -124,46 +139,57 @@ final class KitchenBoard
         $splits = (new MealPlanner)->splitsAcross($nights);
         $splitNotes = RawSplitPairing::notesByDate($splits);
 
-        $card = function (string $date) use ($nights, $rules, $splitNotes): ?NightCard {
+        $picks = $nights->map(fn (PlanNight $night, string $date) => Pick::fromPlanNight($night, $rules)->withSplitNote($splitNotes[$date] ?? null));
+
+        $card = fn (string $date): ?NightCard => $nights->has($date)
+            ? NightCardBuilder::for($nights->get($date), $picks->get($date))
+            : null;
+
+        $look = function (string $date) use ($nights, $picks): NightLook {
             $night = $nights->get($date);
 
-            return $night === null ? null : NightCardBuilder::for(
-                $night,
-                Pick::fromPlanNight($night, $rules)->withSplitNote($splitNotes[$date] ?? null),
+            return $night === null ? NightLook::notPlanned() : NightLook::of(
+                $night->selection,
+                $night->cook,
+                $picks->get($date)->timeAvailable,
+                $night->recipe?->photoUrl('large'),
+                $night->recipe?->photoUrl(),
             );
         };
 
-        // The nights after tonight, marking where one shop's nights end and the
-        // next one's begin.
-        $window = $calendar->windowCovering($today);
+        $tasks = PrepReminders::tasksFrom($nights, $splits);
+
+        $nextShop = $blocks->nextShop($now);
+        $nextShopWindow = $calendar->windowFor($nextShop);
+
+        // The nights after tonight, with a tile where the next shop falls: before
+        // the first night it buys for.
         $comingUp = [];
 
         for ($date = $tomorrow; $date->lessThanOrEqualTo($lastShown); $date = $date->addDay()) {
-            if (! $window->covers($date)) {
-                $window = $calendar->windowCovering($date);
-                $shop = $blocks->shopOn($window->shoppingDate);
+            if ($date->equalTo($nextShopWindow->firstNight)) {
                 $comingUp[] = [
                     'kind' => 'shop',
-                    // "Shopping today, 5:30 pm": the nights under it are what that shop buys.
-                    'label' => 'Shopping '.self::lowerDay(NextBlocks::dayWords($window->shoppingDate, $today))
-                        .($shop === null ? '' : ', '.$shop->format('g:i a')),
+                    // "Wed 5:30 pm", "Today 10:00 am".
+                    'when' => ucfirst(self::shortDay($nextShop, $today)).' '.$nextShop->format('g:i a'),
                 ];
             }
 
             $comingUp[] = [
                 'kind' => 'night',
                 'date' => NextBlocks::dayWords($date, $today),
+                // The strip's short day: a week fits, so the weekday is enough.
+                'day' => $date->format('D'),
                 'card' => $card($date->toDateString()),
+                'look' => $look($date->toDateString()),
             ];
         }
-
-        $tasks = PrepReminders::tasksFrom($nights, $splits);
-
-        $nextShop = $blocks->nextShop($now);
-        $nextShopWindow = $calendar->windowFor($nextShop);
         $nextPlan = Plan::query()
             ->with(['nights' => fn ($query) => $query->select(['id', 'plan_id', 'date'])])
             ->firstWhere('shopping_date', $nextShopWindow->shoppingDate->toDateString());
+        $nextShopPlanned = $nextPlan === null || $nextPlan->nights->isEmpty()
+            ? null
+            : NightRuns::label($nextPlan->nights->pluck('date'));
 
         [$prepStart, $prepEnd] = $blocks->nextPrepBlock($now);
 
@@ -179,19 +205,72 @@ final class KitchenBoard
             $block->lessThanOrEqualTo($readThrough) ? $nights->has($block->toDateString()) : null,
         );
 
+        $prepToday = $ahead->dueOn($tasks, $today);
+        $prepTomorrow = $ahead->dueOn($tasks, $tomorrow);
+
+        // What a shop buys for, in the words the old "Next shop" panel used.
+        $shopAbout = fn (CarbonImmutable $shop): string => match (true) {
+            ! $shop->equalTo($nextShop) => 'for '.$calendar->windowFor($shop)->label(),
+            $nextShopPlanned === null => 'No plan yet for '.$nextShopWindow->label(),
+            default => 'Planned: '.$nextShopPlanned,
+        };
+
+        // The jobs of one day, in time order: its shop, what to start or thaw, and
+        // the prep block if it falls that day. Today lists the block's projects as
+        // tiles of their own; tomorrow names them under the block.
+        $jobsOn = function (CarbonImmutable $day, array $due, bool $detailed) use (
+            $blocks, $now, $today, $shopAbout, $prepStart, $prepEnd, $block, $prepProjects, $unplannedShop, $nextProject,
+        ): array {
+            $jobs = [];
+
+            if (($shop = $blocks->shopOn($day)) !== null) {
+                $jobs[] = Job::shop($shop, $now, $shopAbout($shop));
+            }
+
+            foreach ($due as $item) {
+                $jobs[] = Job::due($item, $now, $today);
+            }
+
+            if ($block->equalTo($day)) {
+                $nothing = $prepProjects === []
+                    ? 'Nothing due on the prep block.'.($nextProject ? " Next: {$nextProject['name']}, {$nextProject['when']}." : '')
+                    : null;
+                $unplanned = $unplannedShop === null ? null : 'On the list once the '.$unplannedShop->format('D j M').' shop is planned.';
+
+                $jobs[] = Job::prepBlock($prepStart, $prepEnd, $now, $nothing ?? ($detailed
+                    ? $unplanned
+                    : implode(' · ', array_column($prepProjects, 'name'))));
+
+                if ($detailed) {
+                    foreach ($prepProjects as $project) {
+                        $jobs[] = Job::project($project, $prepStart);
+                    }
+                }
+            }
+
+            return Job::inTimeOrder($jobs);
+        };
+
         return new self(
             now: $now,
             today: $today,
             tonight: $card($today->toDateString()),
-            tonightEndsAWindow: $calendar->windowCovering($today)->lastNight->equalTo($today),
+            tonightLook: $look($today->toDateString()),
+            // Tonight's raw split (MM-11) on a tile of its own, and the planner's
+            // other words without it, so the card does not say the split twice.
+            tonightSplit: $splitNotes[$today->toDateString()] ?? null,
+            tonightNote: $nights->has($today->toDateString())
+                ? Pick::fromPlanNight($nights->get($today->toDateString()), $rules)->explain(HouseholdSettings::cookLabel(...))
+                : null,
+            dinnerTime: HouseholdSettings::at(HouseholdSettings::dinnerTime(), $today)->format('g:i a'),
             comingUp: $comingUp,
-            prepToday: $ahead->dueOn($tasks, $today),
-            prepTomorrow: $ahead->dueOn($tasks, $tomorrow),
+            todayJobs: $jobsOn($today, $prepToday, detailed: true),
+            tomorrowJobs: $jobsOn($tomorrow, $prepTomorrow, detailed: false),
+            prepToday: $prepToday,
+            prepTomorrow: $prepTomorrow,
             nextShop: $nextShop,
             nextShopWindow: $nextShopWindow,
-            nextShopPlanned: $nextPlan === null || $nextPlan->nights->isEmpty()
-                ? null
-                : NightRuns::label($nextPlan->nights->pluck('date')),
+            nextShopPlanned: $nextShopPlanned,
             prepBlockStart: $prepStart,
             prepBlockEnd: $prepEnd,
             prepProjects: $prepProjects,
@@ -304,9 +383,17 @@ final class KitchenBoard
         ];
     }
 
-    private static function lowerDay(string $day): string
+    /**
+     * A day within the coming week, said short for a badge or the week strip:
+     * "today", "tomorrow", "Wed". Nothing on the board is more than a week away.
+     */
+    public static function shortDay(DateTimeInterface $date, DateTimeInterface $today): string
     {
-        return in_array($day, ['Today', 'Tomorrow'], true) ? strtolower($day) : $day;
+        return match (CalendarDate::daysBetween($today, $date)) {
+            0 => 'today',
+            1 => 'tomorrow',
+            default => CalendarDate::of($date)->format('D'),
+        };
     }
 
     // -----------------------------------------------------------------
@@ -325,16 +412,25 @@ final class KitchenBoard
         return $this->now->format('g:i a');
     }
 
-    /** "Today, 5:30 pm" or "Wed 14 Jan, 5:30 pm". */
-    public function nextShopLabel(): string
+    /** "Tonight · 6:00 pm", or plain "Tonight" when nobody is cooking. */
+    public function tonightHeading(): string
     {
-        return NextBlocks::dayWords($this->nextShop, $this->today).', '.$this->nextShop->format('g:i a');
+        return $this->tonight === null || $this->tonight->isNightOff
+            ? 'Tonight'
+            : 'Tonight · '.$this->dinnerTime;
     }
 
-    /** What the next shop buys for: "Thu 15 Jan to Sun 18 Jan". */
-    public function nextShopNights(): string
+    /**
+     * The shop badge: a countdown on the day ("Shop in 19 min", "Shop now"), and
+     * before that the day and time ("Shop tomorrow 8 am", "Shop Wed 5:30 pm").
+     */
+    public function shopBadge(): string
     {
-        return $this->nextShopWindow->label();
+        if (CalendarDate::of($this->nextShop)->equalTo($this->today)) {
+            return 'Shop '.Job::countdown($this->now, $this->nextShop);
+        }
+
+        return 'Shop '.self::shortDay($this->nextShop, $this->today).' '.self::shortTime($this->nextShop);
     }
 
     public function isPrepBlockUnderway(): bool
@@ -342,15 +438,41 @@ final class KitchenBoard
         return $this->prepBlockStart->lessThanOrEqualTo($this->now);
     }
 
-    /** "Now, until 9:00 pm" or "Mon 19 Jan, 8:00–9:00 pm". */
-    public function prepBlockLabel(): string
+    /** "Prep block now, until 9 pm", "Prep block today 8 pm", "Prep block Mon 8 pm". */
+    public function prepBlockBadge(): string
     {
         if ($this->isPrepBlockUnderway()) {
-            return 'Now, until '.$this->prepBlockEnd->format('g:i a');
+            return 'Prep block now, until '.self::shortTime($this->prepBlockEnd);
         }
 
-        return NextBlocks::dayWords($this->prepBlockStart, $this->today).', '
-            .NextBlocks::timeRange($this->prepBlockStart, $this->prepBlockEnd);
+        return 'Prep block '.self::shortDay($this->prepBlockStart, $this->today).' '.self::shortTime($this->prepBlockStart);
+    }
+
+    /**
+     * A time for a badge, as short as it reads: "8 pm", "5:30 pm". The badges share
+     * one row with the date and the clock, so every word counts.
+     */
+    public static function shortTime(DateTimeInterface $moment): string
+    {
+        return $moment->format('i') === '00' ? $moment->format('g a') : $moment->format('g:i a');
+    }
+
+    /** "Freezer 9 · 1 low": the portions in the stash and how many meals are running low. */
+    public function freezerBadge(): string
+    {
+        if ($this->stashIsEmpty()) {
+            return 'Freezer empty';
+        }
+
+        $low = $this->lowCount();
+
+        return 'Freezer '.$this->stashPortions().($low === 0 ? '' : ' · '.$low.' low');
+    }
+
+    /** How many freezer meals are running low (the low-stash warning in Settings). */
+    public function lowCount(): int
+    {
+        return count(array_filter(array_column($this->stash, 'low')));
     }
 
     public function stashPortions(): int

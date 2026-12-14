@@ -6,13 +6,16 @@
         <x-icon-dot tone="prep" />                 the meaning's own icon (App\View\Meaning)
         <x-icon-dot tone="thaw" icon="snowflake" size="48" />
 
-    Sizes are 36, 40 (the default), 48 and 56 px.
+    Sizes are 36, 40 (the default), 48 and 56 px. `solid` fills the circle with the colour
+    itself and draws the icon white, for the one "do this next" tile (the dashboard's
+    shop, MM-36); white on any meaning but kids and prep is at least 3:1, so keep it to those.
 --}}
 @props([
     'tone' => 'plain',
     'icon' => null,
     'size' => 40,
     'label' => null,
+    'solid' => false,
 ])
 
 @php
@@ -29,8 +32,7 @@
 <span {{ $attributes->class([
     'grid shrink-0 place-items-center rounded-full',
     $sizes[(int) $size] ?? $sizes[40],
-    $meaning->tint(),
-    $meaning->text(),
+    $solid ? $meaning->solid().' text-white' : $meaning->tint().' '.$meaning->text(),
 ]) }}>
     <x-icon :name="$icon ?? $meaning->icon()" :label="$label" />
 </span>

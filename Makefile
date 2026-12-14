@@ -13,7 +13,7 @@ COMPOSE := docker compose
 EXEC    := $(COMPOSE) exec app
 
 .DEFAULT_GOAL := help
-.PHONY: help dev up down logs install test lint format build watch migrate fresh seed shell db check backup restore-check restore restore-photos doctor recipe-schema
+.PHONY: help dev up down logs install test lint format build watch migrate fresh seed shell db check refresh update backup restore-check restore restore-photos doctor recipe-schema
 
 help: ## List the available targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -32,6 +32,14 @@ down: ## Stop everything (keeps the database volume)
 
 logs: ## Follow the logs of all three services
 	$(COMPOSE) logs -f
+
+refresh: ## After a git pull: install what changed, rebuild the assets if stale, migrate
+	$(EXEC) bash docker/entrypoint.sh refresh
+
+update: ## Pull the latest code, rebuild the image if it changed, then refresh
+	git pull --ff-only
+	$(COMPOSE) up -d --build
+	$(MAKE) refresh
 
 ## --- Checks --------------------------------------------------------------
 

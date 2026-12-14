@@ -50,7 +50,8 @@
                 foreach (\App\Enums\CookAssignment::cases() as $case) {
                     $meaning = \App\View\Meaning::forCook($case);
                     $cookTints[$case->value] = $meaning->tint();
-                    $cookIcons[$case->value] = $meaning->text();
+                    // Nobody is grey with no one in the circle (as on /plan, MM-37).
+                    $cookIcons[$case->value] = [$case === \App\Enums\CookAssignment::Nobody ? 'account-off-outline' : $meaning->icon(), $meaning->text()];
                 }
             @endphp
 
@@ -70,9 +71,9 @@
 
                         <div class="relative min-w-0 flex-1">
                             <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-lg">
-                                @foreach ($cookIcons as $value => $iconColour)
+                                @foreach ($cookIcons as $value => [$iconName, $iconColour])
                                     <x-icon
-                                        :name="$value === 'together' ? 'account-multiple' : ($value === 'nobody' ? 'power-sleep' : 'account')"
+                                        :name="$iconName"
                                         class="{{ $iconColour }}"
                                         x-show="cook === {{ \Illuminate\Support\Js::from($value) }}"
                                         :style="$cook === $value ? null : 'display: none'"

@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Enums\CookableBy;
 use App\Models\BulkIngredient;
 use App\Models\Recipe;
 use App\Settings\HouseholdSettings;
@@ -105,30 +106,26 @@ class Recipes extends Component
     }
 
     /**
-     * Who the household says may cook a recipe, under their own names.
+     * Who may cook a recipe, under the household's own names, one label per tag.
      *
      * Through HouseholdSettings, like everything that shows a cook to a person
-     * (MM-4), so renaming a cook in Settings renames them on this list too.
-     */
-    public function whoCanCookIt(Recipe $recipe): string
-    {
-        return HouseholdSettings::cookableByLabel($recipe->cookable_by);
-    }
-
-    /**
-     * The cooks' chips, under the household's names.
+     * (MM-4), so renaming a cook in Settings renames them on this list too. Read
+     * once per render, not once per row: the search re-renders on every pause in
+     * the typing (MM-38 review).
      *
      * @return array<string, string>
      */
-    public function cookChips(): array
+    private function cookLabels(): array
     {
-        $chips = [];
+        return HouseholdSettings::readingOnce(function (): array {
+            $labels = [];
 
-        foreach (VaultFilter::COOKS as $cook) {
-            $chips[$cook->value] = HouseholdSettings::cookableByLabel($cook).' can cook';
-        }
+            foreach (CookableBy::cases() as $cookableBy) {
+                $labels[$cookableBy->value] = HouseholdSettings::cookableByLabel($cookableBy);
+            }
 
-        return $chips;
+            return $labels;
+        });
     }
 
     public function render(): View
@@ -136,6 +133,7 @@ class Recipes extends Component
         $vault = $this->recipes(retired: false);
         $waiting = $vault->filter(fn (Recipe $recipe): bool => $recipe->isWaitingToBeChecked())->count();
         $filter = VaultFilter::from($this->search, $this->cook, $this->quick, $this->splits);
+        $cookLabels = $this->cookLabels();
 
         return view('livewire.recipes', [
             'vault' => $vault,
@@ -146,6 +144,11 @@ class Recipes extends Component
                 $recipe->bulkIngredients->pluck('name')->all(),
             )),
             'filter' => $filter,
+            'cookLabels' => $cookLabels,
+            // The cooks' chips, under the household's names.
+            'cookChips' => collect(VaultFilter::COOKS)
+                ->mapWithKeys(fn (CookableBy $cook): array => [$cook->value => $cookLabels[$cook->value].' can cook'])
+                ->all(),
             'retired' => $this->recipes(retired: true),
             'bulkPackCount' => BulkIngredient::query()->count(),
             // A recipe a file left to check is in the vault but not drawn until

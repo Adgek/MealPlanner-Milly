@@ -46,7 +46,7 @@
                 All <span class="tabular-nums">{{ $vault->count() }}</span>
             </button>
 
-            @foreach ($this->cookChips() as $cookValue => $cookLabel)
+            @foreach ($cookChips as $cookValue => $cookLabel)
                 @php($chosen = $cook === $cookValue)
                 <button type="button" wire:key="chip-{{ $cookValue }}" wire:click="chooseCook('{{ $cookValue }}')" aria-pressed="{{ $chosen ? 'true' : 'false' }}" class="{{ $chip }} {{ $chosen ? $on : $off }}">
                     <span @class(['size-2.5 rounded-full', \App\View\Meaning::forCookableBy(\App\Enums\CookableBy::from($cookValue))->solid(), 'ring-2 ring-white' => $chosen]) aria-hidden="true"></span>
@@ -56,7 +56,7 @@
 
             <button type="button" wire:click="toggleQuick" aria-pressed="{{ $quick ? 'true' : 'false' }}" class="{{ $chip }} {{ $quick ? $on : $off }}">
                 <x-icon name="lightning-bolt" class="{{ $quick ? '' : 'text-dinner' }}" />
-                15 min
+                {{ \App\Enums\EffortTier::Chaos15->minutes() }} min
             </button>
 
             <button type="button" wire:click="toggleSplits" aria-pressed="{{ $splits ? 'true' : 'false' }}" class="{{ $chip }} {{ $splits ? $on : $off }}">
@@ -84,13 +84,13 @@
                 :title="$recipe->name"
             >
                 <x-slot:media>
-                    <x-recipe-photo :url="$photo" :alt="$recipe->name" size="56" />
+                    <x-recipe-photo :url="$photo" alt="" size="56" />
                 </x-slot:media>
 
                 <x-slot:meta>
                     <span class="inline-flex items-center gap-1">
                         <span class="size-2 rounded-full {{ \App\View\Meaning::forCookableBy($recipe->cookable_by)->solid() }}" aria-hidden="true"></span>
-                        {{ $this->whoCanCookIt($recipe) }}
+                        {{ $cookLabels[$recipe->cookable_by->value] }}
                     </span>
                     <span class="inline-flex items-center gap-1">
                         <x-icon :name="$recipe->effort_tier === \App\Enums\EffortTier::Chaos15 ? 'lightning-bolt' : 'timer-outline'" />
@@ -170,11 +170,11 @@
                     :title="$recipe->name"
                 >
                     <x-slot:media>
-                        <x-recipe-photo :url="$recipe->photoUrl()" :alt="$recipe->name" size="48" />
+                        <x-recipe-photo :url="$recipe->photoUrl()" alt="" size="48" />
                     </x-slot:media>
 
                     <x-slot:meta>
-                        <span>{{ $this->whoCanCookIt($recipe) }} &middot; {{ $recipe->effort_tier->label() }}</span>
+                        <span>{{ $cookLabels[$recipe->cookable_by->value] }} &middot; {{ $recipe->effort_tier->label() }}</span>
                     </x-slot:meta>
 
                     <x-slot:trailing>

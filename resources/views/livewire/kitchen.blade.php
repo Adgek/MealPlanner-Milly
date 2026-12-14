@@ -64,7 +64,12 @@
         </x-slot:footer>
     </x-row-group>
 
-    <form wire:submit="save" class="space-y-6 pb-4">
+    {{--
+        novalidate: a folded row keeps its fields (hidden), and a browser that finds a
+        hidden field out of its min/max refuses the submit without a word, because it
+        cannot show it. The server's rules say it in a sentence, and open the row.
+    --}}
+    <form wire:submit="save" class="space-y-6 pb-4" novalidate>
         <x-form.notices
             :saved="$saved"
             message="The planner spends a portion when it plans a freezer meal, and puts it back if the night is re-rolled."

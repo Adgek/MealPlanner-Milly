@@ -595,3 +595,36 @@ it('keeps a new stash row open: it has nothing to fold to yet', function () {
 
     expect($page->instance()->isOpen(0, $page->get('rows')[0]))->toBeTrue();
 });
+
+it('lets the server, not the browser, refuse a folded row’s out-of-range field', function () {
+    // A folded row's fields are on the page but hidden. A browser that checked their
+    // min/max itself would refuse the submit without a word, because it cannot show
+    // a hidden field (MM-38 review), so the forms leave it to the rules here.
+    foreach (['kitchen', 'kid-foods', 'recipes.bulk-ingredients'] as $page) {
+        expect($this->get(route($page))->assertOk()->getContent())
+            ->toMatch('/<form\s+wire:submit="save"[^>]*\snovalidate[\s>]/');
+    }
+
+    FreezerItem::factory()->portions(3)->create(['name' => 'Frozen minestrone']);
+
+    $page = Livewire::test(Kitchen::class)
+        ->set('rows.0.portions_left', '150')
+        ->call('save')
+        ->assertSee('That is more portions than the freezer holds. Use 99 or fewer.')
+        // The row the message belongs to opens itself.
+        ->assertSeeHtml('aria-expanded="true"');
+
+    expect($page->instance()->isOpen(0, $page->get('rows')[0]))->toBeTrue();
+});
+
+it('gives a new stash row a plain heading rather than a button that does nothing', function () {
+    $soup = FreezerItem::factory()->create(['name' => 'Frozen minestrone']);
+
+    $html = Livewire::test(Kitchen::class)->call('addRow')->html();
+
+    // The saved row is a button that says what it opens; the new one, always open, is not.
+    expect(substr_count($html, 'aria-expanded='))->toBe(1)
+        ->and($html)->toContain('aria-controls="row-stash-row-0-'.$soup->id.'-editor"')
+        ->and($html)->toContain('id="row-stash-row-0-'.$soup->id.'-editor"')
+        ->and($html)->toContain('New freezer meal');
+});

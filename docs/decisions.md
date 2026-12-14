@@ -3697,6 +3697,7 @@ in [`docs/design.md`](design.md), "Components: what MM-37 added".
   the dated start (`AheadOfDinnerTest`), the card's prep lines (`PrepLinesTest`) and the
   split left out (`PickTest`). `ThemeTest` pins `x-segmented`'s `aria-current` (as a
   nav) and `aria-pressed` (as a group), and `x-button`'s `words` and `shape="cell"`.
+
 ## What MM-38 added (the rest of the phone pages in the new look)
 
 `/recipes`, the recipe editor, `/kitchen` and the project editor, `/kid-foods`, the bulk

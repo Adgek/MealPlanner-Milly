@@ -149,6 +149,10 @@ trait EditsRows
 
         $this->removing = null;
         $this->open = array_values(array_diff($this->open, [$id]));
+
+        // Errors are keyed by row index, and the rows below this one have just moved
+        // up one: an old error would open, and show under, the wrong row.
+        $this->resetValidation();
     }
 
     /**

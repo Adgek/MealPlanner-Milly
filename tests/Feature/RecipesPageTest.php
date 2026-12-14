@@ -11,6 +11,7 @@ use App\Models\PlanNight;
 use App\Models\Recipe;
 use App\Planning\MealPlanner;
 use App\Settings\HouseholdSettings;
+use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -491,4 +492,28 @@ it('says what an empty vault means rather than that nothing matched', function (
         ->set('search', 'chili')
         ->assertSee('No recipes yet')
         ->assertDontSee('No recipe in the vault matches that.');
+});
+
+it('reads the cooks’ names once a render, however long the vault is', function () {
+    // The search re-renders on every pause in the typing, so a query per row would
+    // be a query per row per keystroke (MM-38 review).
+    $queriesFor = function (): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        Livewire::test(Recipes::class)->set('search', 'a');
+        $count = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $count;
+    };
+
+    Recipe::factory()->cookableBy(CookableBy::Me)->create(['name' => 'Chili']);
+    Recipe::factory()->cookableBy(CookableBy::Partner)->retired()->create(['name' => 'Pupusas']);
+    $few = $queriesFor();
+
+    Recipe::factory()->count(6)->cookableBy(CookableBy::Me)->create();
+    Recipe::factory()->count(6)->cookableBy(CookableBy::Partner)->create();
+    Recipe::factory()->count(4)->cookableBy(CookableBy::Partner)->retired()->create();
+
+    expect($queriesFor())->toBe($few);
 });

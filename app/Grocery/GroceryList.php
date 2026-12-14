@@ -147,6 +147,19 @@ final class GroceryList
         return count(array_filter($this->lines(), fn (GroceryLine $line) => $line->checked));
     }
 
+    /**
+     * What is still to buy: the store sections' lines nobody has crossed off. The
+     * pantry basics are "look, don't buy", so they never count (MM-37's badge on
+     * `/plan`, "28 to buy").
+     */
+    public function toBuyCount(): int
+    {
+        return array_sum(array_map(
+            fn (GrocerySection $section) => $section->count() - $section->checkedCount(),
+            $this->sections,
+        ));
+    }
+
     public function isEmpty(): bool
     {
         return $this->lines() === [];

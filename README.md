@@ -63,8 +63,8 @@ Working today:
   a recipe site going away never breaks it. Replace it or remove it the same way. A file
   or link it can't use (a HEIC, a PDF, an icon, over 20 MB, a site that turns Milly away)
   is refused in a sentence. The photos are in the nightly backup and come back with a
-  restore. The edit page and the vault's rows show them (a row without one says "Add a
-  photo"); the dashboard and `/plan` are MM-36 and MM-37. Not yet tried with a real
+  restore. The edit page, `/plan` (MM-37) and the vault's rows (MM-38; a row without
+  one says "Add a photo") show them; the dashboard is MM-36. Not yet tried with a real
   phone's camera.
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
@@ -86,7 +86,14 @@ Working today:
   follows every change. A hand-picked dinner may repeat a meal already on the window; a
   freezer meal with no portion left is not offered, and a meal taken out of the vault is
   refused in words (MM-19). Both phones on home wifi see the same ticks, and a change made
-  after the shop gets a warning. Not yet tried on two real phones.
+  after the shop gets a warning. **In the new look since MM-37:** the two shops are a
+  two-way switch at the top, a row of badges says when the shop is, how much is still to
+  buy and how many projects are on the prep block, and each night is one card — the
+  dish's photo (or its icon), the cook in their colour, the time, what to start ahead
+  ("Marinate the beef — Start by 4:00 pm on Mon 14 Dec"), the raw split on its own line,
+  the kids' plan, and **Lock · Change · Re-roll** in one row (Re-roll greyed out while a
+  night is locked). The list is a card per aisle with big tick rows, crossed-off lines
+  in green. Not yet tried on two real phones.
 - **Kitchen projects and the freezer stash** (MM-12): when a project's "every X days"
   comes round (or it has never been done), the next plan puts it on the prep block in
   that window and its ingredients on that shop's list — `Carrots — 500 g (Mon prep: Big
@@ -144,9 +151,9 @@ as a web page into a recipe file. Until then, the instructions on `/recipes/file
 pasted into a Claude project do the web-page half.
 
 Also not here yet: **the rest of the new look.** MM-34 laid the theme and the shared
-parts, but no page is rearranged yet: the dashboard with today's jobs as tiles (MM-36),
-`/plan` with a card per night and one row of Lock · Change · Re-roll (MM-37), and the
-other pages as rows with photos (MM-38), and the photos themselves (MM-35). The whole
+parts, `/plan` is rearranged (MM-37, above), and so are Recipes, Kitchen, Kid foods,
+Settings and the editors (MM-38, above); still to come is the dashboard with today's
+jobs as tiles (MM-36). The whole
 direction is in [`docs/design.md`](docs/design.md), with mockups to open in a browser in
 [`docs/design/mockups/`](docs/design/mockups/).
 

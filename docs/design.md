@@ -257,7 +257,7 @@ night's cook their role colour. An unknown tone shows as `plain` grey, not an er
 | `x-chip` | A small tinted pill; `dot` for the colour's dot, `:icon="false"` for none; `size` xs (default) / sm / lg | `<x-chip tone="done" icon="lock">Locked</x-chip>` |
 | `x-section-title` | Icon plus a soft heading above a group | `<x-section-title icon="calendar-week">The nights</x-section-title>` |
 | `x-notice` | A line the page says: tint, icon, words in ink; `compact` under a field | `<x-notice tone="warn" role="alert">Nothing was saved.</x-notice>` |
-| `x-button` | `primary`, `secondary`, `plain`, `danger`; `icon`; `as="a"`; `:block="false"` | `<x-button tone="primary" icon="plus">Add</x-button>` |
+| `x-button` | `primary`, `secondary`, `plain`, `danger`; `icon`; `as="a"`; `:block="false"`; `shape="cell"` fills a cell of a card's own button row, 48 px (MM-37); `words="primary"`, `"done"` or `"warn"` writes a `plain` button's words in that word colour, anything else stays soft ink (MM-37) | `<x-button tone="primary" icon="plus">Add</x-button>`, `<x-button tone="plain" shape="cell" words="primary" icon="dice-5-outline">Re-roll</x-button>` |
 | `x-action-bar` | The sticky dark bar above the tab bar; `icon`, `message` slot, buttons in the slot | the plan page's list bar |
 | `x-save-bar` | A form's Save, in an `x-action-bar` | `<x-save-bar label="Save settings" />` |
 | `x-confirm-panel` | The inline "are you sure?"; `tone` warn (default, a remove) or done | `<x-confirm-panel :title="…" tone="done">` |
@@ -270,6 +270,7 @@ night's cook their role colour. An unknown tone shows as `plain` grey, not an er
 | `x-list-row` | A list row (MM-38): photo or icon circle, title, `meta` line, chevron; the whole row is one link (`href`) or one button. With `expanded` it opens in place to its editor (the default slot) under it; `trailing` sits beside it, outside the link ("Bring back"); `wire:key`/`id` go on the row | `<x-list-row :href="route('recipes.edit', $r)" wire:navigate :title="$r->name"><x-slot:media>…</x-slot:media><x-slot:meta>…</x-slot:meta></x-list-row>` |
 | `x-row-group` | A section title with its icon, a line on what it is for, and one card of rows divided by lines (MM-38). Slots: `before` (a summary, an error), `empty` (no rows), `footer` (the group's "Add") | `<x-row-group title="In the vault" icon="book-open-variant" :description="…">…rows…</x-row-group>` |
 | `x-settings-row` | A settings row (MM-38): icon circle, label, the control at the end (`width`, `w-36`) or under it (`stacked`); its hint and error across the row. Give the control `bare` | `<x-settings-row field="dinnerTime" label="Dinner" icon="silverware-fork-knife" tone="dinner"><x-form.input bare field="dinnerTime" type="time" :value="$dinnerTime" /></x-settings-row>` |
+| `x-segmented` | The segmented control (MM-37): two or three round options in a card-coloured pill, the current one basil. `label`; `as="nav"` when the options switch what the page shows (the current one gets `aria-current`), otherwise a labelled `role="group"` whose options each say `aria-pressed` true or false; `columns` 2 / 3. Options are `x-segmented.option`: `current`, a `detail` slot for a smaller second line, at least 44 px | `<x-segmented label="Shopping window" as="nav"><x-segmented.option :current="$open" wire:click="show('…')">Next shop<x-slot:detail>Mon 12 Jan to Wed 14 Jan</x-slot:detail></x-segmented.option>…</x-segmented>` |
 
 Notes from building them:
 
@@ -301,8 +302,38 @@ Notes from building them:
 - **A phone on its side:** the layout asks for the whole screen (`viewport-fit=cover`),
   so the body pads itself by the left and right safe areas, and the fixed tab bar pads
   itself (bottom too).
-- **Not built yet**, because nothing uses it until its page ticket: the segmented
-  control (MM-37). The list row and the settings row are MM-38's (below).
+- **Every part in the design's list is built now:** the segmented control (MM-37, below)
+  and the list row and the settings row (MM-38, below).
+
+### Components: what MM-37 added
+
+- **`x-segmented`** (in the table above), for `/plan`'s two shops; MM-38 may reuse it.
+  The name is `text-sm` bold; the `detail` line is **12 px semibold, the one exception
+  to "white on basil never smaller than `text-sm`"**: two windows' dates ("Mon 14 Dec to
+  Wed 16 Dec") do not fit side by side on a 390 px phone at 14 px. It is still 4.54:1,
+  which meets AA at any size. Narrower than 390 px it wraps in balanced halves.
+- **`x-button shape="cell"`**: one button of a card's own row, filling its grid cell,
+  48 px tall, with tile corners instead of a pill. `/plan`'s Lock · Change · Re-roll is
+  `<div class="grid grid-cols-3 gap-1 border-t p-1">` with three of them.
+- **`x-button words="primary|done|warn"`** writes a `plain` button's words (and icon)
+  in one of the three colours words may have: Re-roll in basil, Unlock in done green,
+  as in the mockup. Any other value is ignored and the words stay soft ink. A greyed-out button is the `disabled` attribute
+  (Re-roll on a locked night), which `x-button` already fades.
+- **What a night looks like comes from `App\Review\NightCard`**: `cookTone()` /
+  `cookIcon()` (the role's colour; nobody is grey with `account-off-outline`),
+  `timeTone()` / `timeIcon()` (dinner for a 60-minute project, a lightning bolt for
+  15-minute chaos, otherwise a grey timer), `dishTone()` / `dishIcon()` for the circle
+  when it is not a recipe (a freezer meal is thaw and `snowflake`, a night off grey
+  `food-off-outline`, "Nothing fits" warn), and `chips()` (Cooked and Locked done,
+  "Just this date" grey `calendar-edit`, "Out of the vault" prep `archive-outline`).
+  MM-36 can use the same for the dashboard's nights.
+- **A tinted line** (a soak, a raw split) is `rounded-xl bg-prep/10 px-3 py-2` with the
+  icon in `text-prep` and the words in ink: `water` for something to start ahead,
+  `call-split` for the split.
+- **A list that is ticked at the fridge:** each store section is an `x-card` (no padding,
+  `overflow-hidden`) with its rows divided; a row is the whole `<label>`, 56 px tall,
+  the box 28 px (`accent-done`). A crossed-off row is tinted `bg-done/10`, its words
+  `ink-soft` with a line through and a done-green check at the end.
 
 ### Components: what MM-38 built
 
@@ -355,7 +386,9 @@ Notes from building them:
 - **No photo:** a tinted icon circle in the dish's place (dinner colour), and on
   `/recipes` an "Add a photo" link in the row.
 - **Built in MM-35:** the photo card on the recipe's edit page, and `x-recipe-photo` (in the
-  components table above), which MM-36 to MM-38 use wherever a dish appears. The files are
+  components table above), which MM-36 to MM-38 use wherever a dish appears.
+  `/plan` uses it at 56 px on every night with a recipe (MM-37); a freezer meal, a night
+  off and "Nothing fits" keep their own tinted icon. The files are
   `Recipe::photoUrl()` (small, square) and `photoUrl('large')`; the details are in
   `docs/decisions.md`, "What MM-35 added".
 

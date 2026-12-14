@@ -74,6 +74,17 @@ final class DueAhead
     }
 
     /**
+     * The same words with the day in them, for a page that lists every night of a
+     * window rather than today's and tomorrow's (`/plan`, MM-37): "Start by
+     * 6:00 pm on Sun 11 Jan", or "Overdue: it should have started by 6:00 pm on
+     * Sun 11 Jan".
+     */
+    public function datedStartLabelAt(DateTimeInterface $now): string
+    {
+        return $this->startLabelAt($now).' on '.$this->startBy->format('D j M');
+    }
+
+    /**
      * Which dinner it is for, from where today stands: "for Chili tomorrow",
      * "for Beef Bulgogi tonight", "for Chili on Fri 16 Jan". A thaw names the
      * meal already, so it says "for dinner tomorrow".

@@ -1,6 +1,7 @@
 <?php
 
 use App\Review\NightCard;
+use App\View\Meaning;
 
 /*
  * What one night of the plan page offers, and what it says.
@@ -182,4 +183,46 @@ it('does not repeat the reason for a night off, which the dinner line already sa
     );
 
     expect($card->householdNote())->toBeNull();
+});
+
+/*
+ * The look of a night on /plan (MM-37): the colours and icons come from the card,
+ * so the page cannot drift from docs/design.md's table.
+ */
+
+it('colours the cook by role and the time by how much cooking it is', function () {
+    $card = fn (string $cook, ?string $tier) => new NightCard(
+        id: 1, date: 'Mon 12 Jan', cook: 'Milly', timeAvailable: $tier === null ? null : 'x', dinner: 'Chili',
+        cookChoice: $cook, timeTier: $tier,
+    );
+
+    expect($card('me', '30_min_workhorse')->cookTone())->toBe(Meaning::Me)
+        ->and($card('partner', '30_min_workhorse')->cookTone())->toBe(Meaning::Partner)
+        ->and($card('together', '30_min_workhorse')->cookIcon())->toBe('account-multiple')
+        ->and($card('me', '30_min_workhorse')->cookIcon())->toBe('account')
+        ->and($card('nobody', null)->cookTone())->toBe(Meaning::Plain)
+        ->and($card('nobody', null)->cookIcon())->toBe('account-off-outline')
+        ->and($card('me', '60_min_project')->timeTone())->toBe(Meaning::Dinner)
+        ->and($card('me', '30_min_workhorse')->timeTone())->toBe(Meaning::Plain)
+        ->and($card('me', '15_min_chaos')->timeIcon())->toBe('lightning-bolt')
+        ->and($card('me', '60_min_project')->timeIcon())->toBe('timer-outline');
+});
+
+it('puts a tinted icon in the photo’s place that says what kind of night it is', function () {
+    $card = fn (array $flags) => new NightCard(...['id' => 1, 'date' => 'Mon 12 Jan', 'cook' => 'Milly', 'timeAvailable' => null, 'dinner' => 'x', ...$flags]);
+
+    expect($card([])->dishTone())->toBe(Meaning::Dinner)
+        ->and($card(['isFreezerMeal' => true])->dishTone())->toBe(Meaning::Thaw)
+        ->and($card(['isFreezerMeal' => true])->dishIcon())->toBe('snowflake')
+        ->and($card(['isNightOff' => true])->dishTone())->toBe(Meaning::Plain)
+        ->and($card(['nothingFits' => true])->dishTone())->toBe(Meaning::Warn);
+});
+
+it('gives each of the short words its meaning, in the same order as the badges', function () {
+    $card = aCard(isLocked: true, overridesSchedule: true, retiredFrom: NightCard::VAULT);
+
+    expect(array_column($card->chips(), 'label'))->toBe($card->badges())
+        ->toBe(['Locked', 'Just this date', 'Out of the vault'])
+        ->and(array_column($card->chips(), 'tone'))->toBe([Meaning::Done, Meaning::Plain, Meaning::Prep])
+        ->and(array_column(aCard(hasPassed: true)->chips(), 'icon'))->toBe(['check']);
 });

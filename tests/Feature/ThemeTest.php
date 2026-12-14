@@ -128,3 +128,25 @@ it('keeps the sticky bars under the app bar, where the tab bar paints', function
     // page would cover it (MM-34 review).
     expect(Blade::render('<x-action-bar>Save</x-action-bar>'))->toContain('sticky bottom-tab-bar z-10');
 });
+
+it('marks the segmented control’s current option the way its role asks (MM-37)', function () {
+    // As a nav it switches what the page shows: the shown one is aria-current. As a
+    // group it is a set of toggles: every option says whether it is pressed.
+    $nav = Blade::render('<x-segmented label="Shopping window" as="nav"><x-segmented.option :current="true">Next shop</x-segmented.option><x-segmented.option>Cooking now</x-segmented.option></x-segmented>');
+    $group = Blade::render('<x-segmented label="Who can cook it"><x-segmented.option :current="true">Both</x-segmented.option><x-segmented.option>Partner</x-segmented.option></x-segmented>');
+
+    expect($nav)->toContain('<nav')->toContain('aria-label="Shopping window"')
+        ->and(substr_count($nav, 'aria-current="true"'))->toBe(1)
+        ->and($nav)->not->toContain('aria-pressed')->not->toContain('role="group"')
+        ->and($group)->toContain('role="group"')->toContain('aria-pressed="true"')->toContain('aria-pressed="false"')
+        ->not->toContain('aria-current')
+        ->and(substr_count($group, 'min-h-11'))->toBe(2);
+});
+
+it('writes a plain button’s words in colour only for the three meanings that may be', function () {
+    expect(Blade::render('<x-button tone="plain" words="primary">Re-roll</x-button>'))->toContain('text-primary-deep dark:text-night-primary')
+        ->and(Blade::render('<x-button tone="plain" words="done">Unlock</x-button>'))->toContain('text-done-deep dark:text-night-done')
+        ->and(Blade::render('<x-button tone="plain" words="warn">Remove</x-button>'))->toContain('text-warn-deep dark:text-night-warn')
+        ->and(Blade::render('<x-button tone="plain" words="shop">Shop</x-button>'))->toContain('text-ink-soft dark:text-night-soft')
+        ->and(Blade::render('<x-button tone="plain" shape="cell">Lock</x-button>'))->toContain('min-h-12 w-full rounded-tile');
+});

@@ -47,6 +47,13 @@ Working today:
   **Partner can cook** (under your own names; a recipe for both counts for either),
   **15 min**, **Splits a bulk pack**. They narrow together, **All** clears them, and
   Back from a recipe keeps them.
+- **Marking a bulk pack while writing a recipe** (MM-28): every ingredient row in the
+  recipe editor has a **Bulk pack** box. Tick it on "Ground beef" and saving makes the
+  Ground beef pack (or reuses the one you have, whatever its capitals), tags the recipe
+  with it, and the planner can pair it with any other recipe marked the same way. The
+  row also takes the pack's fridge life, blank for the Settings default. Untick it and
+  the recipe stops splitting that pack. A recipe file marks a row the same way, with
+  `"bulk_pack": true`.
 - **Loading your own recipes from a file** (MM-29): on **Recipes**, **Upload a recipe
   file** takes one `.json` recipe file and saves it whole, or lists every problem by
   its field and saves nothing. A name already in the vault asks first: replace that

@@ -4,11 +4,11 @@ namespace App\Vault\RecipeFile;
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
-use App\Models\BulkIngredient;
 use App\Models\Ingredient;
 use App\Models\Recipe;
 use App\Support\DatabaseErrors;
 use App\Support\ListedOnce;
+use App\Vault\BulkPackShelf;
 use App\Vault\RecipeRules;
 use Closure;
 use Illuminate\Database\DeadlockException;
@@ -40,6 +40,7 @@ use Illuminate\Support\Facades\DB;
  *     replacing, a field the household already answered keeps their answer and
  *     is not asked again: the agent cannot know better than they do.
  *   - **Bulk packs and store sections match what the household already has**,
+ *     whether a pack is listed in `bulk_packs` or marked on its row (MM-28),
  *     ignoring case and accents (ListedOnce, the columns' own comparison). A pack
  *     is created only when new, with no fridge life of its own (the Settings
  *     default applies); a section takes the spelling already in use, so
@@ -233,7 +234,10 @@ final class RecipeFileImport
     }
 
     /**
-     * The ids of the packs the file names, making the ones that are new.
+     * The ids of the packs the file names, making the ones that are new: its
+     * `bulk_packs` and its rows marked `"bulk_pack": true`, each pack once
+     * (RecipeDraft::packs(), MM-28). Found or made as the editor's marked rows
+     * are (BulkPackShelf), so a file and a typed recipe share one pack.
      *
      * @return array{0: array<int, int>, 1: array<int, string>}
      */
@@ -242,23 +246,18 @@ final class RecipeFileImport
         $ids = [];
         $new = [];
 
-        foreach ($draft->bulkPacks as $index => $name) {
-            $pack = BulkIngredient::query()->where('name', $name)->lockForUpdate()->first();
+        foreach ($draft->packs() as $where => $name) {
+            [$pack, $made] = BulkPackShelf::findOrMake($name, function () use ($draft, $where, $name): never {
+                throw new RecipeFileRefused([sprintf(
+                    '%s: "%s" would be a new pack, and the household already keeps %d, the most there can be. '
+                        .'Remove one on the Bulk ingredients page, or name a pack you already have.',
+                    $where,
+                    $name,
+                    RecipeRules::BULK_PACKS_MAX,
+                )], $draft->name);
+            });
 
-            if ($pack === null) {
-                // Counted under a lock on every pack row, so two uploads adding
-                // the 60th pack at once cannot both see room for it.
-                if (BulkIngredient::query()->lockForUpdate()->count() >= RecipeRules::BULK_PACKS_MAX) {
-                    throw new RecipeFileRefused([sprintf(
-                        'bulk_packs[%d]: "%s" would be a new pack, and the household already keeps %d, the most there can be. '
-                            .'Remove one on the Bulk ingredients page, or name a pack you already have.',
-                        $index,
-                        $name,
-                        RecipeRules::BULK_PACKS_MAX,
-                    )], $draft->name);
-                }
-
-                $pack = BulkIngredient::query()->create(['name' => $name, 'fridge_life_days' => null]);
+            if ($made) {
                 $new[] = $name;
             }
 

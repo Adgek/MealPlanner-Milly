@@ -3292,7 +3292,8 @@ publishes the format and accepts files written to it, and never calls the agent.
     `ListedOnce`. So "produce" lands under "Produce" rather than heading a second
     aisle.
 
-- **MM-28 can add a per-row bulk mark without breaking a file.** Keep `bulk_packs` at
+- **MM-28 can add a per-row bulk mark without breaking a file.** *(Done in MM-28, as
+  described here: see "What MM-28 added".)* Keep `bulk_packs` at
   recipe level. A later optional `"bulk_pack": true` on an ingredient row would mean
   "this row is a bulk pack named like the row", and the recipe's packs would be the
   union of the two lists.
@@ -3822,3 +3823,116 @@ MM-29 and MM-31 is unchanged; what changed is the look, the search and chips on
 - **`x-form.input` and `x-form.select` take `bare`**, and `select` takes `chip`, for the
   settings rows; their contract (`field` is the property, the id and the error key) is
   unchanged.
+
+## What MM-28 added (marking an ingredient as a bulk pack)
+
+Each ingredient row in the recipe editor has a **Bulk pack** box, so a recipe goes into
+the raw-split pairing (MM-11) without a trip to `/recipes/bulk-ingredients`. A recipe
+file marks a row the same way. Demo: [`docs/demos/MM-28.md`](demos/MM-28.md).
+
+- **A mark means "this row is a bulk pack named like the row".** Ticking "Ground beef"
+  tags the recipe with the pack called Ground beef, made on save if there is none.
+  Names compare as the `bulk_ingredients` column compares them (`ListedOnce`: case,
+  accents and end spaces ignored, an inner space counts), so "ground BEEF" is the
+  Ground beef pack and two recipes that mark it share one. A new pack has no fridge
+  life of its own (the Settings default applies) unless one is typed on the row.
+
+- **Decided: a row does not store its pack.** No `bulk_ingredient_id` on `ingredients`.
+  The mark is read from the recipe's tags (`bulk_ingredient_recipe`) when the editor
+  opens and written back to them on save. Why:
+  - **One truth.** The tags are what the picker, the pairing, the split notes, the
+    dashboard and the post already read (MM-11). A stored row link would be a second
+    copy that every door has to keep equal to the tags: the editor, the file import,
+    the bulk page's delete and rename, and the kitchen-project editor, which shares
+    the table. The editor also rewrites its rows on every save (MM-15).
+  - **The grocery list already links by name.** MM-11 labels the line that is "the
+    ingredient named like the pack" with both nights. A marked row is named like its
+    pack by construction, so the label works with no change.
+  - **The file format said so.** MM-29 defined a row's `bulk_pack` as "a pack named
+    like the row".
+  - **No migration.**
+
+  **So the grocery list merge (MM-7) and the split note (MM-11) are unchanged.** There
+  is no stored link for them to use. The one cost is a rename: a pack renamed on the
+  bulk ingredients page no longer matches the rows named like its old name. The
+  recipe keeps the tag (nothing is lost; the pack moves under "Other bulk packs"), but
+  the row shows unmarked and the list line loses its night labels, as it did before.
+  Filed as **MM-33** (offer to rename the rows with the pack).
+
+- **Decided: the checkbox section stays, as "Other bulk packs it splits", and never
+  shows a pack a row is named like.** Each pack has exactly one control on the page,
+  so the two cannot disagree:
+  - a pack named like one of the recipe's rows is the row's mark;
+  - any other pack is a checkbox below the ingredients: "Lean ground beef" drawing on
+    the Ground beef pack, a pack renamed since (above), and the bulk page's
+    hand-made packs.
+
+  Removing the section would have dropped those tags silently on the next save.
+  `BulkMarks::reconcile()` runs on every change: a ticked pack that a row is renamed
+  to match is moved onto that row, marked, rather than left in two places.
+
+- **One name is one pack.** Rows of the same name (garlic in cloves and in a jar) share
+  a mark: ticking or unticking one does the same to the others (`BulkMarks::set()`).
+  Otherwise unticking one leaves the pack tagged, and it comes back marked on reload.
+  The first marked row of a name carries the fridge-life box. The others say "The same
+  pack as ingredient 1."
+
+- **The fridge life on a row is the pack's own, shared by every recipe that splits
+  it,** and the row says so ("The Ground beef pack. Its fridge life is shared by every
+  recipe that splits it."). It has the bulk page's rule and refusals: blank, or a whole
+  number from 1 to 14 (`BulkPack::SHORTEST/LONGEST_FRIDGE_LIFE_DAYS`). The box is
+  filled from the pack when the row is marked or renamed, and **only a change is
+  written** (`BulkMarks::writesFridgeLife()`). This is the stash form's rule (MM-15):
+  a recipe left open in one tab cannot undo a fridge life changed on the bulk page in
+  another. A pack another save made in the meantime is written only if something was
+  typed.
+
+- **One transaction, as the editor always saved.** The recipe, any new pack, the tags,
+  the rows and the prep steps go in together. A refusal writes nothing, including no
+  pack. The refusals:
+  - a marked row with no name: "Name the ingredient: a bulk pack is named after its
+    row." A marked row is kept even when every box is empty, so it is asked about
+    rather than dropped;
+  - a fridge life that is not one, in the bulk page's words;
+  - a new pack past the 60 the bulk page allows (`RecipeRules::BULK_PACKS_MAX`). This
+    is checked in validation and again under a lock inside the transaction. Reusing a
+    kept pack is always allowed.
+
+  Two saves marking the same new name at once meet on the unique index or on a
+  deadlock. The editor tries again up to three times, as the file import does
+  (MM-29), and the retry finds the other save's pack. Finding or making a pack is one
+  class, `App\Vault\BulkPackShelf`, used by both doors.
+
+- **The recipe file, `bulk_pack` on an ingredient row** (optional boolean; the format
+  stays `milly-recipe/1`):
+  - **The recipe's packs are `bulk_packs` and the marked rows together**, each pack
+    once (`BulkMarks::union()`, `RecipeDraft::packs()`), in that order, keeping the
+    first spelling. So a row both marked and listed is one pack, not a refusal. The
+    reader still refuses the same pack twice *within* `bulk_packs`, as before.
+  - **`bulk_packs` stays valid, for a pack no row is named like**, and every file
+    written before MM-28 uploads as it did. The spec, the agent block and both
+    examples now mark the row and leave `bulk_packs` as `[]`. A file and the editor
+    then describe a recipe the same way, and opening an uploaded recipe shows its
+    row marked.
+  - A refusal points at where the pack was named: `ingredients[0].bulk_pack (Chicken
+    thighs): "Chicken thighs" would be a new pack…`, or `bulk_packs[0]: …`.
+  - The schema is regenerated. `RecipeFileSchemaTest` adds three refusals (text, null,
+    a pack name as the value) and five acceptances (a marked row with no `bulk_packs`;
+    a marked row also listed; `false`; a pantry basic with no amount, marked; two
+    units of one name, both marked), and checks them in both directions.
+  - `tools/recipe-agent/` (MM-32) was not on `main` when this landed, so its copy of
+    the schema follows when MM-32 merges.
+
+- **The rule is one plain class, `App\Vault\BulkMarks`**, unit-tested with no
+  database (`tests/Unit/Vault/BulkMarksTest.php`). It covers `namedLike()`, `open()`,
+  `set()`, `reconcile()`, `leads()`, `union()` and `writesFridgeLife()`. The pages are
+  in `RecipeEditorBulkMarksTest` (made inline, reused by name, shared by two recipes,
+  unmarked, renamed, a tick moved onto a row, the refusals, the cap) and
+  `RecipeUploadTest` (a marked row in a file, `bulk_packs` alongside it, a file and a
+  typed recipe sharing one pack). `PhoneLayoutTest` covers the box and the fridge
+  life at thumb size.
+
+- **Known and accepted:**
+  - The pack takes the row's spelling as typed, so a file's lowercase "pork shoulder"
+    makes a lowercase pack. Rename it on the bulk page (and see MM-33).
+  - A kitchen project has no bulk mark: projects have no packs (MM-12).

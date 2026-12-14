@@ -6,9 +6,8 @@
     "effort_tier": "15_min_chaos",
     "kid_off_ramp": null,
     "waiting_on_household": ["cookable_by", "kid_off_ramp"],
-    "bulk_packs": ["ground beef"],
     "ingredients": [
-        { "name": "Ground beef", "amount": 1, "unit": "lb", "store_section": "Meat", "pantry_basic": false, "amount_guessed": true },
+        { "name": "Ground beef", "amount": 1, "unit": "lb", "store_section": "Meat", "pantry_basic": false, "amount_guessed": true, "bulk_pack": true },
         { "name": "Burger buns", "amount": 4, "unit": "count", "store_section": "Bakery", "pantry_basic": false },
         { "name": "Cheddar", "amount": 4, "unit": "slice", "store_section": "Dairy", "pantry_basic": false },
         { "name": "Onion", "amount": 1, "unit": "count", "store_section": "produce", "pantry_basic": false },

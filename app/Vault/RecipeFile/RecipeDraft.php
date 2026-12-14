@@ -4,6 +4,7 @@ namespace App\Vault\RecipeFile;
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Vault\BulkMarks;
 
 /**
  * A recipe as a recipe file describes it: read, checked against the editor's
@@ -55,6 +56,34 @@ final readonly class RecipeDraft
         }
 
         return $toCheck;
+    }
+
+    /**
+     * The bulk packs the recipe splits (MM-28): `bulk_packs`, then the rows
+     * marked `"bulk_pack": true` under their own names, each pack once, as the
+     * editor's marks and ticks make one list (BulkMarks::union()). Keyed by
+     * where the file names it, so a refusal can point there.
+     *
+     * @return array<string, string>
+     */
+    public function packs(): array
+    {
+        $listed = [];
+
+        foreach ($this->bulkPacks as $index => $name) {
+            $listed["bulk_packs[{$index}]"] = $name;
+        }
+
+        $marked = [];
+
+        foreach ($this->ingredients as $index => $ingredient) {
+            if ($ingredient->bulkPack) {
+                $marked["ingredients[{$index}].bulk_pack ({$ingredient->name})"] = $ingredient->name;
+            }
+        }
+
+        /** @var array<string, string> */
+        return BulkMarks::union($listed, $marked);
     }
 
     /**

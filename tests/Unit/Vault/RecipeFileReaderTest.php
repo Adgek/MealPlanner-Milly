@@ -298,7 +298,7 @@ it('refuses a field the format does not have, so a typo is not thrown away', fun
         ->toBe(['serves: not a field a recipe file has. The fields are: format, name, source, cookable_by, effort_tier, kid_off_ramp, waiting_on_household, bulk_packs, ingredients, prep_steps.']);
 
     expect(problemsIn(withIngredient(0, ['ammount' => 2])))
-        ->toBe(['ingredients[0].ammount (Chicken thighs): not a field an ingredient has. The fields are: name, amount, unit, store_section, pantry_basic, amount_guessed.']);
+        ->toBe(['ingredients[0].ammount (Chicken thighs): not a field an ingredient has. The fields are: name, amount, unit, store_section, pantry_basic, amount_guessed, bulk_pack.']);
 });
 
 /*
@@ -397,6 +397,64 @@ it('refuses the same ingredient in the same unit twice, as the editor does', fun
 
     expect(problemsIn($file))
         ->toBe(['ingredients[3].name (chicken THIGHS): already on this recipe in lb, at ingredients[0]. Put the whole amount on one row.']);
+});
+
+/*
+|--------------------------------------------------------------------------
+| A bulk mark on a row (MM-28)
+|--------------------------------------------------------------------------
+|
+| "bulk_pack": true on an ingredient row means "this row is a bulk pack named
+| like the row", as the editor's mark does. The recipe's packs are the marked
+| rows and bulk_packs together, each pack once (BulkMarks::union()).
+*/
+
+it('reads a row marked as a bulk pack, and counts it among the recipe\'s packs', function () {
+    $recipe = (new RecipeFileReader)->read(json_encode(aRecipeFile([
+        'bulk_packs' => [],
+        'ingredients' => [
+            ['name' => 'Ground beef', 'amount' => 1, 'unit' => 'lb', 'store_section' => 'Meat', 'pantry_basic' => false, 'bulk_pack' => true],
+            ['name' => 'Onion', 'amount' => 1, 'unit' => 'count', 'store_section' => 'Produce', 'pantry_basic' => false, 'bulk_pack' => false],
+            ['name' => 'Rice', 'amount' => null, 'unit' => null, 'store_section' => null, 'pantry_basic' => true],
+        ],
+    ])));
+
+    expect(array_map(fn ($row) => $row->bulkPack, $recipe->ingredients))->toBe([true, false, false])
+        ->and($recipe->bulkPacks)->toBe([])
+        ->and($recipe->packs())->toBe(['ingredients[0].bulk_pack (Ground beef)' => 'Ground beef']);
+});
+
+it('takes the packs from bulk_packs and the marked rows together, each pack once', function () {
+    $recipe = (new RecipeFileReader)->read(json_encode(aRecipeFile([
+        'bulk_packs' => ['Chicken thighs', 'Tortillas'],
+        'ingredients' => [
+            // Marked and listed: one pack, as bulk_packs spells it.
+            ['name' => 'chicken thighs', 'amount' => 1.5, 'unit' => 'lb', 'store_section' => 'Meat', 'pantry_basic' => false, 'bulk_pack' => true],
+            ['name' => 'Chorizo', 'amount' => 1, 'unit' => 'packet', 'store_section' => 'Meat', 'pantry_basic' => false, 'bulk_pack' => true],
+            // One name in two units is one pack.
+            ['name' => 'Chorizo', 'amount' => 200, 'unit' => 'g', 'store_section' => 'Meat', 'pantry_basic' => false, 'bulk_pack' => true],
+        ],
+    ])));
+
+    expect($recipe->packs())->toBe([
+        'bulk_packs[0]' => 'Chicken thighs',
+        'bulk_packs[1]' => 'Tortillas',
+        'ingredients[1].bulk_pack (Chorizo)' => 'Chorizo',
+    ]);
+});
+
+it('refuses a bulk mark that is not true or false', function () {
+    expect(problemsIn(withIngredient(0, ['bulk_pack' => 'yes'])))
+        ->toBe(['ingredients[0].bulk_pack (Chicken thighs): should be true or false.'])
+        ->and(problemsIn(withIngredient(0, ['bulk_pack' => null])))
+        ->toBe(['ingredients[0].bulk_pack (Chicken thighs): should be true or false.']);
+});
+
+it('keeps a file with no bulk marks reading as it did', function () {
+    $recipe = (new RecipeFileReader)->read(json_encode(aRecipeFile()));
+
+    expect(array_map(fn ($row) => $row->bulkPack, $recipe->ingredients))->toBe([false, false, false])
+        ->and($recipe->packs())->toBe(['bulk_packs[0]' => 'Chicken thighs']);
 });
 
 /*

@@ -114,6 +114,27 @@ it('keeps a checkbox’s label as the tap target', function () {
     expect($html)->toContain('class="flex min-h-11 items-center gap-3"');
 });
 
+it('keeps an ingredient\'s bulk mark and its fridge life thumb-sized', function () {
+    // The mark and the fridge-life box only render on a row named like one of
+    // the recipe's packs, which the generic screens above do not have (MM-28).
+    $recipe = Recipe::factory()->create();
+    $recipe->ingredients()->create(['name' => 'Ground beef', 'quantity' => 1, 'unit' => 'lb', 'pantry_basic' => false]);
+    $recipe->bulkIngredients()->attach(BulkIngredient::factory()->create(['name' => 'Ground beef']));
+
+    $html = $this->get(route('recipes.edit', $recipe))->assertOk()->getContent();
+    $controls = controlsOn($html);
+
+    $mark = array_values(array_filter($controls, fn (string $tag) => str_contains($tag, 'ingredients.0.bulk_pack')));
+    $fridgeLife = array_values(array_filter($controls, fn (string $tag) => str_contains($tag, 'ingredients.0.fridge_life_days')));
+
+    expect($mark)->toHaveCount(1)
+        ->and($mark[0])->toContain('checked')
+        ->and($fridgeLife)->toHaveCount(1)
+        ->and($fridgeLife[0])->toContain('w-full')->toContain('text-base')->toContain('min-h-11')
+        // The box's label wraps it, so the whole line is the tap target.
+        ->and($html)->toContain('<label for="ingredients-0-bulk_pack" class="flex min-h-11 items-center gap-3">');
+});
+
 it('keeps the save button reachable from anywhere in a long form', function (string $path) {
     // Sticky at the bottom on a phone, so a long recipe never has to be
     // scrolled to the end to be saved: just above the tab bar (MM-34), which

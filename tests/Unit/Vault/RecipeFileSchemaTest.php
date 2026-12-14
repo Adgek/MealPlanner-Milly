@@ -192,6 +192,22 @@ it('agrees with the reader on what is refused', function (callable $change) {
 
         return $f;
     }],
+    // Added in MM-28: the bulk mark on a row.
+    'a bulk mark as text' => [function ($f) {
+        $f['ingredients'][0]['bulk_pack'] = 'yes';
+
+        return $f;
+    }],
+    'a null bulk mark' => [function ($f) {
+        $f['ingredients'][0]['bulk_pack'] = null;
+
+        return $f;
+    }],
+    'a bulk mark as a pack name' => [function ($f) {
+        $f['ingredients'][0]['bulk_pack'] = 'Chicken thighs';
+
+        return $f;
+    }],
 ]);
 
 /**
@@ -252,6 +268,34 @@ it('accepts what the schema accepts', function (callable $change) {
         return $f;
     }],
     'hours at 0, 168 and 24.0' => [fn ($f) => [...$f, 'prep_steps' => [['description' => 'A', 'hours_ahead' => 0], ['description' => 'B', 'hours_ahead' => 168], ['description' => 'C', 'hours_ahead' => 24.0]]]],
+    // Added in MM-28: the bulk mark on a row.
+    'a row marked bulk, and no bulk_packs' => [function ($f) {
+        unset($f['bulk_packs']);
+        $f['ingredients'][0]['bulk_pack'] = true;
+
+        return $f;
+    }],
+    'a row marked bulk that bulk_packs also lists' => [function ($f) {
+        $f['ingredients'][0]['bulk_pack'] = true;
+
+        return [...$f, 'bulk_packs' => [$f['ingredients'][0]['name']]];
+    }],
+    'a bulk mark false' => [function ($f) {
+        $f['ingredients'][1]['bulk_pack'] = false;
+
+        return $f;
+    }],
+    'a pantry basic with no amount marked bulk' => [function ($f) {
+        $f['ingredients'][9]['bulk_pack'] = true;
+
+        return $f;
+    }],
+    'two rows of one name in two units, both marked' => [function ($f) {
+        $f['ingredients'][0]['bulk_pack'] = true;
+        $f['ingredients'][] = [...$f['ingredients'][0], 'amount' => 500, 'unit' => 'g'];
+
+        return $f;
+    }],
     '80 ingredients, 20 steps, 60 packs' => [fn ($f) => [...$f, 'ingredients' => manyRows(80), 'prep_steps' => array_map(fn ($i) => ['description' => 'Step '.$i, 'hours_ahead' => 0], range(1, 20)), 'bulk_packs' => array_map(fn ($i) => 'Pack '.$i, range(1, 60))]],
 ]);
 

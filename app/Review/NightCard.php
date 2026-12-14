@@ -2,6 +2,10 @@
 
 namespace App\Review;
 
+use App\Enums\CookAssignment;
+use App\Enums\EffortTier;
+use App\View\Meaning;
+
 /**
  * One night as the plan page shows it: the date, who cooks, how long they have,
  * what is for dinner, and which of the five changes that night is still open to.
@@ -59,7 +63,93 @@ final class NightCard
         public readonly ?string $cookChoice = null,
         /** The EffortTier the override form opens on. */
         public readonly ?string $timeChoice = null,
+        /**
+         * The planner's raw-split note on its own (MM-11): "Ground beef: use half,
+         * put the rest back raw for White Boy Tacos on Tue 13 Jan." It is also
+         * inside $explanation, which the Slack post and the reminders print whole;
+         * `/plan` shows it as a line of its own (MM-37) beside $plannerNote.
+         */
+        public readonly ?string $splitNote = null,
+        /**
+         * $explanation without the raw-split note: the planner's own note and the
+         * picker's reason. What `/plan` prints under a split line (MM-37).
+         */
+        public readonly ?string $plannerNote = null,
+        /**
+         * The EffortTier the picker allowed ($timeAvailable's tier), for the time
+         * chip's colour and icon. Null when nobody is cooking.
+         */
+        public readonly ?string $timeTier = null,
+        /** A portion out of the freezer stash rather than a recipe. */
+        public readonly bool $isFreezerMeal = false,
     ) {}
+
+    /**
+     * What stands in the dish's photo circle while it has no photo, as a meaning:
+     * a dish is the dinner colour, a freezer meal the freezer's, "Nothing fits"
+     * is wrong (red), and a night off is quiet (docs/design.md, "Photos").
+     */
+    public function dishTone(): Meaning
+    {
+        return match (true) {
+            $this->nothingFits => Meaning::Warn,
+            $this->isNightOff => Meaning::Plain,
+            $this->isFreezerMeal => Meaning::Thaw,
+            default => Meaning::Dinner,
+        };
+    }
+
+    public function dishIcon(): string
+    {
+        return match (true) {
+            $this->nothingFits => 'alert-circle-outline',
+            $this->isNightOff => 'food-off-outline',
+            $this->isFreezerMeal => 'snowflake',
+            default => 'silverware-fork-knife',
+        };
+    }
+
+    /**
+     * The cook's colour (docs/design.md: the cooks' colours follow the role, not
+     * the name). A night off has no cook, so no colour.
+     */
+    public function cookTone(): Meaning
+    {
+        return Meaning::forCook(CookAssignment::tryFrom((string) $this->cookChoice) ?? CookAssignment::Nobody);
+    }
+
+    /**
+     * One person, two together, or nobody at all.
+     */
+    public function cookIcon(): string
+    {
+        return match (CookAssignment::tryFrom((string) $this->cookChoice)) {
+            CookAssignment::Together => 'account-multiple',
+            CookAssignment::Me, CookAssignment::Partner => 'account',
+            default => 'account-off-outline',
+        };
+    }
+
+    /**
+     * The time is quiet grey, except a project, which is the dinner colour
+     * (docs/design.md, "Icons").
+     */
+    public function timeTone(): Meaning
+    {
+        return EffortTier::tryFrom((string) $this->timeTier) === EffortTier::Project60
+            ? Meaning::Dinner
+            : Meaning::Plain;
+    }
+
+    /**
+     * A lightning bolt for the 15-minute chaos, a timer for the rest.
+     */
+    public function timeIcon(): string
+    {
+        return EffortTier::tryFrom((string) $this->timeTier) === EffortTier::Chaos15
+            ? 'lightning-bolt'
+            : 'timer-outline';
+    }
 
     /**
      * Who cooks and how long they have, in one line: "Milly · 15-min chaos
@@ -160,11 +250,23 @@ final class NightCard
      */
     public function badges(): array
     {
+        return array_map(fn (array $chip) => $chip['label'], $this->chips());
+    }
+
+    /**
+     * The same words as badges(), each with its meaning and icon, for the chips on
+     * `/plan` (MM-37): "Cooked" and "Locked" are done green, "Just this date" is
+     * quiet, a retired dinner is a prep-orange caution.
+     *
+     * @return array<int, array{label: string, tone: Meaning, icon: string}>
+     */
+    public function chips(): array
+    {
         return array_values(array_filter([
-            $this->hasPassed ? 'Cooked' : null,
-            $this->isLocked ? 'Locked' : null,
-            $this->overridesSchedule ? 'Just this date' : null,
-            $this->retiredLabel(),
+            $this->hasPassed ? ['label' => 'Cooked', 'tone' => Meaning::Done, 'icon' => 'check'] : null,
+            $this->isLocked ? ['label' => 'Locked', 'tone' => Meaning::Done, 'icon' => 'lock'] : null,
+            $this->overridesSchedule ? ['label' => 'Just this date', 'tone' => Meaning::Plain, 'icon' => 'calendar-edit'] : null,
+            $this->retiredFrom === null ? null : ['label' => (string) $this->retiredLabel(), 'tone' => Meaning::Prep, 'icon' => 'archive-outline'],
         ]));
     }
 

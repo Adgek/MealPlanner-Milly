@@ -6,6 +6,7 @@ use App\Models\FreezerItem;
 use App\Models\KidBackupFood;
 use App\Models\KitchenProject;
 use App\Models\Recipe;
+use App\Planning\MealPlanner;
 use App\Settings\HouseholdSettings;
 use Livewire\Livewire;
 
@@ -261,8 +262,9 @@ it('gives every control on the plan page a thumb-sized tap target', function () 
 
     expect($buttons)->not->toBeEmpty();
 
+    // 44px, or 48px for a night's own row of buttons (MM-37).
     foreach ($buttons as $button) {
-        expect($button)->toContain('min-h-11');
+        expect($button)->toMatch('/\bmin-h-1[12]\b/');
     }
 });
 
@@ -285,8 +287,8 @@ it('makes every field on the plan page full width and big enough not to zoom', f
 });
 
 it('makes the whole line the tap target for a grocery checkbox', function () {
-    // At the fridge, one-handed: the box itself is 24px, and the label around it
-    // is the 44px target.
+    // At the fridge, one-handed: the box itself is 28px, and the row around it
+    // is the 56px target (MM-37).
     $html = thePlanPage();
 
     $checkboxes = array_filter(
@@ -294,7 +296,7 @@ it('makes the whole line the tap target for a grocery checkbox', function () {
         fn (string $tag) => str_contains($tag, 'type="checkbox"'),
     );
 
-    preg_match_all('/<label[^>]*min-h-11[^>]*>\s*<input[^>]*type="checkbox"/', $html, $wrapped);
+    preg_match_all('/<label[^>]*min-h-14[^>]*>\s*<input[^>]*type="checkbox"/', $html, $wrapped);
 
     expect($checkboxes)->not->toBeEmpty()
         ->and(count($wrapped[0]))->toBe(count($checkboxes));
@@ -310,16 +312,45 @@ function theFirstNightCardOn(string $html): string
     return $matches[0] ?? '';
 }
 
-it('keeps the re-roll out of mis-tap range of the controls beside it', function () {
-    // Re-roll is the one control that changes what is for dinner, and it has no
-    // undo. On a phone the buttons stack, so it sits last with real space above
-    // it: a thumb that misses Lock or “change this night” lands on nothing.
+it('gives a night one row of three labelled buttons, with the re-roll at the far end', function () {
+    // MM-37, the household's choice in MM-30: Lock · Change · Re-roll side by side,
+    // each a 48px cell of a three-column row, rather than three stacked pills.
+    // Re-roll is the one control that changes what is for dinner with no undo, so
+    // it is last, as far from Lock as the row allows.
     $card = theFirstNightCardOn(thePlanPage(withANightOpen: false));
 
-    expect($card)->toContain('Re-roll')->toContain('space-y-4')
-        ->and(strpos($card, 'Re-roll'))
-        ->toBeGreaterThan(strpos($card, 'Lock'))
-        ->toBeGreaterThan(strpos($card, 'Change this night'));
+    preg_match('/<div[^>]*data-testid="night-actions"[\s\S]*?<\/div>/', $card, $row);
+    preg_match_all('/<button\b[^>]*>/', $row[0] ?? '', $buttons);
+
+    expect($row[0] ?? '')->toContain('grid-cols-3')
+        ->and($buttons[0])->toHaveCount(3)
+        ->and(strpos($row[0], 'Re-roll'))
+        ->toBeGreaterThan(strpos($row[0], 'Change'))
+        ->toBeGreaterThan(strpos($row[0], 'Lock'));
+
+    foreach ($buttons[0] as $button) {
+        expect($button)->toContain('min-h-12');
+    }
+
+    foreach (['mdi-lock-open-variant-outline', 'mdi-swap-horizontal', 'mdi-dice-5-outline'] as $icon) {
+        expect($row[0])->toContain($icon);
+    }
+});
+
+it('greys out the re-roll on a locked night instead of offering it', function () {
+    theWeekIs();
+
+    $plan = aPlannedWindowOf(Recipe::query()->firstOrFail());
+    $night = $plan->refresh()->nights[0];
+    (new MealPlanner)->lockNight($night);
+
+    $card = theFirstNightCardOn(Livewire::test(Plan::class)->html());
+
+    // The button whose words are Re-roll, without running on into the next one.
+    preg_match('/<button\b([^>]*)>(?:(?!<\/button>)[\s\S])*?Re-roll/', $card, $reroll);
+
+    expect($reroll[1] ?? '')->toContain('disabled')->not->toContain('wire:click')
+        ->and($card)->toContain('unlock('.$night->id.')')->toContain('Locked');
 });
 
 it('keeps the list a thumb away from anywhere on the plan page', function () {

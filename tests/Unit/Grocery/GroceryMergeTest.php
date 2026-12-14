@@ -1,5 +1,6 @@
 <?php
 
+use App\Grocery\GroceryLine;
 use App\Grocery\GroceryList;
 use App\Grocery\GroceryMerge;
 use App\Grocery\GrocerySection;
@@ -246,4 +247,20 @@ it('adds fractions up to what a person wrote, not what binary floats say', funct
 
     expect($list->lineFor('Vanilla', 'tsp')->amount())->toBe('0.3 tsp')
         ->and($list->lineFor('Vanilla', 'tsp')->toRow()['quantity'])->toBe(0.3);
+});
+
+it('counts what is still to buy: store lines not crossed off, never the pantry basics', function () {
+    // The badge on /plan (MM-37): "3 to buy", beside "1 of 5 crossed off".
+    $list = GroceryList::of([
+        new GroceryLine('Ground beef', 2, 'lb', 'Meat'),
+        new GroceryLine('Cheddar', 200, 'g', 'Dairy', checked: true),
+        new GroceryLine('Sour cream', 1, 'tub', 'Dairy'),
+        new GroceryLine('Onions', 2, null, 'Produce'),
+        new GroceryLine('Olive oil', null, null, 'Pantry', pantryBasic: true),
+    ]);
+
+    expect($list->toBuyCount())->toBe(3)
+        ->and($list->count())->toBe(5)
+        ->and($list->checkedCount())->toBe(1)
+        ->and(GroceryList::empty()->toBuyCount())->toBe(0);
 });

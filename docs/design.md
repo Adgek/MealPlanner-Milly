@@ -333,6 +333,17 @@ Notes from building them:
   the box 28 px (`accent-done`). A crossed-off row is tinted `bg-done/10`, its words
   `ink-soft` with a line through and a done-green check at the end.
 
+### Components: what MM-36 added
+
+All additive: without the new props each draws exactly what it did.
+
+| Component | Added | Call it like this |
+| --- | --- | --- |
+| `x-tile` | `scale`: `sm` (default, the phone), `md` 18 px title, `lg` 20 px, `xl` 24 px with an 18 px state, for a screen read from across a room. `title` and `state` can be slots, for words with their own colour or clamp | `<x-tile scale="xl" size="48" tone="prep" icon="water" title="Soak the beans" state="Start by 6:00 pm" />` |
+| `x-badge` | `size="lg"` (18 px); `shrink` lets it give up width and end in "…" in a full row | `<x-badge tone="shop" icon="cart" size="lg" shrink>Shop in 19 min</x-badge>` |
+| `x-section-title` | `tone` colours the icon (the words stay soft); `size="lg"` (20 px) | `<x-section-title icon="calendar-check" tone="primary" size="lg">Today</x-section-title>` |
+| `x-icon-dot` | `solid`: the colour as the fill and the icon white, for the one "do this next" tile. Not for kids or prep, where white is under 3:1 | `<x-icon-dot tone="shop" icon="cart" size="48" solid />` |
+
 ## Photos
 
 - **One photo per recipe**, uploaded from a phone or pasted as a link. A link is
@@ -390,17 +401,6 @@ added"). Where it settled what the plan above left open:
 - **A quiet day** is one tile with `coffee-outline`: "Nothing else today".
 - **The strip's shop tile** is a narrow blue tile, "Shop / Wed 5:30 pm", and only the
   next shop gets one.
-
-### Components: what MM-36 added
-
-All additive: without the new props each draws exactly what it did.
-
-| Component | Added | Call it like this |
-| --- | --- | --- |
-| `x-tile` | `scale`: `sm` (default, the phone), `md` 18 px title, `lg` 20 px, `xl` 24 px with an 18 px state, for a screen read from across a room. `title` and `state` can be slots, for words with their own colour or clamp | `<x-tile scale="xl" size="48" tone="prep" icon="water" title="Soak the beans" state="Start by 6:00 pm" />` |
-| `x-badge` | `size="lg"` (18 px); `shrink` lets it give up width and end in "…" in a full row | `<x-badge tone="shop" icon="cart" size="lg" shrink>Shop in 19 min</x-badge>` |
-| `x-section-title` | `tone` colours the icon (the words stay soft); `size="lg"` (20 px) | `<x-section-title icon="calendar-check" tone="primary" size="lg">Today</x-section-title>` |
-| `x-icon-dot` | `solid`: the colour as the fill and the icon white, for the one "do this next" tile. Not for kids or prep, where white is under 3:1 | `<x-icon-dot tone="shop" icon="cart" size="48" solid />` |
 
 ## The phone pages
 

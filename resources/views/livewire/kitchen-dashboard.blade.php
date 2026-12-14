@@ -15,8 +15,8 @@
 
     Every word comes from App\Dashboard\KitchenBoard, and a night's words from the
     same NightCard `/plan` and the Slack post use, so the three always agree. How a
-    night looks (its photo, the cook's colour) is the board's NightLook, and a day's
-    jobs its Jobs.
+    night looks is its card's too (dishTone(), cookTone(), timeTone(), as on `/plan`,
+    MM-37), with the board's photo of the dish; a day's jobs are the board's Jobs.
 
     It redraws itself every 30 seconds. `keep-alive`, because Livewire otherwise
     skips 19 in 20 polls while the browser calls the page hidden — which a kiosk
@@ -38,7 +38,6 @@
     $tomorrowLimit = count($board->todayJobs) >= $todayLimit ? 1 : 2;
 
     $card = $board->tonight;
-    $look = $board->tonightLook;
 @endphp
 
 <div wire:poll.30s.keep-alive class="flex h-dvh flex-col gap-3 overflow-hidden px-6 py-4">
@@ -90,11 +89,13 @@
             <x-card as="article" :padded="false" class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3">
                 {{-- The photo, or the night's icon in its place: it gives up height first. --}}
                 <div class="relative min-h-24 flex-1 overflow-hidden rounded-tile" data-tonight-picture>
-                    @if ($look->isRecipe)
-                        <x-recipe-photo size="card" :url="$look->photo" :alt="$card->dinner" class="absolute inset-0 h-full" />
+                    {{-- Decorative, as on /plan: the dish's name is printed under it. --}}
+                    @if ($board->tonightPhoto)
+                        <x-recipe-photo size="card" :url="$board->tonightPhoto" alt="" class="absolute inset-0 h-full" />
                     @else
-                        <div class="absolute inset-0 grid place-items-center {{ $look->tone->tint() }} {{ $look->tone->text() }}" data-photo-placeholder>
-                            <x-icon :name="$look->icon" class="text-8xl" />
+                        @php($tone = $card?->dishTone() ?? \App\View\Meaning::Plain)
+                        <div class="absolute inset-0 grid place-items-center {{ $tone->tint() }} {{ $tone->text() }}" data-photo-placeholder>
+                            <x-icon :name="$card?->dishIcon() ?? 'calendar-blank-outline'" class="text-8xl" />
                         </div>
                     @endif
                 </div>
@@ -118,14 +119,14 @@
 
                         {{-- Under the household's own name for the cook (MM-4), with the time the picker allowed (MM-20). --}}
                         <div class="grid grid-cols-2 gap-2">
-                            <x-tile scale="md" :tone="$look->cook" :title="$card->cook" state="Cooking" />
-                            <x-tile scale="md" :tone="$look->timeTone" :icon="$look->timeIcon" :title="$card->timeAvailable" state="Time to cook" />
+                            <x-tile scale="md" :tone="$card->cookTone()" :icon="$card->cookIcon()" :title="$card->cook" state="Cooking" />
+                            <x-tile scale="md" :tone="$card->timeTone()" :icon="$card->timeIcon()" :title="$card->timeAvailable" state="Time to cook" />
                         </div>
 
-                        @if ($board->tonightSplit)
+                        @if ($card->splitNote)
                             <div class="flex items-center gap-3 rounded-tile border border-line px-3 py-2 dark:border-night-line">
                                 <x-icon-dot tone="prep" icon="call-split" />
-                                <p class="text-lg leading-snug">{{ $board->tonightSplit }}</p>
+                                <p class="text-lg leading-snug">{{ $card->splitNote }}</p>
                             </div>
                         @endif
 
@@ -140,10 +141,10 @@
                             {{-- Why, and what to do: words in ink on warn's tint (docs/design.md, "Words in colour"). --}}
                             <div class="flex items-center gap-3 rounded-tile border px-3 py-2 {{ \App\View\Meaning::Warn->tint() }} {{ \App\View\Meaning::Warn->border() }}" role="note">
                                 <x-icon-dot tone="warn" />
-                                <p class="line-clamp-3 text-lg leading-snug">@if ($board->tonightNote){{ $board->tonightNote }} @endif{{ $card->deadEndAdvice() }}</p>
+                                <p class="line-clamp-3 text-lg leading-snug">@if ($card->plannerNote){{ $card->plannerNote }} @endif{{ $card->deadEndAdvice() }}</p>
                             </div>
-                        @elseif ($board->tonightNote)
-                            <p class="line-clamp-2 text-lg text-ink-soft dark:text-night-soft">{{ $board->tonightNote }}</p>
+                        @elseif ($card->plannerNote)
+                            <p class="line-clamp-2 text-lg text-ink-soft dark:text-night-soft">{{ $card->plannerNote }}</p>
                         @endif
                     @endif
 
@@ -196,14 +197,13 @@
                     </li>
                 @else
                     @php($night = $row['card'])
-                    @php($nightLook = $row['look'])
                     <li class="flex min-w-0 flex-1">
                         <x-tile scale="md" class="w-full">
                             <x-slot:media>
-                                @if ($nightLook->isRecipe)
-                                    <x-recipe-photo :url="$nightLook->thumbnail" :alt="$night->dinner" size="40" />
+                                @if ($row['photo'])
+                                    <x-recipe-photo :url="$row['photo']" alt="" size="40" />
                                 @else
-                                    <x-icon-dot :tone="$nightLook->tone" :icon="$nightLook->icon" />
+                                    <x-icon-dot :tone="$night?->dishTone() ?? 'plain'" :icon="$night?->dishIcon() ?? 'calendar-blank-outline'" />
                                 @endif
                             </x-slot:media>
 
@@ -224,7 +224,7 @@
                                 <span class="flex items-center gap-1 whitespace-nowrap">
                                     <span class="shrink-0">{{ $row['day'] }}</span>
                                     @if ($night && ! $night->isNightOff)
-                                        <span class="size-2 shrink-0 rounded-full {{ $nightLook->cook->solid() }}" aria-hidden="true"></span>
+                                        <span class="size-2 shrink-0 rounded-full {{ $night->cookTone()->solid() }}" aria-hidden="true"></span>
                                     @endif
                                     <span class="truncate">@if ($night?->isNightOff && $night->overrideNote)· {{ $night->overrideNote }}@elseif ($night?->retiredLabel()){{ $night->retiredLabel() }}@elseif ($night && ! $night->isNightOff){{ $night->cook }}@endif</span>
                                 </span>

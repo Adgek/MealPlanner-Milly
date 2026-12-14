@@ -2,6 +2,7 @@
 
 namespace App\Dashboard;
 
+use App\Enums\NightSelection;
 use App\Enums\ProjectDueReason;
 use App\Kitchen\ProjectCadence;
 use App\Kitchen\ProjectCard;
@@ -44,9 +45,10 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
  *     next shop and prep block are is NextBlocks', both from Settings;
  *   - **what to start today and tomorrow is AheadOfDinner's**, over the tasks
  *     PrepReminders reads off the same nights;
- *   - **how a night looks** (MM-36: its photo or icon, the cook's colour) is
- *     NightLook's, and a day's jobs, in time order, are Job's, both plain values
- *     worded here so the view only lays them out.
+ *   - **how a night looks** (MM-36) is its card's, as `/plan` draws it (MM-37:
+ *     dishTone(), cookTone(), timeTone(), splitNote, plannerNote), with the
+ *     recipe's photo beside it; a day's jobs, in time order, are Job's, plain
+ *     values worded here so the view only lays them out.
  *
  * Its cost is fixed, because the page polls: one settings read (when drawn inside
  * HouseholdSettings::readingOnce(), as the page does), one query for the nights
@@ -65,7 +67,7 @@ final class KitchenBoard
     public const NIGHTS_AFTER_TONIGHT = 6;
 
     /**
-     * @param  array<int, array{kind: 'night', date: string, day: string, card: ?NightCard, look: NightLook}|array{kind: 'shop', when: string}>  $comingUp
+     * @param  array<int, array{kind: 'night', date: string, day: string, card: ?NightCard, photo: ?string}|array{kind: 'shop', when: string}>  $comingUp
      * @param  array<int, Job>  $todayJobs
      * @param  array<int, Job>  $tomorrowJobs
      * @param  array<int, DueAhead>  $prepToday
@@ -81,12 +83,8 @@ final class KitchenBoard
         public readonly CarbonImmutable $today,
         /** Tonight's card, or null when nothing is planned for tonight. */
         public readonly ?NightCard $tonight,
-        /** Tonight's photo, or the icon in its place, the cook's colour and the time's icon (MM-36). */
-        public readonly NightLook $tonightLook,
-        /** Tonight's raw-split note (MM-11), the same sentence `/plan` says, or null. */
-        public readonly ?string $tonightSplit,
-        /** The planner's words about tonight other than the split (Pick::explain()), or null. */
-        public readonly ?string $tonightNote,
+        /** Tonight's dish's photo, the large file (MM-35), or null: the card's dishIcon() stands in. */
+        public readonly ?string $tonightPhoto,
         /** When dinner is, from Settings: "6:00 pm". */
         public readonly string $dinnerTime,
         /** The nights after tonight, with a "shop" row where a new window starts. */
@@ -145,16 +143,13 @@ final class KitchenBoard
             ? NightCardBuilder::for($nights->get($date), $picks->get($date))
             : null;
 
-        $look = function (string $date) use ($nights, $picks): NightLook {
+        // The dish's photo (MM-35), off the recipe the nights already loaded: `large`
+        // for tonight's card, `small` for a circle. Null for no photo, and for any
+        // night whose dinner is not a recipe; the card's dishIcon() stands in.
+        $photo = function (string $date, string $size) use ($nights): ?string {
             $night = $nights->get($date);
 
-            return $night === null ? NightLook::notPlanned() : NightLook::of(
-                $night->selection,
-                $night->cook,
-                $picks->get($date)->timeAvailable,
-                $night->recipe?->photoUrl('large'),
-                $night->recipe?->photoUrl(),
-            );
+            return $night?->selection === NightSelection::Recipe ? $night->recipe?->photoUrl($size) : null;
         };
 
         $tasks = PrepReminders::tasksFrom($nights, $splits);
@@ -181,7 +176,7 @@ final class KitchenBoard
                 // The strip's short day: a week fits, so the weekday is enough.
                 'day' => $date->format('D'),
                 'card' => $card($date->toDateString()),
-                'look' => $look($date->toDateString()),
+                'photo' => $photo($date->toDateString(), 'small'),
             ];
         }
         $nextPlan = Plan::query()
@@ -255,13 +250,7 @@ final class KitchenBoard
             now: $now,
             today: $today,
             tonight: $card($today->toDateString()),
-            tonightLook: $look($today->toDateString()),
-            // Tonight's raw split (MM-11) on a tile of its own, and the planner's
-            // other words without it, so the card does not say the split twice.
-            tonightSplit: $splitNotes[$today->toDateString()] ?? null,
-            tonightNote: $nights->has($today->toDateString())
-                ? Pick::fromPlanNight($nights->get($today->toDateString()), $rules)->explain(HouseholdSettings::cookLabel(...))
-                : null,
+            tonightPhoto: $photo($today->toDateString(), 'large'),
             dinnerTime: HouseholdSettings::at(HouseholdSettings::dinnerTime(), $today)->format('g:i a'),
             comingUp: $comingUp,
             todayJobs: $jobsOn($today, $prepToday, detailed: true),

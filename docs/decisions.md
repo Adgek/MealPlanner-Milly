@@ -3743,10 +3743,15 @@ more than before). Demo: [`docs/demos/MM-36.md`](demos/MM-36.md).
 - **Tonight's card is a white card** with the photo inside it, no longer the dinner tint,
   so the soft ink is allowed on it again. The raw split and the kids' line are rows of
   their own; "Nothing fits" says why and what to do on a warn-tinted row, in ink.
+- **A night looks as it does on `/plan`**: the colours and icons are its `NightCard`'s
+  (MM-37: `dishTone()` / `dishIcon()` in the photo's place, `cookTone()`, `timeTone()`),
+  and the raw split and the planner's other words are its `splitNote` and `plannerNote`,
+  so the board has no rules of its own about how a night looks. A date with no row at
+  all is a grey blank calendar.
 - **Photos**: the recipe's `photoUrl('large')` on tonight's card and `photoUrl()` in the
-  strip, read off the `recipe` the board already loads, through `x-recipe-photo`; a
-  freezer meal, a night off, "Nothing fits" and a night not planned have their own icon
-  in the photo's place. Checking that a photo's files exist is a file check, not a query.
+  strip, read off the `recipe` the board already loads, through `x-recipe-photo`, and
+  decorative (`alt=""`) as on `/plan`, since the dish's name is printed beside them.
+  Checking that a photo's files exist is a file check, not a query.
 - **Shared components grew, additively** (`design.md`, "Components"): `x-tile` `scale`
   (`md` / `lg` / `xl` for the dashboard's sizes) and `title` / `state` slots; `x-badge`
   `size="lg"` and `shrink`; `x-section-title` `tone` and `size="lg"`; `x-icon-dot`

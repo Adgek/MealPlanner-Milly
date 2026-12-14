@@ -3624,3 +3624,57 @@ shows it so far; the dashboard (MM-36) and the phone pages (MM-37, MM-38) put it
   downloaded while the form is wrong, the route), and in `BackupCommandTest` the photos
   in the backup, the copy and the pruning, a failed dump, and `milly:restore-photos`. All
   pictures are drawn in the tests; none is committed.
+
+## What MM-36 added (the kitchen dashboard in the new look)
+
+`/dashboard` laid out as `design.md` ("The kitchen dashboard") draws it: the badges on
+top, tonight's photo card on the left, Today then Tomorrow as tiles on the right, This
+week along the bottom. MM-14's rules hold: every word is `KitchenBoard`'s or the night's
+`NightCard`'s, nothing to tap, one screen, the 30-second keep-alive poll, the kiosk
+recovery, and the same fixed number of queries per redraw (`KitchenDashboardTest`, no
+more than before). Demo: [`docs/demos/MM-36.md`](demos/MM-36.md).
+
+- **A day's jobs are `App\Dashboard\Job`s, in time order.** `KitchenBoard` builds
+  `todayJobs` and `tomorrowJobs`: the shop on that day, each prep step or thaw due
+  (`AheadOfDinner`, unchanged), and the prep block if it falls that day, sorted by the
+  moment each is due (a stable sort, so the block's projects stay under it). The words
+  are the ones the board already had ("Start by 6:00 pm · for Chili tomorrow", "Overdue:
+  it should have started by 4:00 pm", "No plan yet for Thu 15 Jan to Sun 18 Jan").
+  Unit-tested in `tests/Unit/Dashboard/JobTest.php`.
+- **Today's shop is the strong tile until its minute has gone by**, counting down ("in
+  19 min", "in 2 h 5 min", "now"; whole minutes, as `NextBlocks` counts a shop for its
+  whole minute). After that it stays in Today as a plain tile, "Gone by · for Thu 15 Jan
+  to Sun 18 Jan", so the column still reads in time order; the badge moves to the next
+  shop. Tomorrow's shop is plain, with no countdown.
+- **Projects follow their prep block.** Under tonight's block, a tile each with the plan
+  page's status ("Never done before", "Done Mon 12 Jan" in done's words with the tick);
+  under tomorrow's, their names on the block's tile. A block further off shows only as
+  its badge. "Nothing due on the prep block. Next: Hummus, due Sun 18 Jan." and "On the
+  list once the Sun 11 Jan shop is planned." stay, on the block's tile.
+- **The freezer stash is a badge, not a list**: "Freezer 5 · 1 low" (portions in the
+  stash, meals running low by the Settings warning), "Freezer empty". The names are on
+  `/kitchen`. This is the design's badge; the board's own list of the stash is gone.
+- **The week strip marks only the next shop**, before the first night it buys for, as the
+  design has it; MM-14 marked every window change. "Tonight is the last night of this
+  shop." is gone: the strip then opens with the shop tile.
+- **Badges and the strip say things short:** "Shop tomorrow 8 am", "Prep block Mon 8 pm",
+  "Prep block now, until 9 pm" (`KitchenBoard::shortDay()`, `shortTime()`), and "Tue" for
+  a night in the strip. The tiles keep the full times. The top bar is one row; a long
+  date beside long badges ("Wednesday 30 September", "Prep block now, until 10:30 pm")
+  ends the shop and prep badges in "…" rather than push the clock off.
+- **One screen, by limits rather than luck.** Four of today's jobs, then two of
+  tomorrow's (one when today is full), each column ending "and N more". A tile's title
+  and state are one line each (cut with "…"), two each while the column holds no more
+  than two jobs. Tonight's photo gives up height first; the dish is one line at 48 px.
+  Checked at 1280×800 in every walked case, both themes, with nothing scrolled or cut.
+- **Tonight's card is a white card** with the photo inside it, no longer the dinner tint,
+  so the soft ink is allowed on it again. The raw split and the kids' line are rows of
+  their own; "Nothing fits" says why and what to do on a warn-tinted row, in ink.
+- **Photos**: the recipe's `photoUrl('large')` on tonight's card and `photoUrl()` in the
+  strip, read off the `recipe` the board already loads, through `x-recipe-photo`; a
+  freezer meal, a night off, "Nothing fits" and a night not planned have their own icon
+  in the photo's place. Checking that a photo's files exist is a file check, not a query.
+- **Shared components grew, additively** (`design.md`, "Components"): `x-tile` `scale`
+  (`md` / `lg` / `xl` for the dashboard's sizes) and `title` / `state` slots; `x-badge`
+  `size="lg"` and `shrink`; `x-section-title` `tone` and `size="lg"`; `x-icon-dot`
+  `solid`. Their defaults draw exactly what they did.

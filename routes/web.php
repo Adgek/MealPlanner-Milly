@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\PhotoFiles;
 use App\Http\Controllers\RecipeFileDownloads;
 use App\Livewire\BulkIngredients;
 use App\Livewire\KidFoods;
@@ -11,7 +12,10 @@ use App\Livewire\RecipeEditor;
 use App\Livewire\RecipeFileFormatPage;
 use App\Livewire\Recipes;
 use App\Livewire\Settings;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 /*
 |--------------------------------------------------------------------------
@@ -52,6 +56,16 @@ Route::get('/recipes/file-format', RecipeFileFormatPage::class)->name('recipes.f
 Route::get('/recipes/file-format/{file}', RecipeFileDownloads::class)
     ->whereIn('file', array_keys(RecipeFileDownloads::FILES))
     ->name('recipes.file-format.download');
+
+/*
+ * The recipe photos (MM-35), from the machine at home: `<key>-large.jpg` for
+ * tonight's card, `<key>-small.jpg` for the round thumbnails.
+ */
+Route::get('/photos/{file}', PhotoFiles::class)
+    ->where('file', '[0-9A-HJKMNP-TV-Z]{26}-(large|small)\.jpg')
+    // A picture needs no session: without this every one would write a session row.
+    ->withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class])
+    ->name('photos.show');
 
 Route::get('/kitchen', Kitchen::class)->name('kitchen');
 Route::get('/kitchen/projects/new', ProjectEditor::class)->name('kitchen.projects.new');

@@ -775,6 +775,23 @@ class Settings extends Component
     }
 
     /**
+     * The same tiers for the week's time chip, said in minutes ("30 min"), so a
+     * night fits on one line of a phone (MM-38). The values are the tiers'.
+     *
+     * @return array<string, string>
+     */
+    public function weekTimeOptions(): array
+    {
+        $options = [];
+
+        foreach (EffortTier::cases() as $tier) {
+            $options[$tier->value] = $tier === EffortTier::Project60 ? '60+ min' : $tier->minutes().' min';
+        }
+
+        return $options;
+    }
+
+    /**
      * @return array<string, string>
      */
     public function weekdayOptions(): array

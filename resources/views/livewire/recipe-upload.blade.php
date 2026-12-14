@@ -11,7 +11,7 @@
 >
     <form wire:submit="uploadRecipe" class="space-y-3">
         <div>
-            <label for="recipe-file" class="block text-sm font-medium text-stone-700">Recipe file (.json)</label>
+            <label for="recipe-file" class="block text-sm font-semibold text-ink dark:text-night-ink">Recipe file (.json)</label>
 
             <input
                 id="recipe-file"
@@ -19,14 +19,14 @@
                 wire:model="file"
                 accept=".json,application/json"
                 @error('file') aria-invalid="true" aria-describedby="recipe-file-error" @enderror
-                class="mt-1 block min-h-11 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-base text-stone-900 shadow-sm file:mr-3 file:rounded file:border-0 file:bg-stone-100 file:px-3 file:py-1 file:text-sm file:font-medium file:text-stone-700"
+                class="mt-1 block min-h-11 w-full rounded-xl border border-line bg-card px-3 py-2 text-base text-ink file:mr-3 file:rounded-full file:border-0 file:bg-primary/15 file:px-3 file:py-1 file:text-sm file:font-semibold file:text-primary-deep dark:border-night-line dark:bg-night-page dark:text-night-ink dark:file:text-night-primary"
             >
 
             <x-form.error field="file" id="recipe-file-error" />
 
-            <p class="mt-1 text-xs text-stone-500">
+            <p class="mt-1 text-xs text-ink-soft dark:text-night-soft">
                 How the file is written, and the instructions to give your agent:
-                <a class="font-medium underline" href="{{ route('recipes.file-format') }}">the recipe file format</a>
+                <a class="font-semibold text-primary-deep underline underline-offset-2 dark:text-night-primary" href="{{ route('recipes.file-format') }}">the recipe file format</a>
                 (docs/recipe-file-format.md).
             </p>
         </div>
@@ -37,8 +37,8 @@
     </form>
 
     @if ($headline)
-        <div role="alert" class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-            <p class="font-medium">{{ $headline }}</p>
+        <x-notice tone="warn" role="alert">
+            <p class="font-semibold">{{ $headline }}</p>
 
             <ul class="mt-2 space-y-1">
                 @foreach ($problems as $problem)
@@ -49,7 +49,7 @@
             <p class="mt-2">
                 Fix the file, or paste these lines back to your recipe agent and ask it to correct them, then upload it again.
             </p>
-        </div>
+        </x-notice>
     @endif
 
     @if ($duplicateId !== null)

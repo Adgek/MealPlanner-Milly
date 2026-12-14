@@ -7,12 +7,16 @@
 
     Sized for a phone: full width, a 44px tap target, and 16px text, which is
     what stops iOS Safari zooming the page when a field takes focus.
+
+    `bare` (MM-38) renders the <input> alone, for an x-settings-row that shows the
+    label, the hint and the error itself.
 --}}
 @props([
     'field',
-    'label',
+    'label' => null,
     'hint' => null,
     'labelClass' => '',
+    'bare' => false,
 ])
 
 @php
@@ -20,10 +24,14 @@
     $invalid = $errors->has($field);
 @endphp
 
+@unless ($bare)
 <div>
-    <label for="{{ $id }}" class="block text-sm font-medium text-stone-700 {{ $labelClass }}">
-        {{ $label }}
-    </label>
+    @if ($label !== null)
+        <label for="{{ $id }}" class="block text-sm font-semibold text-ink dark:text-night-ink {{ $labelClass }}">
+            {{ $label }}
+        </label>
+    @endif
+@endunless
 
     <input
         id="{{ $id }}"
@@ -34,16 +42,19 @@
         {{ $attributes->merge([
             'type' => 'text',
             'wire:model' => $field,
-            'class' => 'mt-1 block min-h-11 w-full rounded-md border bg-white px-3 py-2 text-base text-stone-900 shadow-sm transition focus:outline-none focus:ring-2 '
+            'class' => ($bare ? '' : 'mt-1 ').'block min-h-11 w-full rounded-xl border bg-card px-3 py-2 text-base text-ink transition focus:outline-none focus:ring-2 '
+                .'dark:bg-night-page dark:text-night-ink '
                 .($invalid
-                    ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
-                    : 'border-stone-300 focus:border-stone-500 focus:ring-stone-900/15'),
+                    ? 'border-warn focus:border-warn focus:ring-warn/25'
+                    : 'border-line focus:border-primary focus:ring-primary/25 dark:border-night-line dark:focus:border-primary'),
         ]) }}
     >
 
+@unless ($bare)
     @if ($hint)
-        <p class="mt-1 text-xs text-stone-500">{{ $hint }}</p>
+        <p class="mt-1 text-xs text-ink-soft dark:text-night-soft">{{ $hint }}</p>
     @endif
 
     <x-form.error :field="$field" :id="$id.'-error'" />
 </div>
+@endunless

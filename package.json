@@ -8,6 +8,8 @@
         "dev": "vite"
     },
     "devDependencies": {
+        "@fontsource-variable/figtree": "^5.3.1",
+        "@mdi/font": "^7.4.47",
         "@tailwindcss/vite": "^4.0.0",
         "concurrently": "^10.0.3",
         "laravel-vite-plugin": "^3.1",

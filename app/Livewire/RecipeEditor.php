@@ -5,15 +5,19 @@ namespace App\Livewire;
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
 use App\Livewire\Concerns\EditsIngredients;
+use App\Livewire\Concerns\EditsPhoto;
 use App\Models\BulkIngredient;
 use App\Models\Recipe;
 use App\Planning\BulkPack;
+use App\Review\Refusal;
 use App\Settings\HouseholdSettings;
 use App\Support\DatabaseErrors;
 use App\Support\ListedOnce;
 use App\Vault\BulkMarks;
 use App\Vault\BulkPackShelf;
+use App\Vault\MealUsage;
 use App\Vault\RecipeRules;
+use App\Vault\Retirement;
 use Closure;
 use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Eloquent\Collection;
@@ -23,9 +27,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Throwable;
 
 /**
  * One recipe, with every field AppPlan.md's recipe vault lists (MM-15):
@@ -47,11 +53,22 @@ use Livewire\Component;
  * the recipe's packs cannot disagree. A pack no row is named like ("Lean ground
  * beef" drawing on "Ground beef") is a checkbox under "Other bulk packs", and a
  * pack is only ever in one of the two places (BulkMarks::reconcile()).
+ *
+ * The photo of the dish (MM-35) is EditsPhoto's: resized or downloaded once the
+ * rest of the form is valid, and swapped in with the same transaction.
+ *
+ * Removing the recipe is here too, at the end of the page (MM-38: it left the
+ * vault's rows). Never a plain delete: App\Vault\Retirement retires the recipe
+ * and repairs the plan, and App\Vault\MealUsage says, before the household
+ * presses anything, exactly what still points at it (docs/decisions.md). A
+ * removal that works goes back to the vault and says there what it did; one that
+ * is refused stays here and says why.
  */
 #[Title('Recipe')]
 class RecipeEditor extends Component
 {
     use EditsIngredients;
+    use EditsPhoto;
 
     /**
      * Which recipe this is, or null while it is being added.
@@ -110,6 +127,23 @@ class RecipeEditor extends Component
     public ?string $status = null;
 
     /**
+     * Whether the household is being asked about removing this recipe.
+     */
+    public bool $removing = false;
+
+    /**
+     * The name as it is saved, for the removal question: the field above may hold
+     * a new one nobody has saved.
+     */
+    #[Locked]
+    public string $savedName = '';
+
+    /**
+     * Why a removal was refused, in a sentence, shown beside the Remove button.
+     */
+    public ?string $removalNote = null;
+
+    /**
      * Fill the form from the recipe, or offer an empty one.
      *
      * The starting values for a new recipe are the middle of each scale — anyone
@@ -131,12 +165,14 @@ class RecipeEditor extends Component
 
         $this->recipeId = (int) $recipe->getKey();
         $this->name = $recipe->name;
+        $this->savedName = $recipe->name;
         $this->cookableBy = $recipe->cookable_by->value;
         $this->effortTier = $recipe->effort_tier->value;
         $this->kidOffRamp = (string) $recipe->kid_off_ramp;
         $this->source = (string) $recipe->source;
         $this->toCheck = $recipe->to_check ?? [];
         $this->retired = $recipe->isRetired();
+        $this->fillPhotoFrom($recipe);
 
         $this->fillIngredientsFrom($recipe);
 
@@ -176,6 +212,8 @@ class RecipeEditor extends Component
 
             'bulkIngredientIds' => ['array'],
             'bulkIngredientIds.*' => [Rule::exists('bulk_ingredients', 'id')],
+
+            ...$this->photoRules(),
 
             ...$this->ingredientRules(),
 
@@ -222,6 +260,8 @@ class RecipeEditor extends Component
 
             'bulkIngredientIds.*.exists' => 'One of those bulk ingredients no longer exists. Untick it and save again.',
 
+            ...$this->photoMessages(),
+
             // Before the general ones: the first message whose key matches wins,
             // and a row's own beats the wildcard.
             ...$this->bulkMarkMessages(),
@@ -248,8 +288,45 @@ class RecipeEditor extends Component
         $this->tidyInput();
         $this->validate();
 
-        $recipe = $this->inOneGo(function (): Recipe {
-            $recipe = Recipe::query()->findOrNew($this->recipeId);
+        $photo = $this->preparePhoto();
+        $replaced = null;
+        $saved = false;
+
+        try {
+            $recipe = $this->writeRecipe($photo, $replaced);
+            $saved = $recipe !== null;
+        } finally {
+            $this->settlePhoto($photo, $saved, $replaced);
+        }
+
+        // Another save kept getting in the way; the page says so (inOneGo()).
+        if ($recipe === null) {
+            return;
+        }
+
+        session()->flash('status', $recipe->name.' is saved'.match (true) {
+            $photo === null => '.',
+            $photo['photo'] === null => ', without a photo.',
+            default => ', with its photo.',
+        });
+
+        $this->redirect(route('recipes'), navigate: true);
+    }
+
+    /**
+     * The recipe, its tags (and any new pack), its ingredients, its prep steps and
+     * its photo, in one transaction, tried again when another save got in the way
+     * (inOneGo(), MM-28). Null when it kept being in the way.
+     *
+     * @param  array{photo: string|null, photo_link: string|null}|null  $photo
+     * @param  string|null  $replaced  set to the photo key the database held before
+     */
+    private function writeRecipe(?array $photo, ?string &$replaced): ?Recipe
+    {
+        return $this->inOneGo(function () use ($photo, &$replaced): Recipe {
+            // Locked, so two phones saving a photo at once cannot both read the
+            // same old key and leave one of the new photos unreferenced.
+            $recipe = Recipe::query()->lockForUpdate()->findOrNew($this->recipeId);
 
             $recipe->fill([
                 'name' => $this->name,
@@ -261,7 +338,16 @@ class RecipeEditor extends Component
                 // file left to them (MM-29), so the picker may now choose it.
                 // The rows' guessed marks go with the rewrite below.
                 'to_check' => null,
-            ])->save();
+            ]);
+
+            if ($photo !== null) {
+                // The key as the database has it, which another phone may have
+                // changed since this page opened: that is the file to delete.
+                $replaced = $recipe->photo;
+                $recipe->fill($photo);
+            }
+
+            $recipe->save();
 
             $recipe->bulkIngredients()->sync(array_values(array_unique([
                 ...$this->packsFromMarkedRows(),
@@ -273,14 +359,112 @@ class RecipeEditor extends Component
 
             return $recipe;
         });
+    }
 
-        if ($recipe === null) {
+    /**
+     * Open the question: what removing this recipe would touch.
+     */
+    public function confirmRemove(): void
+    {
+        $this->removing = $this->recipeId !== null;
+        $this->removalNote = null;
+        unset($this->usage);
+    }
+
+    public function cancelRemove(): void
+    {
+        $this->removing = false;
+    }
+
+    /**
+     * Take it out of the vault, and tell the household on the vault what that did
+     * to the plan.
+     */
+    public function retire(): void
+    {
+        $model = $this->recipeId === null ? null : Recipe::query()->find($this->recipeId);
+
+        if ($model === null) {
+            $this->backToTheVault('That recipe is already gone.');
+
             return;
         }
 
-        session()->flash('status', $recipe->name.' is saved.');
+        try {
+            $removal = (new Retirement)->retire($model);
+        } catch (Throwable $failure) {
+            // Nothing was removed (the change is rolled back), so the recipe stays
+            // in the vault and the page says why (MM-24 review).
+            $this->refused(Refusal::of($failure) ?? throw $failure);
+
+            return;
+        }
+
+        $this->backToTheVault($removal->describe());
+    }
+
+    /**
+     * Delete the row itself, which is only possible while nothing points at it.
+     *
+     * Checked here as well as in the panel: a page left open while the plan moved
+     * on would otherwise offer a button that quietly destroys history.
+     */
+    public function deleteForGood(): void
+    {
+        $model = $this->recipeId === null ? null : Recipe::query()->find($this->recipeId);
+
+        if ($model === null) {
+            $this->backToTheVault('That recipe is already gone.');
+
+            return;
+        }
+
+        $name = $model->name;
+        $why = MealUsage::of($model)->whyItCannotBeDeleted();
+
+        if (! (new Retirement)->deleteForGood($model)) {
+            // Nothing is written: the household asked for the destructive one,
+            // and quietly doing the safe one instead would be a different answer
+            // to the question they asked.
+            $this->refused(sprintf(
+                '%s was kept. %s Take it out of the vault instead.',
+                $name,
+                (string) $why,
+            ));
+
+            return;
+        }
+
+        $this->backToTheVault($name.' is deleted.');
+    }
+
+    /**
+     * What still points at this recipe, while the question is open.
+     *
+     * Computed, so the panel can ask it more than once in a render without
+     * repeating the queries.
+     */
+    #[Computed]
+    public function usage(): ?MealUsage
+    {
+        $recipe = ! $this->removing || $this->recipeId === null ? null : Recipe::query()->find($this->recipeId);
+
+        return $recipe === null ? null : MealUsage::of($recipe);
+    }
+
+    private function backToTheVault(string $status): void
+    {
+        $this->removing = false;
+        session()->flash('status', $status);
 
         $this->redirect(route('recipes'), navigate: true);
+    }
+
+    private function refused(string $why): void
+    {
+        $this->removing = false;
+        $this->removalNote = $why;
+        unset($this->usage);
     }
 
     /**

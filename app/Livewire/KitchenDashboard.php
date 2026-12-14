@@ -13,9 +13,10 @@ use Livewire\Component;
  * The kitchen dashboard (MM-14): the week at a glance on the tablet by the
  * fridge, which nobody touches.
  *
- * Tonight's dinner, who is cooking and how the kids get fed; the rest of the
- * week; what to prep or thaw today and tomorrow; the next shop and prep block;
- * the kitchen projects that are due and the freezer stash.
+ * Tonight's dinner with its photo, who is cooking and how the kids get fed;
+ * today's and tomorrow's jobs in time order (the shop, prep and thaws, the prep
+ * block and its projects); the week as a strip; badges for the next shop, the
+ * prep block and the freezer (MM-36, laid out as docs/design.md draws it).
  *
  * Read-only, with nothing to tap and nothing to sign in to (MM-1). It redraws
  * itself every 30 seconds with `wire:poll`, and it holds no state of its own —

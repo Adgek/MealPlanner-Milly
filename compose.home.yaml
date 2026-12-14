@@ -7,10 +7,11 @@
 #
 # What it changes, and why (docs/decisions.md, "What MM-10 added"):
 #
-#   - The web port is published on the machine's LAN address only, never 0.0.0.0.
-#     There is no login (MM-1), so the app must not be reachable on any other
-#     network the machine is on: a VPN like Tailscale, a guest network, a public
-#     IPv6 address. Compose refuses to start until APP_BIND_ADDRESS is set.
+#   - The web port is published on one address only, never 0.0.0.0: the machine's
+#     home-network address, or its Tailscale address (the household chose Tailscale,
+#     no login, after MM-10). There is no login, so the app must not be reachable on
+#     any other network the machine is on: a guest network, a public IPv6 address.
+#     Compose refuses to start until APP_BIND_ADDRESS is set.
 #   - Every service restarts `always`, so the stack comes back after a reboot or a
 #     Docker update even if someone had stopped a container by hand.
 #   - The database passwords have no fallback: a .env without them refuses to start

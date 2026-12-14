@@ -7,21 +7,30 @@
     works on a phone with the keyboard up.
 
     `warnings` is a list of plain sentences (App\Vault\MealUsage::warnings()).
+    `tone` is warn (red) for a removal, which is what it is mostly for; a question
+    that only records something, like "is this project done?", passes `done`
+    (docs/design.md: red is kept for something actually wrong or a remove).
 --}}
 @props([
     'title',
     'warnings' => [],
+    'tone' => 'warn',
 ])
+
+@php($meaning = \App\View\Meaning::of($tone))
 
 <div
     role="group"
     aria-label="{{ $title }}"
-    class="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3"
+    {{ $attributes->class(['mt-3 rounded-tile border p-3 text-ink dark:text-night-ink', $meaning->tint(), $meaning->border()]) }}
 >
-    <p class="text-sm font-semibold text-amber-900">{{ $title }}</p>
+    <p class="flex items-start gap-2 text-sm font-semibold">
+        <x-icon :name="$meaning === \App\View\Meaning::Warn ? 'alert-circle-outline' : 'help-circle-outline'" class="text-lg {{ $meaning->text() }}" />
+        <span>{{ $title }}</span>
+    </p>
 
     @if (count($warnings) > 0)
-        <ul class="mt-2 space-y-1 text-sm text-amber-900">
+        <ul class="mt-2 space-y-1 text-sm">
             @foreach ($warnings as $warning)
                 <li class="flex gap-2">
                     <span aria-hidden="true">&middot;</span>

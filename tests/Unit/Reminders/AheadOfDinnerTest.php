@@ -181,6 +181,15 @@ it('says a start that has gone by is overdue, in the reminder’s words (MM-27)'
         ->and($soak->startLabelAt($after->addMinute()))->toBe('Overdue: it should have started by 6:00 pm');
 });
 
+it('says the day as well, for a page that lists a whole window (MM-37)', function () {
+    [$soak] = theRuleAt()->dueOn([soak('2026-01-14')], aDate('2026-01-13'));
+    $before = CarbonImmutable::parse('2026-01-12 09:00', 'America/Toronto');
+    $after = CarbonImmutable::parse('2026-01-13 18:01', 'America/Toronto');
+
+    expect($soak->datedStartLabelAt($before))->toBe('Start by 6:00 pm on Tue 13 Jan')
+        ->and($soak->datedStartLabelAt($after))->toBe('Overdue: it should have started by 6:00 pm on Tue 13 Jan');
+});
+
 it('reads a lead time longer than a week as a week, so it is never read past (MM-27)', function () {
     $rule = theRuleAt();
     $brine = soak('2026-01-19', 400, 'Brined ham', 'Start the brine');

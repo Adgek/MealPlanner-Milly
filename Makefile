@@ -13,7 +13,7 @@ COMPOSE := docker compose
 EXEC    := $(COMPOSE) exec app
 
 .DEFAULT_GOAL := help
-.PHONY: help dev up down logs install test lint format build watch migrate fresh seed shell db check backup restore-check restore doctor recipe-schema
+.PHONY: help dev up down logs install test lint format build watch migrate fresh seed shell db check backup restore-check restore restore-photos doctor recipe-schema
 
 help: ## List the available targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -81,10 +81,10 @@ db: ## Open a MySQL prompt on the db container
 doctor: ## Check the home deploy: address, secrets, backups, outside alerts
 	$(EXEC) php artisan milly:doctor
 
-backup: ## Back up the database now (the scheduler also does it daily)
+backup: ## Back up the database and the recipe photos now (the scheduler also does it daily)
 	$(EXEC) php artisan milly:backup
 
-restore-check: ## Restore a backup into an empty scratch database and count its rows (BACKUP=name, default newest)
+restore-check: ## Restore a backup into an empty scratch database, count its rows, check its photos (BACKUP=name, default newest)
 	$(COMPOSE) exec db bash /milly/restore-check.sh $(BACKUP)
 
 restore: ## Replace the database with a backup (BACKUP=name; destructive, asks first)
@@ -94,6 +94,8 @@ restore: ## Replace the database with a backup (BACKUP=name; destructive, asks f
 		read answer; [ "$$answer" = "yes" ] || { echo "Nothing was changed."; exit 1; }
 	@echo "Backing up the database as it is now, in case this is the wrong backup..."
 	-$(EXEC) php artisan milly:backup --no-prune
+	@# The photos first (MM-35): this only adds missing files, so it is safe whatever the restore does.
+	-$(EXEC) php artisan milly:restore-photos "$(notdir $(BACKUP))"
 	$(COMPOSE) stop app scheduler
 	@# Whatever happens to the restore, app and scheduler are started again.
 	@status=0; $(COMPOSE) exec -T db bash /milly/restore.sh "$(notdir $(BACKUP))" --yes || status=$$?; \
@@ -101,3 +103,7 @@ restore: ## Replace the database with a backup (BACKUP=name; destructive, asks f
 		if [ $$status -eq 0 ]; then echo "Restored. The app is migrating anything newer than the backup; give it a minute."; \
 		else echo "The restore failed, and the database is as it was. The app and the scheduler are running again."; fi; \
 		exit $$status
+
+restore-photos: ## Put a backup's recipe photos back, adding only missing files (BACKUP=name; safe, make restore does it too)
+	@test -n "$(BACKUP)" || { echo "Name the backup: make restore-photos BACKUP=milly-YYYY-MM-DD-HHMMSS.sql.gz"; exit 1; }
+	$(EXEC) php artisan milly:restore-photos "$(notdir $(BACKUP))"

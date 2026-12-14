@@ -12,6 +12,7 @@ use App\Settings\HouseholdSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -22,6 +23,10 @@ use Livewire\Component;
  * "Every X days" plus "last done on" is what makes a project due, and what it
  * produces is a freezer item plus a portion count, so finishing it can top the
  * stash up rather than being typed in twice (MM-12).
+ *
+ * Removing the project is here too, at the end of the page (MM-38: it left the
+ * kitchen's rows), behind the same confirm panel, which says first what goes with
+ * it.
  */
 #[Title('Kitchen project')]
 class ProjectEditor extends Component
@@ -53,6 +58,18 @@ class ProjectEditor extends Component
     public string $lastDoneOn = '';
 
     /**
+     * Whether the household is being asked about removing this project.
+     */
+    public bool $removing = false;
+
+    /**
+     * The name as it is saved, for the removal question: the field above may hold
+     * a new one nobody has saved.
+     */
+    #[Locked]
+    public string $savedName = '';
+
+    /**
      * A cadence longer than a year is a typo, not a project.
      */
     private const MAX_EVERY_DAYS = 365;
@@ -72,6 +89,7 @@ class ProjectEditor extends Component
 
         $this->projectId = (int) $project->getKey();
         $this->name = $project->name;
+        $this->savedName = $project->name;
         $this->everyDays = (string) $project->every_days;
         $this->producesFreezerItemId = (string) ($project->produces_freezer_item_id ?? '');
         $this->producesPortions = $project->produces_portions === null ? '' : (string) $project->produces_portions;
@@ -207,6 +225,126 @@ class ProjectEditor extends Component
         }
 
         return $options;
+    }
+
+    // -----------------------------------------------------------------
+    // Removing the project (MM-38: here, not on the kitchen's rows)
+    // -----------------------------------------------------------------
+
+    public function confirmRemove(): void
+    {
+        $this->removing = $this->projectId !== null;
+    }
+
+    public function cancelRemove(): void
+    {
+        $this->removing = false;
+    }
+
+    /**
+     * Remove the project, and say on the kitchen what that did.
+     *
+     * A plain delete: its ingredients go with it in a model event (they are
+     * polymorphic, so MySQL cannot cascade them), and its places on the prep
+     * blocks of plans go with it by the foreign key (MM-12) — the record of when
+     * it was made included, which the warning says — so the next read of those
+     * plans' lists takes its ingredients off. What it produced in the past stays in
+     * the freezer: the portions are counted on the stash item, not here.
+     */
+    public function remove(): void
+    {
+        $model = $this->projectId === null ? null : KitchenProject::query()->find($this->projectId);
+
+        $this->removing = false;
+
+        if ($model === null) {
+            $this->backToTheKitchen('That project is already gone.');
+
+            return;
+        }
+
+        $name = $model->name;
+        $model->delete();
+
+        $this->backToTheKitchen($name.' is removed. Anything it has already put in the freezer is still counted there.');
+    }
+
+    /**
+     * What removing this project takes with it.
+     *
+     * @return array<int, string>
+     */
+    public function removalWarnings(): array
+    {
+        $project = ! $this->removing || $this->projectId === null
+            ? null
+            : KitchenProject::query()->withCount('ingredients')->find($this->projectId);
+
+        if ($project === null) {
+            return [];
+        }
+
+        $warnings = [];
+
+        if ($project->ingredients_count > 0) {
+            $warnings[] = sprintf(
+                'Its %d %s go with it, so they stop appearing on the grocery list.',
+                $project->ingredients_count,
+                $project->ingredients_count === 1 ? 'ingredient' : 'ingredients',
+            );
+        }
+
+        $today = $this->today();
+        $placements = $project->placements()->with('plan')->orderBy('prep_date')->get();
+
+        // On a plan still running: its ingredients leave that list, done or not.
+        $current = $placements->first(fn ($row) => $row->plan->last_night->toDateString() >= $today);
+
+        if ($current !== null) {
+            $warnings[] = sprintf(
+                'It comes off the prep block on %s, and its ingredients off that shop’s list.',
+                $current->prep_date->format('D j M'),
+            );
+        }
+
+        // The record of when it was made goes too, by the foreign key: said plainly
+        // rather than refused, because a project cannot be retired, and refusing
+        // would mean a project once made could never be removed (MM-12 review).
+        $made = $placements->filter(fn ($row) => $row->isDone())->pluck('done_on');
+
+        if ($made->isNotEmpty()) {
+            $warnings[] = sprintf(
+                'The record that it was made on %s goes with it. The portions it made stay counted.',
+                self::datesOf($made->all()),
+            );
+        }
+
+        if ($project->produces_freezer_item_id !== null) {
+            $warnings[] = 'Nothing will top up '.($project->producesFreezerItem?->name ?? 'the freezer meal it made')
+                .' any more. What is already in the freezer is still counted.';
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * "Mon 5 Jan", "Mon 5 Jan and Mon 12 Jan", "Mon 5 Jan, Mon 12 Jan and Mon 19 Jan".
+     *
+     * @param  array<int, \DateTimeInterface>  $dates
+     */
+    private static function datesOf(array $dates): string
+    {
+        $words = array_map(fn (\DateTimeInterface $date) => $date->format('D j M'), $dates);
+        $last = array_pop($words);
+
+        return $words === [] ? (string) $last : implode(', ', $words).' and '.$last;
+    }
+
+    private function backToTheKitchen(string $status): void
+    {
+        session()->flash('status', $status);
+
+        $this->redirect(route('kitchen'), navigate: true);
     }
 
     public function render(): View

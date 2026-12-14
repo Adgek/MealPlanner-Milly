@@ -6,26 +6,47 @@
     holds: it has to be rendered server-side, because the first paint of a
     Livewire page is plain HTML and an unmarked option would quietly show the
     household the wrong setting.
+
+    `bare` (MM-38) renders the <select> alone, for an x-settings-row that shows the
+    label, the hint and the error itself. `chip` (a tone, MM-38) draws it as a
+    round tinted chip at 16px with room for an icon at its start (the week on
+    /settings: the cook in their colour, the time); its words stay ink.
 --}}
 @props([
     'field',
-    'label',
+    'label' => null,
     'options' => [],
     'selected' => null,
     'hint' => null,
     'labelClass' => '',
+    'bare' => false,
+    'chip' => null,
 ])
 
 @php
     $id = str_replace(['.', '*'], '-', $field);
     $invalid = $errors->has($field);
     $isSelected = fn ($value) => (string) $value === (string) $selected;
+    $chipMeaning = $chip === null ? null : \App\View\Meaning::of($chip);
+    $look = $chipMeaning !== null
+        ? 'block min-h-11 w-full appearance-none rounded-full border py-2 pr-8 pl-9 text-base font-semibold transition focus:outline-none focus:ring-2 '
+            .$chipMeaning->tint().' '.$chipMeaning->onTint().' '
+            .($invalid ? 'border-warn focus:ring-warn/25' : 'border-transparent focus:ring-primary/40')
+        : ($bare ? '' : 'mt-1 ').'block min-h-11 w-full rounded-xl border bg-card px-3 py-2 text-base text-ink transition focus:outline-none focus:ring-2 '
+            .'dark:bg-night-page dark:text-night-ink '
+            .($invalid
+                ? 'border-warn focus:border-warn focus:ring-warn/25'
+                : 'border-line focus:border-primary focus:ring-primary/25 dark:border-night-line dark:focus:border-primary');
 @endphp
 
+@unless ($bare)
 <div>
-    <label for="{{ $id }}" class="block text-sm font-medium text-stone-700 {{ $labelClass }}">
-        {{ $label }}
-    </label>
+    @if ($label !== null)
+        <label for="{{ $id }}" class="block text-sm font-semibold text-ink dark:text-night-ink {{ $labelClass }}">
+            {{ $label }}
+        </label>
+    @endif
+@endunless
 
     <select
         id="{{ $id }}"
@@ -35,10 +56,7 @@
         @endif
         {{ $attributes->merge([
             'wire:model' => $field,
-            'class' => 'mt-1 block min-h-11 w-full rounded-md border bg-white px-3 py-2 text-base text-stone-900 shadow-sm transition focus:outline-none focus:ring-2 '
-                .($invalid
-                    ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
-                    : 'border-stone-300 focus:border-stone-500 focus:ring-stone-900/15'),
+            'class' => $look,
         ]) }}
     >
         @foreach ($options as $key => $option)
@@ -54,9 +72,11 @@
         @endforeach
     </select>
 
+@unless ($bare)
     @if ($hint)
-        <p class="mt-1 text-xs text-stone-500">{{ $hint }}</p>
+        <p class="mt-1 text-xs text-ink-soft dark:text-night-soft">{{ $hint }}</p>
     @endif
 
     <x-form.error :field="$field" :id="$id.'-error'" />
 </div>
+@endunless

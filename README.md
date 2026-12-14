@@ -11,9 +11,10 @@ pieces work inside, and **[`docs/decisions.md`](docs/decisions.md)** for the
 decisions every part of it rests on. Conventions for changing the code are in
 **[`AGENTS.md`](AGENTS.md)**.
 
-> **This app has no login.** It is meant to run on one machine at home and be
-> reachable only on the home network. Don't port-forward it or put it on a public
-> hostname. See `docs/decisions.md`.
+> **This app has no login.** It runs on one machine at home and is reachable only on
+> the home network or the household's own Tailscale tailnet. Don't port-forward it,
+> don't put it on a public hostname, and don't turn on Tailscale Funnel for it. See
+> `docs/decisions.md`.
 
 ## What's here so far
 
@@ -38,7 +39,14 @@ Working today:
 - **The vault and the inventories**: **Recipes** (`/recipes`) for the recipes, their
   ingredients, their upstream prep and their bulk packs; **Kitchen** (`/kitchen`) for
   the recurring projects and the freezer stash; **Kid foods** (`/kid-foods`) for the
-  backup inventory. Each list page is also where something gets retired or removed.
+  backup inventory. Remove is in each thing's editor (MM-38): the last card of a
+  recipe's or a project's page, or the last thing in an opened stash, kid food or bulk
+  pack row, behind the same "are you sure?".
+- **Finding a recipe** (MM-38): on **Recipes**, type in **Search the vault** (any part of
+  the name, or a bulk pack it splits, like "beef"), or tap the chips: **Me can cook** /
+  **Partner can cook** (under your own names; a recipe for both counts for either),
+  **15 min**, **Splits a bulk pack**. They narrow together, **All** clears them, and
+  Back from a recipe keeps them.
 - **Marking a bulk pack while writing a recipe** (MM-28): every ingredient row in the
   recipe editor has a **Bulk pack** box. Tick it on "Ground beef" and saving makes the
   Ground beef pack (or reuses the one you have, whatever its capitals), tags the recipe
@@ -55,6 +63,16 @@ Working today:
   leaves it out until you save it there. The format, and instructions to paste into a
   Claude project so it writes these files for you, are at `/recipes/file-format`
   ([`docs/recipe-file-format.md`](docs/recipe-file-format.md)).
+- **A photo of each dish** (MM-35): on a recipe's edit page, **Take or choose a photo**
+  (a phone offers its camera or its photos), or paste a link to a picture or to the recipe
+  page itself, whose share picture Milly finds. Nothing changes until you save; then the
+  photo is resized to the two sizes the new look uses and kept on the machine at home, so
+  a recipe site going away never breaks it. Replace it or remove it the same way. A file
+  or link it can't use (a HEIC, a PDF, an icon, over 20 MB, a site that turns Milly away)
+  is refused in a sentence. The photos are in the nightly backup and come back with a
+  restore. The edit page, the kitchen dashboard (MM-36), `/plan` (MM-37) and the vault's
+  rows (MM-38; a row without one says "Add a photo") show them. Not yet tried with a
+  real phone's camera.
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
   they have, narrowing a solo night (and printing the time it narrowed it to), holding
@@ -75,7 +93,14 @@ Working today:
   follows every change. A hand-picked dinner may repeat a meal already on the window; a
   freezer meal with no portion left is not offered, and a meal taken out of the vault is
   refused in words (MM-19). Both phones on home wifi see the same ticks, and a change made
-  after the shop gets a warning. Not yet tried on two real phones.
+  after the shop gets a warning. **In the new look since MM-37:** the two shops are a
+  two-way switch at the top, a row of badges says when the shop is, how much is still to
+  buy and how many projects are on the prep block, and each night is one card — the
+  dish's photo (or its icon), the cook in their colour, the time, what to start ahead
+  ("Marinate the beef — Start by 4:00 pm on Mon 14 Dec"), the raw split on its own line,
+  the kids' plan, and **Lock · Change · Re-roll** in one row (Re-roll greyed out while a
+  night is locked). The list is a card per aisle with big tick rows, crossed-off lines
+  in green. Not yet tried on two real phones.
 - **Kitchen projects and the freezer stash** (MM-12): when a project's "every X days"
   comes round (or it has never been done), the next plan puts it on the prep block in
   that window and its ingredients on that shop's list — `Carrots — 500 g (Mon prep: Big
@@ -91,20 +116,23 @@ Working today:
   `--resend`. The link opens on home wifi, not on mobile data. Nothing has
   been posted to a real channel yet: that check is the household's (see
   [Slack](#the-shopping-day-post-slack)).
-- **The kitchen dashboard** for the tablet by the fridge (`/dashboard`, MM-14): tonight's
-  dinner, who is cooking and how the kids get fed, in letters you can read across the
-  room; the rest of the week, with the shops marked; what to prep or thaw today and
-  tomorrow ("Soak the beans — start by 6:00 pm, for Chili tomorrow"); the next shop and
-  prep block; the projects on that prep block, done or not, and the freezer stash. Nothing to tap and nothing
+- **The kitchen dashboard** for the tablet by the fridge (`/dashboard`, MM-14, in the new
+  look since MM-36): along the top the date, the clock and badges for the next shop
+  ("Shop in 19 min" on the day), the prep block and the freezer ("Freezer 5 · 1 low");
+  tonight's dinner with its photo, who is cooking, the time, a split bulk pack and how
+  the kids get fed, in letters you can read across the room; today's jobs as tiles in the
+  order they are due — the shop, what to prep or thaw ("Soak the beans — start by
+  6:00 pm, for Chili tomorrow"), the prep block and its projects — then tomorrow's; and
+  the week along the bottom, a photo per night and the next shop. Nothing to tap and nothing
   to sign in to: it redraws itself every 30 seconds, rolls over to the new day at
   midnight, and reloads itself if the app was down — and says "Last updated …" when it
   has not been able to reach the app for a while (MM-27). The frozen half of a split pack
   shows the day before, under prep, to move to the fridge. Open it on the tablet in the
   browser's full-screen or kiosk mode with the screen set to stay awake. Not yet tried on
   the real tablet.
-- **Running it at home** (MM-10): a home deploy that is on the home wifi only and comes
+- **Running it at home** (MM-10): a home deploy that is on the home wifi or your tailnet only and comes
   back by itself after a reboot ([`compose.home.yaml`](compose.home.yaml)); a daily
-  backup of the database, kept a week and copied off the machine, with a one-command
+  backup of the database and the recipe photos (MM-35), kept a week and copied off the machine, with a one-command
   restore and a one-command check that a backup really restores; an outside alert when a
   shopping-day post does not go out; and `make doctor`, which says what is left to set up.
   Choosing the machine, giving it its address, the alert service and where the backups
@@ -119,10 +147,25 @@ Working today:
   late if the machine was off but never early, and `milly:reminders` lists the coming
   week's without sending anything. Not yet tried in a real channel: see
   [Slack](#the-daily-reminders-slack).
+- **The new look's foundation** (MM-34): every page in the "Smart home tiles" theme the
+  household chose in MM-30 — the Figtree font, Material Design Icons, basil green, white
+  tiles on a light grey page — and **dark in the evening when the phone or tablet is in
+  dark mode**, the kitchen dashboard included (it used to be dark all day). On a phone,
+  the pages are a **tab bar along the bottom** (Plan, Recipes, Kitchen, Kid foods,
+  Settings) instead of links wrapping onto two lines; the Dashboard link is in the top
+  row on a bigger screen. The font and the icons come with the app, so nothing is
+  fetched from the internet. Not yet looked at on the real phones or the tablet.
 
 Not here yet: the packaged recipe agent (MM-32), which turns a YouTube video as well
 as a web page into a recipe file. Until then, the instructions on `/recipes/file-format`
 pasted into a Claude project do the web-page half.
+
+**The new look is on every page now.** MM-34 laid the theme and the shared parts; the
+dashboard (MM-36), `/plan` (MM-37, above) and Recipes, Kitchen, Kid foods, Settings and
+the editors (MM-38, above) are rearranged. Still for a person: the real phones and the
+kitchen tablet. The whole
+direction is in [`docs/design.md`](docs/design.md), with mockups to open in a browser in
+[`docs/design/mockups/`](docs/design/mockups/).
 
 [`docs/use-cases.md`](docs/use-cases.md) is the full map — diagram by diagram, with
 the route or command behind every "built", and the gaps nobody owns at the bottom.
@@ -179,9 +222,10 @@ Everything runs inside the containers. `make <target>` is a wrapper — the plai
 | fix formatting | `make format` | `docker compose exec app ./vendor/bin/pint` |
 | all three checks | `make check` | lint, then test, then build |
 | check the home deploy | `make doctor` | `docker compose exec app php artisan milly:doctor` |
-| back up the database now | `make backup` | `docker compose exec app php artisan milly:backup` |
-| check a backup restores | `make restore-check` | `docker compose exec db bash /milly/restore-check.sh` |
+| back up the database and the photos now | `make backup` | `docker compose exec app php artisan milly:backup` |
+| check a backup restores, photos included | `make restore-check` | `docker compose exec db bash /milly/restore-check.sh` |
 | put a backup back (destructive) | `make restore BACKUP=…` | see [Backups](#backups) |
+| put a backup's photos back (only adds) | `make restore-photos BACKUP=…` | `docker compose exec app php artisan milly:restore-photos …` |
 | start in the background | `make up` | `docker compose up -d` |
 | stop (keeps the data) | `make down` | `docker compose down` |
 | follow the logs | `make logs` | `docker compose logs -f` |
@@ -304,11 +348,28 @@ missed-post alert watches the plan post only, not the reminders (`docs/decisions
 
 ## Running it at home
 
-The app runs on one machine in the house, on the home wifi only, and comes back by
-itself after a reboot (MM-10). There is no login (MM-1), so it must never be reachable
-from outside the house: **don't port-forward it, don't put it on a public hostname, and
-don't put it on a VPN** until there is a login. Reaching it away from home is a new
-decision, recorded as open in `docs/decisions.md`.
+The app runs on one machine in the house and comes back by itself after a reboot
+(MM-10). It is published on **one** address, `APP_BIND_ADDRESS`: either the machine's
+home-network address (home wifi only) or its Tailscale address (any device on the
+household's tailnet, at home or on mobile data). The household runs it on Tailscale,
+with no login (decided after MM-10, `docs/decisions.md`). That holds only while nobody
+outside the household can reach it: **don't port-forward it, don't put it on a public
+hostname, don't turn on Tailscale Funnel for it, and don't share the machine with
+anyone else's tailnet.**
+
+**On Tailscale:**
+
+- set `APP_BIND_ADDRESS` to the machine's Tailscale address (`tailscale ip -4`, a
+  `100.x.x.x`) and `APP_URL` to `http://<that address>:<APP_PORT>`, or to its MagicDNS
+  name;
+- every device that opens the app needs the Tailscale app, switched on and signed in to
+  your tailnet: both phones and **the kitchen tablet** too;
+- in the Tailscale admin console, limit who can reach the machine's port to the
+  household's devices (an ACL), if the tailnet has anyone or anything else on it;
+- check `tailscale funnel status` says nothing about this port. Funnel would put it on
+  the public internet;
+- the Slack post's link then says it opens with Tailscale switched on, and it works on
+  mobile data.
 
 `php artisan milly:doctor` (`make doctor`) checks everything in this section and says,
 in sentences, what is left to do. Run it after deploying, after a power cut and after a
@@ -383,11 +444,11 @@ make doctor
 `COMPOSE_FILE` makes every `docker compose` and `make` command use
 [`compose.home.yaml`](compose.home.yaml) as well, which:
 
-- **publishes the port on `APP_BIND_ADDRESS` only.** The app answers at
-  `http://192.168.1.50:8000` on the home wifi, and not on any other network the machine
-  is on: not a VPN, not a guest network, not a public IPv6 address. Not on `localhost`
-  either, so on the machine itself use the LAN address too. Compose refuses to start
-  until `APP_BIND_ADDRESS` is set;
+- **publishes the port on `APP_BIND_ADDRESS` only.** The app answers on that one
+  address (`http://192.168.1.50:8000` on the home wifi, or `http://100.x.x.x:8000` on
+  the tailnet) and not on any other network the machine is on: not a guest network, not
+  a public IPv6 address. Not on `localhost` either, so on the machine itself use the
+  same address. Compose refuses to start until `APP_BIND_ADDRESS` is set;
 - **restarts every service `always`**, so the stack comes back after a reboot, a crash
   or a Docker update;
 - **refuses to start without the database passwords**, instead of falling back to the
@@ -442,6 +503,12 @@ newest `BACKUP_KEEP` (7) in each. The files are called
 `milly-2026-01-11-033000.sql.gz`: the moment they were taken. What it did is in
 `storage/logs/backup.log`.
 
+**The recipe photos go with it** (MM-35): `milly-2026-01-11-033000.photos.tar` beside the
+dump, holding every photo in `storage/app/photos`. It is copied, kept and deleted with
+its dump. A household with no photos gets no photos file. Each backup holds all the
+photos (a few hundred KB per recipe at most), so seven backups of 100 photographed
+recipes is around 150 MB in each folder.
+
 **`BACKUP_COPY_DIR` is the copy that leaves the machine**, so a dead disk or a stolen
 laptop doesn't take the backups with the data. Point it at any folder the machine can
 write to that ends up somewhere else:
@@ -470,18 +537,21 @@ Then `docker compose up -d`, and `make backup` to see the first copy arrive.
 | Task | Command |
 | --- | --- |
 | back up now | `make backup` |
-| check a backup really restores (into an empty scratch database; the household's data is only read) | `make restore-check` (the newest) or `make restore-check BACKUP=milly-2026-01-11-033000.sql.gz` |
+| check a backup really restores (into an empty scratch database; the household's data is only read), and that every recipe's photo is in it | `make restore-check` (the newest) or `make restore-check BACKUP=milly-2026-01-11-033000.sql.gz` |
 | **put a backup back**, replacing everything | `make restore BACKUP=milly-2026-01-11-033000.sql.gz` |
+| put only a backup's photos back, after losing the photo folder | `make restore-photos BACKUP=milly-2026-01-11-033000.sql.gz` |
 
 `make restore` checks the backup is there, asks you to type `yes`, and backs up the
 database as it is first (in case it is the wrong backup; skipped if the app is not
-running; it removes no old backup, so the one being restored is safe). Then it stops the
+running; it removes no old backup, so the one being restored is safe), and puts the
+backup's photos back: it only adds the files that are missing, never deletes or
+overwrites one, so this is safe whatever happens next. Then it stops the
 app and the scheduler, loads the backup into an empty scratch database, and only once
 all of it has loaded swaps it in for the household's tables in one step. A backup that
 will not load leaves the database exactly as it was. Either way it starts the app and
 the scheduler again, which migrates anything newer than the backup. Everything since the
 backup was taken is lost, including grocery ticks. To restore from the off-machine copy,
-put the file in the `backups` folder first.
+put the file (and its `.photos.tar`) in the `backups` folder first.
 
 Run `make restore-check` now and then: a backup nobody has restored is a hope, not a
 backup.
@@ -646,7 +716,8 @@ app/Console/Commands/    milly:plan, milly:groceries, milly:post-plan, milly:bac
 app/Slack/              The shopping-day post: when it is due, its text, the Slack call (MM-9)
 app/Reminders/           What to prep or thaw on which day, and when the next shop and prep block are (MM-14)
 app/Dashboard/           Everything the kitchen dashboard shows, read in one go (MM-14)
-app/Backup/              The daily backup: when, what to keep and copy, the dump itself (MM-10)
+app/Backup/              The daily backup: when, what to keep and copy, the dump itself (MM-10), the photos' tar (MM-35)
+app/Photos/              Recipe photos: reading, resizing, the link download, where the files live (MM-35)
 app/Alerts/              The pings to the outside missed-post and missed-backup checks (MM-10)
 app/Deploy/              What milly:doctor judges about the home deploy (MM-10)
 config/                  Laravel config; livewire.php, database.php and app.php are tweaked
@@ -654,6 +725,7 @@ database/migrations/     Laravel's own tables, then the household's (MM-3 onward
 docker/                  Dockerfile support: Apache vhost, php.ini, entrypoint, MySQL init,
                          and the restore and password scripts the db container runs (MM-10)
 backups/                 Where the daily backups land by default (BACKUP_DIR); not committed
+storage/app/photos/      The recipe photos, two sizes each (MM-35); not committed, in the backup
 resources/views/
   layouts/app.blade.php  The shared shell: head, header, nav, footer
   layouts/kiosk.blade.php The tablet's shell: no chrome, dark, reloads itself after an error (MM-14)
@@ -675,9 +747,10 @@ locked, given a dinner by hand, handed to a different cook for that date only or
 marked a night off; a night that has gone by is read-only. It refreshes itself
 every ten seconds, so the other phone's ticks arrive without a reload.
 
-**`/dashboard` is the page the tablet keeps open** (MM-14). Tonight, the rest of the
-week, the prep and thaws due today and tomorrow, the next shop and prep block, the
-projects that are due and the freezer stash, sized for a 1280×800 landscape screen
+**`/dashboard` is the page the tablet keeps open** (MM-14, MM-36). Tonight with its
+photo, today's and tomorrow's jobs as tiles (the shop, prep and thaws, the prep block
+and its projects), the week as a photo strip, and badges for the next shop, the prep
+block and the freezer, sized for a 1280×800 landscape screen
 read from across the room. It has nothing to tap, redraws itself every 30 seconds,
 and reloads itself once the app answers again after an outage. On the tablet: open
 `http://<the home machine>:<APP_PORT>/dashboard`, switch the browser to full screen or
@@ -701,6 +774,10 @@ port 8000. Set `APP_PORT` in `.env` to a free port and `docker compose up -d` ag
 
 **`make backup` says mysqldump could not run, or was not found.** The image predates
 MM-10, which added MySQL's own `mysqldump` to it. `docker compose up -d --build`.
+
+**Saving a recipe photo says the image cannot be read, or the editor has no photo
+section.** The image predates MM-35, which added PHP's GD and EXIF extensions (and a
+24 MB upload limit) to it. `docker compose up -d --build`.
 
 **Changes to `.env` don't take effect.** `docker compose restart app scheduler` —
 and remember compose itself reads `.env` for ports and credentials, so changes

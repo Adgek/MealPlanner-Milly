@@ -2,17 +2,34 @@
     One group of settings, as a card. On a phone the cards are the page's
     structure: each one is a single scrollable block with its own explanation of
     what the values underneath actually do.
+
+    `icon` and `tone` put a tinted icon circle beside the title, as Home Assistant's
+    grouped settings do (docs/design.md, "Settings row"); without them the title
+    stands alone.
 --}}
-@props(['title', 'description' => null])
+@props([
+    'title',
+    'description' => null,
+    'icon' => null,
+    'tone' => 'plain',
+])
 
-<section {{ $attributes->merge(['class' => 'scroll-mt-4 rounded-lg border border-stone-200 bg-white p-4 sm:p-6']) }}>
-    <h2 class="text-base font-semibold text-stone-900">{{ $title }}</h2>
+<x-card as="section" {{ $attributes->class(['scroll-mt-20']) }}>
+    <div class="flex items-start gap-3">
+        @if ($icon)
+            <x-icon-dot :tone="$tone" :icon="$icon" size="36" />
+        @endif
 
-    @if ($description)
-        <p class="mt-1 text-sm text-stone-600">{{ $description }}</p>
-    @endif
+        <div class="min-w-0 flex-1">
+            <h2 class="text-lg font-bold text-ink dark:text-night-ink">{{ $title }}</h2>
+
+            @if ($description)
+                <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $description }}</p>
+            @endif
+        </div>
+    </div>
 
     <div class="mt-4 space-y-4">
         {{ $slot }}
     </div>
-</section>
+</x-card>

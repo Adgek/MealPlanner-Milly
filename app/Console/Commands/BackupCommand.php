@@ -7,6 +7,8 @@ use App\Backup\BackupFolder;
 use App\Backup\BackupName;
 use App\Backup\BackupRules;
 use App\Backup\DatabaseDump;
+use App\Backup\Exceptions\BackupFailed;
+use App\Backup\PhotoArchive;
 use App\Planning\CalendarDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
@@ -15,7 +17,7 @@ use Illuminate\Support\Number;
 use Throwable;
 
 /**
- * Back up the household's database (MM-10).
+ * Back up the household's database (MM-10), and its recipe photos beside it (MM-35).
  *
  *   - **`milly:backup`** makes a backup now, whatever the time: before an upgrade, or
  *     to try it.
@@ -68,6 +70,7 @@ class BackupCommand extends Command
                 $this->backUp($local, $now, $timeZone);
             } else {
                 $this->whenVerbose('Today\'s backup is already made.');
+                $this->catchUpPhotos($local, $now, $timeZone);
             }
 
             if ($copy !== null) {
@@ -92,11 +95,47 @@ class BackupCommand extends Command
         return self::SUCCESS;
     }
 
+    /**
+     * The photos first, then the database (MM-35): the dump is what makes it a
+     * backup, so a dump that is there has its photos beside it. A dump that fails
+     * takes its photos with it.
+     *
+     * Photos that cannot be archived (a full disk, an unreadable folder) never
+     * cost the database its backup: the dump is still made, and then the run
+     * fails with both facts in the sentence, so it is not copied, pruned against
+     * or checked in, and the next run tries again.
+     */
     private function backUp(BackupFolder $local, CarbonImmutable $now, string $timeZone): void
     {
         $dump = DatabaseDump::fromConfig();
         $name = BackupName::for($now, $timeZone);
-        $size = $dump->to($local->pathTo($name));
+        $photosPath = $local->pathTo(BackupName::photosFor($name));
+        $photos = 0;
+        $photosFailed = null;
+
+        try {
+            $photos = PhotoArchive::fromConfig()->to($photosPath);
+        } catch (Throwable $failure) {
+            $photosFailed = $failure;
+        }
+
+        try {
+            $size = $dump->to($local->pathTo($name));
+        } catch (Throwable $failure) {
+            if ($photos > 0) {
+                @unlink($photosPath);
+            }
+
+            throw $failure;
+        }
+
+        if ($photosFailed !== null) {
+            throw new BackupFailed(sprintf(
+                'The database is backed up to %s, but the recipe photos are not, and the next run tries them again: %s',
+                $name,
+                $photosFailed->getMessage(),
+            ));
+        }
 
         $this->components->info(sprintf(
             'Backed up the database "%s" to %s (%s).',
@@ -104,13 +143,54 @@ class BackupCommand extends Command
             $name,
             Number::fileSize($size, precision: 1),
         ));
+
+        if ($photos === 0) {
+            $this->whenVerbose('There are no recipe photos to back up.');
+
+            return;
+        }
+
+        $this->components->info(sprintf(
+            'Backed up the recipe photos (%d %s) to %s (%s).',
+            $photos,
+            $photos === 1 ? 'file' : 'files',
+            BackupName::photosFor($name),
+            Number::fileSize((int) filesize($photosPath), precision: 1),
+        ));
+    }
+
+    /**
+     * Today's backup was made but its photos could not be (MM-35): try them again,
+     * beside the same dump. Photos from a few minutes later than the dump are far
+     * better than none.
+     */
+    private function catchUpPhotos(BackupFolder $local, CarbonImmutable $now, string $timeZone): void
+    {
+        $today = CalendarDate::in($now, $timeZone)->toDateString();
+        $name = $local->names()[0] ?? null;
+
+        if ($name === null || BackupName::dateOf($name) !== $today || $local->hasPhotosFor($name)) {
+            return;
+        }
+
+        $photos = PhotoArchive::fromConfig()->to($local->pathTo(BackupName::photosFor($name)));
+
+        if ($photos > 0) {
+            $this->components->info(sprintf(
+                'Backed up the recipe photos (%d files) beside %s, which an earlier run could not.',
+                $photos,
+                $name,
+            ));
+        }
     }
 
     private function copy(BackupFolder $local, BackupFolder $copy, int $keep): void
     {
         foreach (BackupRules::toCopy($local->names(), $copy->names(), $keep) as $name) {
             $copy->copyFrom($local, $name);
-            $this->components->info("Copied {$name} to the off-machine folder.");
+            $this->components->info($local->hasPhotosFor($name)
+                ? "Copied {$name} and its photos to the off-machine folder."
+                : "Copied {$name} to the off-machine folder.");
         }
     }
 

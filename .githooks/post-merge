@@ -1,0 +1,15 @@
+#!/bin/sh
+# After a `git pull` (or a merge) on main, rebuild and restart the stack at home with
+# scripts/deploy-home.sh. Installed by `make hooks`, which points git at this folder.
+#
+# Git runs this only when the pull brought something in ("Already up to date" skips it).
+# Skip it once with:   SKIP_DEPLOY=1 git pull
+# Turn it off with:    git config --unset core.hooksPath
+
+[ "${SKIP_DEPLOY:-0}" = 1 ] && { echo "[deploy] SKIP_DEPLOY=1: not deploying."; exit 0; }
+
+branch="$(git symbolic-ref --short -q HEAD)"
+[ "$branch" = main ] || { echo "[deploy] On $branch, not main: not deploying."; exit 0; }
+
+# Hooks run from the top of the work tree.
+exec bash scripts/deploy-home.sh

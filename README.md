@@ -227,6 +227,10 @@ Everything runs inside the containers. `make <target>` is a wrapper — the plai
 | put a backup back (destructive) | `make restore BACKUP=…` | see [Backups](#backups) |
 | put a backup's photos back (only adds) | `make restore-photos BACKUP=…` | `docker compose exec app php artisan milly:restore-photos …` |
 | start in the background | `make up` | `docker compose up -d` |
+| bring a running app up to date after `git pull` | `make refresh` | `docker compose exec app bash docker/entrypoint.sh refresh` |
+| pull, then rebuild and refresh | `make update` | `git pull --ff-only`, `docker compose up -d --build`, then `make refresh` |
+| rebuild and restart the stack in `~/docker/mealplanner-milly` from this checkout | `make deploy` | `bash scripts/deploy-home.sh` |
+| deploy after every `git pull` on main (skip once: `SKIP_DEPLOY=1 git pull`) | `make hooks` | `git config core.hooksPath .githooks` |
 | stop (keeps the data) | `make down` | `docker compose down` |
 | follow the logs | `make logs` | `docker compose logs -f` |
 | run migrations | `make migrate` | `docker compose exec app php artisan migrate` |
@@ -458,8 +462,11 @@ Open `http://192.168.1.50:8000` on each phone and on the kitchen tablet
 (`…/dashboard`), on the home wifi. Then turn the wifi off on a phone and try again on
 mobile data: it should not load.
 
-**Updating** later is `git pull && docker compose up -d --build`; the app migrates
-itself on boot.
+**Updating** later is `make update`: it pulls, rebuilds the image if the Dockerfile
+changed, then installs any new dependencies, rebuilds the front-end assets if they
+are older than the code and migrates. A bare `git pull` changes the code but not
+the built CSS and JS, so after one run `make refresh` (a git `post-merge` hook can
+run it for you). Restarting the `app` container does the same checks.
 
 ### The missed-post alert
 

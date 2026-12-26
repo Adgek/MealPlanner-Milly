@@ -1956,7 +1956,7 @@ reboot, backed up every day, and watched from outside so a post that never went 
 noticed. Demo: [`docs/demos/MM-10.md`](demos/MM-10.md). The README's "Running it at home"
 is the household's guide.
 
-- **The home deploy is `compose.yaml` plus `compose.home.yaml`,** chosen with
+- *Replaced by MM-39 (see "What MM-39 changed").* **The home deploy is `compose.yaml` plus `compose.home.yaml`,** chosen with
   `COMPOSE_FILE=compose.yaml:compose.home.yaml` in that machine's `.env`, so every
   `docker compose` and `make` command uses both without a flag. One stack definition,
   not a second one to keep in step: the override only binds the port to the LAN address
@@ -3148,7 +3148,8 @@ and send a test post, instead of editing `.env` and waiting for 7:00 pm. Demo:
   #dinner-crew. Press Check connection to see whether the bot is in it."*, rather than
   calling Slack from Save, which has to work with Slack down. `slackStatus` and
   `slackTestPost` are `#[Locked]`, so a hand-built request cannot set them.
-- **No restart after editing `.env`.** Nothing passes the Slack values into the containers
+- *Changed by MM-39: on the home server, `docker compose up -d` after an edit, and the page
+  now says so.* **No restart after editing `.env`.** Nothing passes the Slack values into the containers
   (compose sets only TZ, the backup paths and the port), the entrypoint clears the config
   cache, and the scheduler runs `schedule:run` afresh each minute, so the app reads `.env`
   on every page and every run. Walked: commenting the token out and reloading `/settings`
@@ -3936,3 +3937,37 @@ file marks a row the same way. Demo: [`docs/demos/MM-28.md`](demos/MM-28.md).
   - The pack takes the row's spelling as typed, so a file's lowercase "pork shoulder"
     makes a lowercase pack. Rename it on the bulk page (and see MM-33).
   - A kitchen project has no bulk mark: projects have no packs (MM-12).
+
+## What MM-39 changed (how the home server is deployed)
+
+The home server was running a stack of its own, written by hand: MySQL 8.0, `php artisan
+serve` as root, no scheduler, nothing on a volume but the database, and port 8011 open on
+every network the server is on. There is now one home deploy, the `local-deploy` process
+the household's other apps use. This replaces MM-10's `compose.home.yaml`, and the
+`deploy-home.sh` script and `post-merge` hook that came after it. All three are gone.
+Demo: [`docs/demos/MM-39.md`](demos/MM-39.md).
+
+- **A production image after all.** MM-10 ran the development image at home because a second
+  build path was not worth it. It is now, because the server's hand-written one had already
+  drifted: no GD (so a recipe photo could not be saved), PHP 8.5, no starting settings. The
+  `Dockerfile` has one `base` (PHP, extensions, `mysqldump`) and two images on it: `dev`,
+  which `compose.yaml` names, and `prod`, the default. What the tests run on and what the
+  server runs differ only above `base`.
+- **`prod` runs as `www-data`, on 8080, with the code read-only.** `www-data` takes the
+  server user's id, as in development, so the backups are files that user can read.
+- **The scheduler is not behind a compose profile**, unlike the shared template. Milly
+  without it looks fine and posts, reminds and backs up nothing, which is what happened.
+- **Photos and logs are on volumes; the backups are a folder**, `~/docker/mealplanner-milly/backups`,
+  shared with the dumps `deploy.sh` takes. Milly only ever counts and prunes `milly-*`
+  files, so it leaves those alone, and nothing prunes them.
+- **MySQL 8.4 has a volume of its own, `mysql84-data`.** The template's name, `db-data`,
+  was the 8.0 volume, which 8.4 would have upgraded in place with no way back. The data went
+  over by dump and restore. The 8.0 volume (`mealplanner-milly_db-data`) stays until the
+  household says it can go.
+- **Migrating is `deploy.sh`'s job, after its backup**, not something the container does on
+  start. So is `HouseholdDefaultsSeeder`, which only adds. The cost: putting an old backup
+  back by hand needs `artisan migrate` afterwards (README, "Backups").
+- **Settings files: `.env` for compose, `app.env` for Milly.** The configuration is cached
+  when the container starts, so an edit needs `docker compose up -d`. Settings → Slack used to
+  say "nothing needs restarting"; it now names the file and the command.
+- **Going back stops at MM-39**: earlier versions have no `prod` image.

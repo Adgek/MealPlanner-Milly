@@ -113,7 +113,7 @@ Working today:
   household Slack channel: each night's dinner, who cooks, how long they have, the kid
   off-ramp, the grocery list, and a link to `/plan`. It goes out once per shop, however
   often the scheduler runs, and a post Slack never confirmed can be re-sent on purpose with
-  `--resend`. The link opens on home wifi, not on mobile data. Nothing has
+  `--resend`. The link opens wherever Tailscale is switched on. Nothing has
   been posted to a real channel yet: that check is the household's (see
   [Slack](#the-shopping-day-post-slack)).
 - **The kitchen dashboard** for the tablet by the fridge (`/dashboard`, MM-14, in the new
@@ -130,8 +130,9 @@ Working today:
   shows the day before, under prep, to move to the fridge. Open it on the tablet in the
   browser's full-screen or kiosk mode with the screen set to stay awake. Not yet tried on
   the real tablet.
-- **Running it at home** (MM-10): a home deploy that is on the home wifi or your tailnet only and comes
-  back by itself after a reboot ([`compose.home.yaml`](compose.home.yaml)); a daily
+- **Running it at home** (MM-10): a home deploy that is on your tailnet only and comes
+  back by itself after a reboot ([`deploy/docker-compose.yml`](deploy/docker-compose.yml)), updated and
+  rolled back with one command that backs up first (MM-39); a daily
   backup of the database and the recipe photos (MM-35), kept a week and copied off the machine, with a one-command
   restore and a one-command check that a backup really restores; an outside alert when a
   shopping-day post does not go out; and `make doctor`, which says what is left to set up.
@@ -229,8 +230,8 @@ Everything runs inside the containers. `make <target>` is a wrapper — the plai
 | start in the background | `make up` | `docker compose up -d` |
 | bring a running app up to date after `git pull` | `make refresh` | `docker compose exec app bash docker/entrypoint.sh refresh` |
 | pull, then rebuild and refresh | `make update` | `git pull --ff-only`, `docker compose up -d --build`, then `make refresh` |
-| rebuild and restart the stack in `~/docker/mealplanner-milly` from this checkout | `make deploy` | `bash scripts/deploy-home.sh` |
-| deploy after every `git pull` on main (skip once: `SKIP_DEPLOY=1 git pull`) | `make hooks` | `git config core.hooksPath .githooks` |
+| put `main` on the home server ([Deploying](#deploying)) | `make deploy` | `scripts/deploy.sh` |
+| go back to an earlier version there | `make deploy REF=<sha>` | `scripts/deploy.sh <sha>` |
 | stop (keeps the data) | `make down` | `docker compose down` |
 | follow the logs | `make logs` | `docker compose logs -f` |
 | run migrations | `make migrate` | `docker compose exec app php artisan migrate` |
@@ -271,13 +272,14 @@ nothing was sent, and the next minute tries again.
    `chat:write` bot scope. Install it to the workspace and copy the **Bot User OAuth
    Token**, which starts with `xoxb-`.
 2. In Slack, invite the bot to the household channel: `/invite @` followed by the bot's name.
-3. In `.env`, paste the token into `SLACK_BOT_USER_OAUTH_TOKEN`. The token stays there:
-   no page shows or edits it.
+3. In `.env` (on the home server, `~/docker/mealplanner-milly/app.env`), paste the token
+   into `SLACK_BOT_USER_OAUTH_TOKEN`, then run `docker compose up -d` in the same folder.
+   The token stays there: no page shows or edits it.
 4. Open **Settings → Slack** (`/settings#slack`). It says *"Connected as … to the …
    workspace"*, or what is wrong and how to fix it. Name the channel there and **Save
    settings**, then **Send a test post** and look for it in the channel.
 
-Laravel reads `.env` on each run, so nothing needs restarting. Until the token is real,
+Until the token is real,
 every command that would post says so in one sentence and sends nothing, and the Settings
 page says which `.env` line to add.
 
@@ -306,11 +308,10 @@ then sends it. It never re-sends a post Slack confirmed, and it waits two minute
 post started, in case it is still on its way. The runs' messages are in
 `storage/logs/post-plan.log`.
 
-**The link opens on home wifi, not on mobile data.** The plan page is on the home network
-(see `docs/decisions.md`, MM-1), so the link in the post works from a phone on the home
-wifi and nowhere else. The link is built from `APP_URL` in `.env`, so set that to the
-machine's LAN address (for example `http://192.168.1.50:8000`) before the household uses
-the post. Left as `http://localhost:8000`, the link points at the phone itself.
+**The link opens on any device with Tailscale switched on**, at home or on mobile data
+(`docs/decisions.md`, "Decided after MM-10"). It is built from `APP_URL`, which on the home
+server is its Tailscale address. Left as `http://localhost:8000`, the link points at the
+phone itself.
 
 ## The daily reminders (Slack)
 
@@ -352,121 +353,97 @@ missed-post alert watches the plan post only, not the reminders (`docs/decisions
 
 ## Running it at home
 
-The app runs on one machine in the house and comes back by itself after a reboot
-(MM-10). It is published on **one** address, `APP_BIND_ADDRESS`: either the machine's
-home-network address (home wifi only) or its Tailscale address (any device on the
-household's tailnet, at home or on mobile data). The household runs it on Tailscale,
-with no login (decided after MM-10, `docs/decisions.md`). That holds only while nobody
-outside the household can reach it: **don't port-forward it, don't put it on a public
-hostname, don't turn on Tailscale Funnel for it, and don't share the machine with
-anyone else's tailnet.**
+The app runs on the home server and comes back by itself after a reboot (MM-10, MM-39).
+It is published on **one** address, the server's Tailscale address, so any device on the
+household's tailnet can open it, at home or on mobile data, and nothing else can: not the
+home wifi, not a guest network, not the internet. There is no login (decided after MM-10,
+`docs/decisions.md`). That holds only while nobody outside the household can reach it:
+**don't port-forward it, don't put it on a public hostname, don't turn on Tailscale
+Funnel for it, and don't share the machine with anyone else's tailnet.**
 
-**On Tailscale:**
+- Every device that opens the app needs the Tailscale app, switched on and signed in to
+  your tailnet: both phones and **the kitchen tablet** too.
+- In the Tailscale admin console, limit who can reach the machine's port to the
+  household's devices (an ACL), if the tailnet has anyone or anything else on it.
+- `tailscale funnel status` should say nothing about this port.
 
-- set `APP_BIND_ADDRESS` to the machine's Tailscale address (`tailscale ip -4`, a
-  `100.x.x.x`) and `APP_URL` to `http://<that address>:<APP_PORT>`, or to its MagicDNS
-  name;
-- every device that opens the app needs the Tailscale app, switched on and signed in to
-  your tailnet: both phones and **the kitchen tablet** too;
-- in the Tailscale admin console, limit who can reach the machine's port to the
-  household's devices (an ACL), if the tailnet has anyone or anything else on it;
-- check `tailscale funnel status` says nothing about this port. Funnel would put it on
-  the public internet;
-- the Slack post's link then says it opens with Tailscale switched on, and it works on
-  mobile data.
+**What is where on the server:**
 
-`php artisan milly:doctor` (`make doctor`) checks everything in this section and says,
-in sentences, what is left to do. Run it after deploying, after a power cut and after a
-router change.
+```
+~/Claude/mealplanner-milly/    the code: a git checkout that deploys switch to an exact commit
+~/docker/mealplanner-milly/
+  docker-compose.yml           the stack: app, scheduler, db (a copy of deploy/docker-compose.yml)
+  .env                         for compose: the address, the port, the database passwords
+  app.env                      Milly's own settings: the app key, Slack, the ping URLs, the backup time
+  backups/                     the nightly backups (milly-….sql.gz) and one from before each deploy
+  DEPLOYS.log                  every deploy: when, which version, ok or FAILED
+```
+
+The photos, the logs and the database are in Docker volumes, so a deploy does not touch
+them. **Elsewhere in this README, "`.env`" means `app.env` on the server** for Slack, the
+ping URLs, `BACKUP_AT` and `BACKUP_KEEP`, and `.env` for the rest. After editing either,
+run `docker compose up -d` in that folder. Never edit the code on the server: fix it here,
+push, and deploy.
+
+The server has no `make`. In `~/docker/mealplanner-milly`:
+
+| Task | Command |
+| --- | --- |
+| is it all up? | `docker compose ps` (`app`, `scheduler` and `db`) |
+| what is left to set up | `docker compose exec app php artisan milly:doctor` |
+| back up now | `docker compose exec app php artisan milly:backup` |
+| check the newest backup restores | `docker compose exec db bash /milly/restore-check.sh` |
+| the logs | `docker compose logs -f`; `docker compose exec app tail storage/logs/backup.log` (or `post-plan.log`, `remind.log`) |
 
 ### Deploying
 
-**Once, on the router and the machine:**
-
-1. **Give the machine a stable address.** In the router's admin page, reserve an
-   address for it (*DHCP reservation*, *static lease* or *address reservation*), for
-   example `192.168.1.50`. A wired connection is better than wifi, if it can have one.
-2. **Keep it awake, and have it start by itself.**
-   - *A Mac:* System Settings → Energy (or Battery → Options): turn on *Prevent automatic
-     sleeping when the display is off* and *Start up automatically after a power
-     failure*; or in a terminal, `sudo pmset -a sleep 0 disksleep 0 autorestart 1`.
-     Docker Desktop → Settings → General: *Start Docker Desktop when you sign in*, and in
-     System Settings → Users & Groups, sign this user in automatically, because Docker
-     Desktop only starts at sign-in.
-   - *Linux:* `sudo systemctl enable docker`, stop it suspending
-     (`sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target`),
-     and in the BIOS set *power on after AC loss*.
-3. **Make sure the app comes back even if the network is slow to.** The port is published
-   on the machine's LAN address only, and if that address is not up yet when Docker
-   starts after a reboot, `app` cannot publish its port. Docker then leaves it *Created*
-   and does not try again: `restart: always` only restarts a container that started.
-   (Checked: a container with `restart: always` bound to an address the machine did not
-   have stayed *Created* with no restarts.) The scheduler, which publishes nothing,
-   carries on posting, but the phones and the tablet get nothing. So:
-   - *Linux:* let the address be bound before it exists, so the port is published
-     whatever the order:
-     `echo 'net.ipv4.ip_nonlocal_bind = 1' | sudo tee /etc/sysctl.d/99-milly.conf && sudo sysctl --system`.
-   - *A Mac* has no such setting. Have `docker compose up -d` run every five minutes; it
-     changes nothing when the stack is up, and starts whatever is not. In `crontab -e`:
-     `*/5 * * * * cd /path/to/mealplanner-milly && /usr/local/bin/docker compose up -d >/dev/null 2>&1`
-     (if the clone is in Documents or Desktop, give `cron` Full Disk Access in System
-     Settings → Privacy & Security, or keep the clone elsewhere). Wired Ethernet also
-     makes the address come up sooner.
-   - **Either way, reboot it once and check** (`docker compose ps`: all three *Up*, then
-     open the app from a phone) **before the household relies on it.**
-
-**Then, on the machine:**
+From the Mac, in this folder:
 
 ```sh
-git clone <this repo> mealplanner-milly
-cd mealplanner-milly
-cp .env.example .env
+git push origin main
+scripts/deploy.sh                   # puts main on the server
+scripts/deploy.sh <last-good-sha>   # goes back; the shas are in DEPLOYS.log on the server
 ```
 
-and in `.env` set:
+It refuses a version that is not pushed, or a server checkout with edits in it. Then it
+backs up the database, builds the image on the server, restarts the app and the scheduler,
+migrates, adds any missing starting settings, and checks the app answers. It ends with
+`Deployed <sha> OK`, or says what failed. This is the only way to deploy: a `git pull` on
+the server changes nothing that is running.
+
+**You cannot go back to a version from before MM-39:** those have no production image.
+
+**If a bad deploy changed the database**, going back needs its backup too: the file in
+`backups/` named after the **bad** sha, taken just before it. See
+[putting a backup back on the server](#backups). Everything entered since is lost.
+
+**When `deploy/docker-compose.yml` changes**, copy it to the server before deploying;
+`deploy.sh` does not:
 
 ```sh
-APP_ENV=production
-APP_DEBUG=false
-APP_BIND_ADDRESS=192.168.1.50            # the address you reserved
-APP_URL=http://192.168.1.50:8000         # the same address, and APP_PORT
-COMPOSE_FILE=compose.yaml:compose.home.yaml
-DB_PASSWORD=<a long random password>     # before the first boot (see below)
-DB_ROOT_PASSWORD=<another one>
-SLACK_BOT_USER_OAUTH_TOKEN=xoxb-...      # see "The shopping-day post"
-MISSED_POST_PING_URL=https://hc-ping.com/...   # see "The missed-post alert"
-BACKUP_COPY_DIR=/Volumes/nas/milly-backups     # see "Backups"
+scp deploy/docker-compose.yml <server>:docker/mealplanner-milly/
 ```
 
-(`openssl rand -base64 24 | tr -d '/+='` makes a good password.) Then:
+**Once, on the Mac:** `cp deploy.example.env deploy.local.env` and fill it in. It says
+where the server is, and is not committed.
 
-```sh
-docker compose up -d
-make doctor
-```
+**Once, on the server** (done in MM-39; for a new machine):
 
-`COMPOSE_FILE` makes every `docker compose` and `make` command use
-[`compose.home.yaml`](compose.home.yaml) as well, which:
-
-- **publishes the port on `APP_BIND_ADDRESS` only.** The app answers on that one
-  address (`http://192.168.1.50:8000` on the home wifi, or `http://100.x.x.x:8000` on
-  the tailnet) and not on any other network the machine is on: not a guest network, not
-  a public IPv6 address. Not on `localhost` either, so on the machine itself use the
-  same address. Compose refuses to start until `APP_BIND_ADDRESS` is set;
-- **restarts every service `always`**, so the stack comes back after a reboot, a crash
-  or a Docker update;
-- **refuses to start without the database passwords**, instead of falling back to the
-  development ones.
-
-Open `http://192.168.1.50:8000` on each phone and on the kitchen tablet
-(`…/dashboard`), on the home wifi. Then turn the wifi off on a phone and try again on
-mobile data: it should not load.
-
-**Updating** later is `make update`: it pulls, rebuilds the image if the Dockerfile
-changed, then installs any new dependencies, rebuilds the front-end assets if they
-are older than the code and migrates. A bare `git pull` changes the code but not
-the built CSS and JS, so after one run `make refresh` (a git `post-merge` hook can
-run it for you). Restarting the `app` container does the same checks.
+1. Let Docker publish on the Tailscale address before Tailscale is up. Otherwise, after a
+   reboot, `app` cannot publish its port, is left *Created*, and Docker does not try again:
+   `echo 'net.ipv4.ip_nonlocal_bind = 1' | sudo tee /etc/sysctl.d/99-docker-tailscale.conf && sudo sysctl --system`
+2. Start by itself and stay awake: `sudo systemctl enable docker`,
+   `sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target`,
+   and in the BIOS *power on after AC loss*.
+3. Give it a read-only GitHub deploy key, and clone this repository into
+   `~/Claude/mealplanner-milly`.
+4. Make `~/docker/mealplanner-milly`, and copy into it `deploy/docker-compose.yml`,
+   `deploy/stack.env.example` as `.env` and `deploy/app.env.example` as `app.env`. Fill in
+   both and `chmod 600 .env app.env`. Set the passwords before the first deploy. In
+   `app.env`, set `APP_URL` to `http://<the Tailscale address>:<APP_PORT>`, which is where the
+   links in the Slack posts go.
+5. Deploy, run `milly:doctor`, then **reboot it once and check** that all three come back
+   and a phone opens the app, before the household relies on it.
 
 ### The missed-post alert
 
@@ -479,7 +456,7 @@ all evening.
 Set it up once, with [healthchecks.io](https://healthchecks.io) (free for this) or any
 service with ping URLs:
 
-1. Run `make doctor`. Under *The missed-post alert* it prints the schedule to give the
+1. Run `milly:doctor`. Under *The missed-post alert* it prints the schedule to give the
    check: with the starting settings, *7:00 pm on Tuesday and Saturday*, as cron
    `0 19 * * 2,6`, in `America/Toronto`.
 2. Create a check, choose *Cron* as its schedule, and paste the cron expression and the
@@ -487,11 +464,12 @@ service with ping URLs:
    machine was busy, Slack was slow), and an hour later is still in time to do something.
 3. Add the household's phones or email to it (healthchecks.io → *Integrations*: email,
    SMS, a Slack channel, a push app).
-4. Copy the check's ping URL into `.env` as `MISSED_POST_PING_URL`, then press *Send
+4. Copy the check's ping URL into `app.env` as `MISSED_POST_PING_URL`, run
+   `docker compose up -d`, then press *Send
    test ping* on the check's page (or `curl` its URL once). A new check only starts
    watching after its first ping.
 
-**When the shopping days or the post time change on the Settings page, run `make doctor`
+**When the shopping days or the post time change on the Settings page, run `milly:doctor`
 again and paste the new schedule into the check.** Otherwise it expects the post on the
 old days.
 
@@ -505,7 +483,7 @@ check, `MISSED_BACKUP_PING_URL`, works the same way for the daily backup: give i
 
 Every day at `BACKUP_AT` (3:30 am, kitchen clock), or as soon as the machine is next up
 after that, the scheduler writes a gzipped `mysqldump` of the database to `BACKUP_DIR`
-(`./backups` by default), copies it to `BACKUP_COPY_DIR` if that is set, and keeps the
+(`./backups` by default; on the server always `~/docker/mealplanner-milly/backups`), copies it to `BACKUP_COPY_DIR` if that is set, and keeps the
 newest `BACKUP_KEEP` (7) in each. The files are called
 `milly-2026-01-11-033000.sql.gz`: the moment they were taken. What it did is in
 `storage/logs/backup.log`.
@@ -520,9 +498,7 @@ recipes is around 150 MB in each folder.
 laptop doesn't take the backups with the data. Point it at any folder the machine can
 write to that ends up somewhere else:
 
-- a folder synced by Dropbox, Google Drive, OneDrive or iCloud Drive, for example
-  `~/Library/CloudStorage/Dropbox/Milly backups` (on a Mac, Docker Desktop must be
-  allowed to share that path: Settings → Resources → File sharing);
+- a folder synced by Dropbox, Google Drive, OneDrive or Syncthing;
 - a share on a NAS, mounted on the machine;
 - a USB disk that someone takes out of the house now and then.
 
@@ -530,7 +506,7 @@ write to that ends up somewhere else:
 share or synced folder itself, once it is mounted:
 
 ```sh
-touch "/Volumes/nas/milly-backups/.milly-backup-target"
+touch /mnt/nas/milly-backups/.milly-backup-target
 ```
 
 It is how the app knows it is writing to the real thing. A NAS or USB disk that is not
@@ -539,7 +515,9 @@ copy written there would be on the same disk as the data while the missed-backup
 was told it was safe. Without the file nothing is copied, nobody is told the backup is
 done, `storage/logs/backup.log` says why, and `make doctor` says so too.
 
-Then `docker compose up -d`, and `make backup` to see the first copy arrive.
+Then `docker compose up -d`, and back up once to see the first copy arrive.
+
+On a laptop:
 
 | Task | Command |
 | --- | --- |
@@ -560,17 +538,32 @@ the scheduler again, which migrates anything newer than the backup. Everything s
 backup was taken is lost, including grocery ticks. To restore from the off-machine copy,
 put the file (and its `.photos.tar`) in the `backups` folder first.
 
-Run `make restore-check` now and then: a backup nobody has restored is a hope, not a
-backup.
+**Putting a backup back on the server**, in `~/docker/mealplanner-milly`. It takes any file
+in `backups/`, a nightly one or one from before a deploy. The same steps as `make restore`,
+by hand; the last one is needed because the server migrates when it is deployed, not when
+it starts:
+
+```sh
+BACKUP=milly-2026-01-11-033000.sql.gz
+docker compose exec app php artisan milly:backup --no-prune          # the database as it is now, just in case
+docker compose exec app php artisan milly:restore-photos "$BACKUP"   # a nightly backup only: the others have no photos
+docker compose stop app scheduler
+docker compose exec db bash /milly/restore.sh "$BACKUP" --yes
+docker compose start app scheduler
+docker compose exec app php artisan migrate --force
+```
+
+Check a backup restores (`make restore-check`, or `restore-check.sh` on the server) now and
+then: a backup nobody has restored is a hope, not a backup.
 
 ### Changing a secret
 
-The secrets live in `.env` and nowhere else: never commit it, and don't paste it into a
-chat.
+The secrets live in `.env` (on the server, in `.env` and `app.env`) and nowhere else:
+never commit them, and don't paste them into a chat.
 
-- **The Slack bot token, the ping URLs:** edit `.env`. They are read on every run, so
-  nothing needs restarting. Settings → Slack → **Check connection** says whether the new
-  token works. (The Slack channel is on the Settings page since MM-31.)
+- **The Slack bot token, the ping URLs:** edit `app.env` on the server and run
+  `docker compose up -d` beside it. Settings → Slack → **Check connection** says whether
+  the new token works. (The Slack channel is on the Settings page since MM-31.)
 - **A database password.** MySQL reads `DB_PASSWORD` and `DB_ROOT_PASSWORD` only when its
   volume is new, so editing `.env` alone locks the app out. Change it in MySQL first; the
   script asks for the new one twice, so it is never in your shell history:
@@ -582,40 +575,31 @@ chat.
 
   then put the same password in `.env` and run `docker compose up -d`. Between the two
   steps the app shows an error page.
-- **`APP_KEY`** (encrypts the browser sessions): `docker compose exec app php artisan
-  key:generate --force`. There is no login, so nobody is signed out of anything.
+- **`APP_KEY`** (encrypts the browser sessions): on the server, put a new one in `app.env`
+  (`docker compose exec app php artisan key:generate --show` prints one) and run
+  `docker compose up -d`. There is no login, so nobody is signed out of anything.
 
 ### After a power cut or a router change
 
-After **a power cut**, once the machine is back:
+After **a power cut**, once the server is back, in `~/docker/mealplanner-milly`:
 
 1. `docker compose ps`: `app`, `db` and `scheduler` all *Up*, `app` *healthy*. If not,
-   `docker compose up -d`. On a Mac, check Docker Desktop started (someone has to be
-   signed in).
-2. Open the plan page from a phone on the home wifi.
-3. `make doctor`. If the newest backup is more than a day old, the scheduler was off;
-   the next run catches up by itself.
+   `docker compose up -d`.
+2. Open the plan page from a phone with Tailscale on.
+3. `docker compose exec app php artisan milly:doctor`. If the newest backup is more than a
+   day old, the scheduler was off; the next run catches up by itself.
 4. If it was off on a post evening, the post goes out as soon as the scheduler is back,
    until the shop's own time (MM-9). The missed-post check may already have alerted; it
    clears when the ping arrives.
 
-After **a new router, or a router reset**, the address reservation is usually gone:
-
-1. Reserve an address for the machine again, and restart the machine (or its network)
-   so it takes it.
-2. If the address changed, set `APP_BIND_ADDRESS` and `APP_URL` to it in `.env` and run
-   `docker compose up -d`. Until then the app does not start at all: Docker cannot
-   publish a port on an address the machine no longer has. The scheduler keeps posting,
-   but the links in the posts lead nowhere.
-3. Check the new router does not forward any port to the machine, and that its guest
-   network, if any, cannot see the home one.
-4. Open the app from each phone and the tablet again; bookmarks and the tablet's
-   full-screen page hold the old address.
-5. `make doctor`.
+After **a new router, or a router reset**, nothing needs changing: the Tailscale address
+stays the same. Check the new router does not forward any port to the server. If the
+server's Tailscale address ever changes (it was removed from the tailnet and added again),
+set `APP_BIND_ADDRESS` in `.env` and `APP_URL` in `app.env`, and run `docker compose up -d`.
 
 ## How it's wired
 
-Three services in [`compose.yaml`](compose.yaml):
+Three services in [`compose.yaml`](compose.yaml), the stack for development:
 
 | Service | Image | What it does |
 | --- | --- | --- |
@@ -626,10 +610,10 @@ Three services in [`compose.yaml`](compose.yaml):
 `app` and `scheduler` reach the database at the hostname **`db`** over the Docker
 network. MySQL's port is deliberately not published to the host: use `make db`.
 
-On a laptop the web port binds to all interfaces. On the machine at home,
-`compose.home.yaml` binds it to the machine's LAN address only (`APP_BIND_ADDRESS`), so
-phones and the kitchen tablet on the home wifi reach it and no other network does. See
-[Running it at home](#running-it-at-home).
+On a laptop the web port binds to all interfaces. The home server runs its own stack,
+[`deploy/docker-compose.yml`](deploy/docker-compose.yml): the same three services from the
+same `Dockerfile`, but its `prod` image, with the code and the built assets baked in, and
+the port on the Tailscale address only. See [Running it at home](#running-it-at-home).
 
 The project directory is bind-mounted into both PHP containers, so an edit on the
 host shows up on the next request. `node_modules` is the exception: it lives in a
@@ -742,8 +726,9 @@ routes/web.php           / redirects to /plan; the six nav pages and five editor
 routes/console.php       Where scheduled work gets declared
 tests/Unit/              No framework, no database. Planning logic goes here
 tests/Feature/           Boots the app and hits MySQL
-compose.yaml             app, db, scheduler
-compose.home.yaml        The machine at home on top of it: LAN-only port, restart always (MM-10)
+compose.yaml             app, db, scheduler, for development
+deploy/                  The home server's stack and its two settings files, as templates (MM-39)
+scripts/deploy.sh        Puts a version on the home server, or goes back to one (MM-39)
 Makefile                 The wrappers listed above
 ```
 

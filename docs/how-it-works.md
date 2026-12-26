@@ -64,6 +64,12 @@ flowchart LR
 
 ```
 
+**On the home server** (MM-39) the same three containers run from `deploy/docker-compose.yml`
+with the Dockerfile's `prod` image: code, dependencies and built assets baked in, Apache on
+8080 published on the Tailscale address only, photos and logs on volumes. Nothing is
+installed or migrated at start; `scripts/deploy.sh` backs up, builds, migrates and seeds.
+The rest of this section is the development stack.
+
 **On boot, the `app` container** (`docker/entrypoint.sh`) does this, in order: copy
 `.env.example` to `.env` if missing → `composer install` → generate `APP_KEY` →
 `npm ci` and `npm run build` if the assets are missing → wait for MySQL → `migrate` →

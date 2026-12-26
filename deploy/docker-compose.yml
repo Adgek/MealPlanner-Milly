@@ -1,0 +1,102 @@
+# Milly on the home server (MM-39). The master copy: it runs from
+# ~/docker/mealplanner-milly/docker-compose.yml, and scripts/deploy.sh does not copy
+# it there, so copy it again after changing it (README, "Deploying").
+#
+# Beside it on the server: .env (this file's ${...} values), app.env (Milly's own
+# settings and secrets) and backups/. The folder's name is the project's name, which is
+# what the volumes are named after.
+
+x-app: &app
+  build:
+    context: ${APP_DIR:?set APP_DIR in .env}
+    args:
+      # Who the app runs as: the server's own user, so it can write to backups/.
+      APP_UID: ${APP_UID:-1000}
+      APP_GID: ${APP_GID:-1000}
+  image: ${COMPOSE_PROJECT_NAME}-app
+  restart: always
+  env_file: app.env
+  environment: &app-environment
+    # The database login is set once, in .env.
+    DB_CONNECTION: mysql
+    DB_HOST: db
+    DB_PORT: 3306
+    DB_DATABASE: ${DB_DATABASE:?set DB_DATABASE in .env}
+    DB_USERNAME: ${DB_USERNAME:?set DB_USERNAME in .env}
+    DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    # No login, so an error page must never show the app's insides, whatever app.env says.
+    APP_ENV: production
+    APP_DEBUG: "false"
+    TZ: ${HOUSEHOLD_TIMEZONE:-America/Toronto}
+    HOUSEHOLD_TIMEZONE: ${HOUSEHOLD_TIMEZONE:-America/Toronto}
+    BACKUP_PATH: /backups
+    BACKUP_COPY_PATH: ${BACKUP_COPY_DIR:+/backups-copy}
+    # What the port is published on, so `milly:doctor` can say.
+    APP_BIND_ADDRESS: ${APP_BIND_ADDRESS}
+    APP_PORT: ${APP_PORT}
+  volumes:
+    # Everything the app writes that has to outlive a deploy: the recipe photos, and the
+    # logs that say why a post or a backup did not happen.
+    - app-storage:/var/www/html/storage/app
+    - app-logs:/var/www/html/storage/logs
+    # The nightly backups, as files on the server beside deploy.sh's own.
+    - ./backups:/backups
+    # And copied here if BACKUP_COPY_DIR names a folder that leaves the machine. Unset,
+    # nothing is copied (BACKUP_COPY_PATH stays empty).
+    - ${BACKUP_COPY_DIR:-./backups}:/backups-copy
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  app:
+    <<: *app
+    ports:
+      # One address only, never 0.0.0.0: there is no login, and ports published by
+      # Docker bypass the server's firewall.
+      - "${APP_BIND_ADDRESS:?set APP_BIND_ADDRESS in .env to the Tailscale address}:${APP_PORT:?set APP_PORT in .env}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/up"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # The plan post, the reminders and the nightly backup (routes/console.php). Not behind
+  # a compose profile, so it cannot be left out by accident.
+  scheduler:
+    <<: *app
+    command: ["bash", "docker/scheduler.sh"]
+    # The image stops with SIGWINCH (for Apache); the loop listens for SIGTERM, and
+    # waits for a post or a dump that is under way.
+    stop_signal: SIGTERM
+    stop_grace_period: 2m
+
+  db:
+    image: mysql:8.4
+    restart: always
+    environment:
+      TZ: ${HOUSEHOLD_TIMEZONE:-America/Toronto}
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in .env}
+    volumes:
+      # Not `db-data`: that name is the MySQL 8.0 volume from before MM-39, and 8.4
+      # would upgrade it in place, which cannot be undone.
+      - mysql84-data:/var/lib/mysql
+      # For restore-check.sh and restore.sh, which run here as root.
+      - ./backups:/backups:ro
+      - ${APP_DIR}/docker/mysql/scripts:/milly:ro
+    healthcheck:
+      # MYSQL_PWD, not -p, so the password is not in `ps`. Over TCP on purpose: MySQL's
+      # temporary first-boot server only listens on the socket.
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysql -h 127.0.0.1 -uroot -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  app-storage:
+  app-logs:
+  mysql84-data:

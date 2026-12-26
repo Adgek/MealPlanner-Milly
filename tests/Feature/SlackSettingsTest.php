@@ -69,7 +69,8 @@ it('says there is no token, the line to add to .env, and asks Slack nothing', fu
         ->assertSet('slackStatus.state', SlackConnection::NOT_SET_UP)
         ->assertSee('Slack is not set up: there is no bot token in .env.')
         ->assertSee('SLACK_BOT_USER_OAUTH_TOKEN=xoxb-…')
-        ->assertSee('nothing needs restarting')
+        ->assertSee('app.env')
+        ->assertSee('docker compose up -d')
         ->call('checkSlack')
         ->assertSet('slackStatus.state', SlackConnection::NOT_SET_UP);
 

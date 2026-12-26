@@ -561,7 +561,7 @@ flowchart LR
 | `/dashboard` | The kitchen tablet: badges for the next shop, prep block and freezer; tonight's photo card; today's and tomorrow's jobs as tiles (shop, prep and thaws, the prep block and its projects, MM-12); the week as a photo strip; refreshes itself (MM-14, MM-36) |
 | Slack | The plan and the list, the evening before each shop (MM-9); the prep to start each morning, the shop and prep block reminders, and tonight's dinner each afternoon, with the low freezer meals on the prep block one (MM-13) |
 | The scheduler | Running `milly:post-plan` every minute (MM-9), which also pings the missed-post check, `milly:remind` every minute (MM-13), and `milly:backup --if-due` (MM-10) |
-| The machine at home | `compose.home.yaml`: the port on the LAN address only, `restart: always`; `make doctor` says what is left to set up (MM-10) |
+| The machine at home | `deploy/docker-compose.yml`, put there by `scripts/deploy.sh`: a production image, the port on the Tailscale address only, `restart: always`, photos and logs on volumes, a backup before each deploy, and going back with `scripts/deploy.sh <sha>` (MM-39); `milly:doctor` says what is left to set up (MM-10) |
 
 ## The gaps
 

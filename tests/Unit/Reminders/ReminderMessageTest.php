@@ -7,6 +7,7 @@ use App\Reminders\AheadOfDinner;
 use App\Reminders\AheadTask;
 use App\Reminders\ReminderMessage;
 use App\Review\NightCard;
+use App\Slack\PlanPostMessage;
 use Carbon\CarbonImmutable;
 
 /*
@@ -275,4 +276,14 @@ it('says an empty prep block is free, and why', function () {
         ->toBe("Prep block now, 8:00–9:00 pm\nNothing is on it: no kitchen project is due.")
         ->and(ReminderMessage::prepBlock($start, $end, [], aDate('2026-01-11'), [], REMINDER_LINK))
         ->toBe("Prep block now, 8:00–9:00 pm\nNothing is on it: the Sun 11 Jan shop that buys for it has no plan.");
+});
+
+it('says the link opens with Tailscale on when the plan is on the tailnet (decided after MM-10)', function () {
+    $short = ReminderMessage::short("Tonight: Chili\nmore", 'http://100.70.28.100:8011/plan');
+    $none = ReminderMessage::dinner(CarbonImmutable::parse('2026-01-12'), null, 'http://100.70.28.100:8011/plan');
+
+    expect($short)->toEndWith(PlanPostMessage::TAILNET)
+        ->and($none)->toEndWith(PlanPostMessage::TAILNET)
+        ->and(ReminderMessage::short("Tonight: Chili\nmore", 'http://192.168.1.50:8000/plan'))
+        ->toEndWith(PlanPostMessage::HOME_WIFI);
 });

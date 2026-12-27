@@ -332,7 +332,8 @@ final class PlanPost
      * once it is set there and never a host written into the code.
      *
      * It is a LAN address, so it opens on home wifi and not on mobile data
-     * (docs/decisions.md, row 3).
+     * (docs/decisions.md, row 3), or a Tailscale address, so it opens on devices on
+     * the household's tailnet (chosen after MM-10).
      */
     public function planUrl(): string
     {

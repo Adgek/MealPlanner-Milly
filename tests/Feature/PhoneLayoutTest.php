@@ -6,6 +6,7 @@ use App\Models\FreezerItem;
 use App\Models\KidBackupFood;
 use App\Models\KitchenProject;
 use App\Models\Recipe;
+use App\Planning\MealPlanner;
 use App\Settings\HouseholdSettings;
 use Livewire\Livewire;
 
@@ -82,6 +83,9 @@ it('makes every field full width and big enough not to zoom the page', function 
             // A checkbox is sized on its own (`size-5`) and sits inside a
             // 44px label, which is the tap target.
             && ! str_contains($tag, 'type="checkbox"')
+            // A file input is hidden (`sr-only`) and opened by a 44px button: the
+            // recipe photo (MM-35), checked below.
+            && ! str_contains($tag, 'type="file"')
             && ! str_contains($tag, 'type="hidden"'),
     );
 
@@ -94,18 +98,50 @@ it('makes every field full width and big enough not to zoom the page', function 
     }
 })->with('screens with fields');
 
+it('opens the hidden photo input from a thumb-sized button', function () {
+    $html = $this->get(theScreenAt('recipes.edit'))->assertOk()->getContent();
+
+    // The input itself is hidden; the button is what a thumb hits (MM-35).
+    expect($html)->toMatch('/<input\s+id="photoUpload"\s+x-ref="photoInput"\s+type="file"[^>]*class="sr-only"/')
+        ->and(array_values(array_filter(controlsOn($html), fn (string $tag) => str_contains($tag, '$refs.photoInput.click()'))))
+        ->toHaveCount(1)
+        ->each->toContain('min-h-11');
+});
+
 it('keeps a checkbox’s label as the tap target', function () {
     $html = $this->get(theScreenAt('recipes.edit'))->assertOk()->getContent();
 
     expect($html)->toContain('class="flex min-h-11 items-center gap-3"');
 });
 
+it('keeps an ingredient\'s bulk mark and its fridge life thumb-sized', function () {
+    // The mark and the fridge-life box only render on a row named like one of
+    // the recipe's packs, which the generic screens above do not have (MM-28).
+    $recipe = Recipe::factory()->create();
+    $recipe->ingredients()->create(['name' => 'Ground beef', 'quantity' => 1, 'unit' => 'lb', 'pantry_basic' => false]);
+    $recipe->bulkIngredients()->attach(BulkIngredient::factory()->create(['name' => 'Ground beef']));
+
+    $html = $this->get(route('recipes.edit', $recipe))->assertOk()->getContent();
+    $controls = controlsOn($html);
+
+    $mark = array_values(array_filter($controls, fn (string $tag) => str_contains($tag, 'ingredients.0.bulk_pack')));
+    $fridgeLife = array_values(array_filter($controls, fn (string $tag) => str_contains($tag, 'ingredients.0.fridge_life_days')));
+
+    expect($mark)->toHaveCount(1)
+        ->and($mark[0])->toContain('checked')
+        ->and($fridgeLife)->toHaveCount(1)
+        ->and($fridgeLife[0])->toContain('w-full')->toContain('text-base')->toContain('min-h-11')
+        // The box's label wraps it, so the whole line is the tap target.
+        ->and($html)->toContain('<label for="ingredients-0-bulk_pack" class="flex min-h-11 items-center gap-3">');
+});
+
 it('keeps the save button reachable from anywhere in a long form', function (string $path) {
     // Sticky at the bottom on a phone, so a long recipe never has to be
-    // scrolled to the end to be saved.
+    // scrolled to the end to be saved: just above the tab bar (MM-34), which
+    // would otherwise cover it.
     $html = $this->get(theScreenAt($path))->assertOk()->getContent();
 
-    expect($html)->toContain('sticky bottom-0');
+    expect($html)->toContain('sticky bottom-tab-bar');
 })->with([
     'recipes.new',
     'recipes.bulk-ingredients',
@@ -147,6 +183,70 @@ it('keeps the walk round the store thumb-sized, rows and suggestions alike', fun
 
 /*
 |--------------------------------------------------------------------------
+| The phone shell (MM-34)
+|--------------------------------------------------------------------------
+|
+| On a phone the pages are a tab bar along the bottom, not a row of links
+| that wraps onto two lines: five tabs, each an icon and a name, every one a
+| thumb-sized target. The Dashboard is the kitchen tablet's page, so it is a
+| link on a wide screen only.
+|
+*/
+
+/**
+ * The main navigation on a page, as HTML.
+ */
+function theMainNavOn(string $html): string
+{
+    preg_match('/<nav\s[^>]*aria-label="Main"[\s\S]*?<\/nav>/', $html, $matches);
+
+    return $matches[0] ?? '';
+}
+
+it('puts the pages in a tab bar along the bottom of a phone', function (string $path) {
+    $nav = theMainNavOn($this->get($path)->assertOk()->getContent());
+
+    preg_match('/<nav\s[^>]*>/', $nav, $opening);
+
+    // Fixed to the bottom on a phone, back in the app bar from `sm`.
+    expect($opening[0])->toContain('fixed')->toContain('bottom-0')->toContain('grid-cols-5')->toContain('sm:static');
+
+    preg_match_all('/<a\s[^>]*>/', $nav, $links);
+
+    expect($links[0])->toHaveCount(6);
+
+    foreach ($links[0] as $link) {
+        expect($link)->toContain('min-h-11');
+    }
+
+    foreach (['calendar-week', 'book-open-variant', 'fridge-outline', 'human-child', 'cog-outline'] as $icon) {
+        expect($nav)->toContain('mdi-'.$icon);
+    }
+})->with(['/plan', '/recipes', '/settings']);
+
+it('keeps the dashboard out of the phone’s tab bar', function () {
+    $nav = theMainNavOn($this->get('/plan')->getContent());
+
+    preg_match('/<a\s[^>]*href="[^"]*\/dashboard"[^>]*>/', $nav, $dashboard);
+
+    expect($dashboard[0])->toContain('hidden sm:flex')->not->toContain('wire:navigate');
+});
+
+it('leaves room under every page for the tab bar', function () {
+    expect($this->get('/kid-foods')->getContent())->toContain('pb-tab-bar sm:pb-0');
+});
+
+it('says the page’s own title in the app bar', function () {
+    // The heading's title, not the #[Title]: an editor says what it is editing.
+    $html = $this->get(route('recipes.edit', Recipe::query()->firstOrFail()))->getContent();
+
+    preg_match('/<p[^>]*truncate text-2xl[^>]*>\s*([^<]+?)\s*<\/p>/', $html, $title);
+
+    expect(html_entity_decode($title[1] ?? '', ENT_QUOTES))->toBe('Edit '.Recipe::query()->firstOrFail()->name);
+});
+
+/*
+|--------------------------------------------------------------------------
 | The plan page (MM-8)
 |--------------------------------------------------------------------------
 |
@@ -183,8 +283,9 @@ it('gives every control on the plan page a thumb-sized tap target', function () 
 
     expect($buttons)->not->toBeEmpty();
 
+    // 44px, or 48px for a night's own row of buttons (MM-37).
     foreach ($buttons as $button) {
-        expect($button)->toContain('min-h-11');
+        expect($button)->toMatch('/\bmin-h-1[12]\b/');
     }
 });
 
@@ -193,6 +294,9 @@ it('makes every field on the plan page full width and big enough not to zoom', f
         controlsOn(thePlanPage()),
         fn (string $tag) => ! str_starts_with(strtolower($tag), '<button')
             && ! str_contains($tag, 'type="checkbox"')
+            // A file input is hidden (`sr-only`) and opened by a 44px button: the
+            // recipe photo (MM-35), checked below.
+            && ! str_contains($tag, 'type="file"')
             && ! str_contains($tag, 'type="hidden"'),
     );
 
@@ -204,8 +308,8 @@ it('makes every field on the plan page full width and big enough not to zoom', f
 });
 
 it('makes the whole line the tap target for a grocery checkbox', function () {
-    // At the fridge, one-handed: the box itself is 24px, and the label around it
-    // is the 44px target.
+    // At the fridge, one-handed: the box itself is 28px, and the row around it
+    // is the 56px target (MM-37).
     $html = thePlanPage();
 
     $checkboxes = array_filter(
@@ -213,7 +317,7 @@ it('makes the whole line the tap target for a grocery checkbox', function () {
         fn (string $tag) => str_contains($tag, 'type="checkbox"'),
     );
 
-    preg_match_all('/<label[^>]*min-h-11[^>]*>\s*<input[^>]*type="checkbox"/', $html, $wrapped);
+    preg_match_all('/<label[^>]*min-h-14[^>]*>\s*<input[^>]*type="checkbox"/', $html, $wrapped);
 
     expect($checkboxes)->not->toBeEmpty()
         ->and(count($wrapped[0]))->toBe(count($checkboxes));
@@ -229,16 +333,45 @@ function theFirstNightCardOn(string $html): string
     return $matches[0] ?? '';
 }
 
-it('keeps the re-roll out of mis-tap range of the controls beside it', function () {
-    // Re-roll is the one control that changes what is for dinner, and it has no
-    // undo. On a phone the buttons stack, so it sits last with real space above
-    // it: a thumb that misses Lock or “change this night” lands on nothing.
+it('gives a night one row of three labelled buttons, with the re-roll at the far end', function () {
+    // MM-37, the household's choice in MM-30: Lock · Change · Re-roll side by side,
+    // each a 48px cell of a three-column row, rather than three stacked pills.
+    // Re-roll is the one control that changes what is for dinner with no undo, so
+    // it is last, as far from Lock as the row allows.
     $card = theFirstNightCardOn(thePlanPage(withANightOpen: false));
 
-    expect($card)->toContain('Re-roll')->toContain('space-y-4')
-        ->and(strpos($card, 'Re-roll'))
-        ->toBeGreaterThan(strpos($card, 'Lock'))
-        ->toBeGreaterThan(strpos($card, 'Change this night'));
+    preg_match('/<div[^>]*data-testid="night-actions"[\s\S]*?<\/div>/', $card, $row);
+    preg_match_all('/<button\b[^>]*>/', $row[0] ?? '', $buttons);
+
+    expect($row[0] ?? '')->toContain('grid-cols-3')
+        ->and($buttons[0])->toHaveCount(3)
+        ->and(strpos($row[0], 'Re-roll'))
+        ->toBeGreaterThan(strpos($row[0], 'Change'))
+        ->toBeGreaterThan(strpos($row[0], 'Lock'));
+
+    foreach ($buttons[0] as $button) {
+        expect($button)->toContain('min-h-12');
+    }
+
+    foreach (['mdi-lock-open-variant-outline', 'mdi-swap-horizontal', 'mdi-dice-5-outline'] as $icon) {
+        expect($row[0])->toContain($icon);
+    }
+});
+
+it('greys out the re-roll on a locked night instead of offering it', function () {
+    theWeekIs();
+
+    $plan = aPlannedWindowOf(Recipe::query()->firstOrFail());
+    $night = $plan->refresh()->nights[0];
+    (new MealPlanner)->lockNight($night);
+
+    $card = theFirstNightCardOn(Livewire::test(Plan::class)->html());
+
+    // The button whose words are Re-roll, without running on into the next one.
+    preg_match('/<button\b([^>]*)>(?:(?!<\/button>)[\s\S])*?Re-roll/', $card, $reroll);
+
+    expect($reroll[1] ?? '')->toContain('disabled')->not->toContain('wire:click')
+        ->and($card)->toContain('unlock('.$night->id.')')->toContain('Locked');
 });
 
 it('keeps the list a thumb away from anywhere on the plan page', function () {
@@ -246,7 +379,7 @@ it('keeps the list a thumb away from anywhere on the plan page', function () {
     // what the sticky bar carries is the way back to the list, and how much of it
     // is crossed off.
     expect(thePlanPage(withANightOpen: false))
-        ->toContain('sticky bottom-0')
+        ->toContain('sticky bottom-tab-bar')
         ->toContain('href="#grocery-list"')
         ->toContain('crossed off');
 });

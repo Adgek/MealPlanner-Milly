@@ -34,12 +34,12 @@ no-break space, or that holds a tab or a newline, is refused.
 | `effort_tier` | yes, unless waiting | How much cooking it is: `"15_min_chaos"`, `"30_min_workhorse"` or `"60_min_project"`. |
 | `kid_off_ramp` | no | How to adapt it for the kids, at most 1000 characters. |
 | `waiting_on_household` | no | A list of fields only the household can answer: any of `"cookable_by"`, `"effort_tier"`, `"kid_off_ramp"`. |
-| `bulk_packs` | no | A list of bulk-pack names this recipe draws on, e.g. `["Ground beef"]`. |
+| `bulk_packs` | no | A list of bulk-pack names this recipe draws on that no ingredient row is named like, e.g. `["Ground beef"]` for a recipe whose row is "Lean ground beef". Usually `[]`: mark the row with `"bulk_pack": true` instead (below). |
 | `ingredients` | yes, at least one | A list of ingredient objects (below), at most 80. |
 | `prep_steps` | no | A list of prep-step objects (below), at most 20, in order. |
 
-**An ingredient** has these keys. All of them must be present; `amount`, `unit` and
-`store_section` may be `null`.
+**An ingredient** has these keys. All but the two marked optional must be present;
+`amount`, `unit` and `store_section` may be `null`.
 
 | Key | What it holds |
 |---|---|
@@ -49,6 +49,7 @@ no-break space, or that holds a tab or a newline, is refused.
 | `store_section` | The aisle, e.g. `"Produce"`. At most 60 characters, or `null` if unsure. |
 | `pantry_basic` | `true` for something the household probably already has (salt, oil, rice, spices); it is listed under "Check you have" instead of on the shopping list. Otherwise `false`. |
 | `amount_guessed` | Optional. `true` when the amount is a guess, e.g. a video that never says how much. Only allowed when there is an amount. |
+| `bulk_pack` | Optional. `true` when this row is a bulk pack: bought in a family pack and split between two dinners. The pack is named like the row. `false` or left out otherwise. |
 
 **A prep step** is something that has to happen *before* the night's cooking: soaking,
 marinating, thawing, an overnight dough. The app keeps no cooking method, so don't
@@ -92,12 +93,19 @@ household's shop. The app starts with `Produce`, `Meat`, `Dairy`, `Pantry` and
 section matches one the household already uses, ignoring case, and takes that
 spelling. So `"produce"` lands under `Produce`.
 
-**Bulk packs (`bulk_packs`)** are shared ingredients bought in bulk and split between
-two dinners, so the planner can pair them ("use half, keep the rest raw for Tuesday").
-List the pack by name, and name the matching ingredient row the same way, e.g.
-`"Ground beef"` in both places. Then the grocery list labels that line with both
-nights. On upload a name matches an existing pack, ignoring case. A new name creates a
-pack that keeps as long as the Settings default says.
+**Bulk packs** are shared ingredients bought in bulk and split between two dinners,
+so the planner can pair them ("use half, keep the rest raw for Tuesday"). Mark the
+ingredient row with `"bulk_pack": true`: the pack is named like the row, the way the
+recipe editor's "Bulk pack" box on a row works. Then the grocery list labels that
+line with both nights. Two rows of one name (in two units) are one pack.
+
+`bulk_packs` is for the rare pack no row is named like. The recipe's packs are the
+marked rows and `bulk_packs` together, each pack once, so a row that is both marked
+and listed is one pack. Files written before `bulk_pack` existed list their packs in
+`bulk_packs`, and still upload as they did.
+
+On upload a pack's name matches an existing pack, ignoring case and accents. A new
+name creates a pack that keeps as long as the Settings default says.
 
 ## Things the household must answer, and guesses
 
@@ -118,7 +126,8 @@ can't express:
 - the same ingredient in the same unit twice on one recipe, ignoring case. Put the
   whole amount on one row. Two different units, like `2 clove` and `1 tbsp` of
   garlic, are fine;
-- the same bulk pack named twice, ignoring case and accents;
+- the same bulk pack named twice in `bulk_packs`, ignoring case and accents (a
+  marked row that `bulk_packs` also lists is fine: it is one pack);
 - a new bulk pack when the household already keeps 60, which is the most the Bulk
   ingredients page allows.
 
@@ -168,9 +177,9 @@ This is [`docs/examples/recipe.json`](examples/recipe.json), and it uploads as i
     "effort_tier": "30_min_workhorse",
     "kid_off_ramp": "Take some chicken out before the peppers go in; plain chicken, cheese and a warm tortilla.",
     "waiting_on_household": [],
-    "bulk_packs": ["Chicken thighs"],
+    "bulk_packs": [],
     "ingredients": [
-        { "name": "Chicken thighs", "amount": 1.5, "unit": "lb", "store_section": "Meat", "pantry_basic": false },
+        { "name": "Chicken thighs", "amount": 1.5, "unit": "lb", "store_section": "Meat", "pantry_basic": false, "bulk_pack": true },
         { "name": "Bell pepper", "amount": 3, "unit": "count", "store_section": "Produce", "pantry_basic": false },
         { "name": "Onion", "amount": 1, "unit": "count", "store_section": "Produce", "pantry_basic": false },
         { "name": "Lime", "amount": 2, "unit": "count", "store_section": "Produce", "pantry_basic": false },
@@ -273,17 +282,20 @@ bulk-packs.md lists the bulk packs we keep. Rules:
      those. A video's amounts are not guesses when the cook says them out loud or
      the written recipe it links to gives them. When nobody says how much (common in
      videos), give your best guess and mark it. Never present a guess as fact.
+   - "bulk_pack": true only on the row of a pack we keep (rule 7). Leave it out on
+     every other row.
    - "pantry_basic": true for things a home kitchen usually has: salt, pepper,
      oils, vinegar, dried spices, flour, sugar, rice, dried pasta, stock, soy sauce,
      butter. Otherwise false. ingredient-names.md says it for each name.
    - "store_section": one of Produce, Meat, Seafood, Dairy, Bakery, Frozen, Pantry
      (cans, jars, sauces, oils, spices, stock), Dry goods (rice, pasta, flour, grains,
      dried beans), or null if unsure.
-7. "bulk_packs": only the packs we already keep, listed in bulk-packs.md (or that
-   we name to you), and only when the recipe uses that ingredient. Write the pack's
-   name exactly as listed, and name the ingredient row the same ("Ground beef" in
-   both). Never start a new pack, even for a main protein: two recipes sharing an
-   ingredient is a coincidence, not a pack. If no pack matches, [].
+7. Bulk packs: only the packs we already keep, listed in bulk-packs.md (or that we
+   name to you), and only when the recipe uses that ingredient. Mark that
+   ingredient's row with "bulk_pack": true and name the row exactly as the pack is
+   listed ("Ground beef"); the pack is named like its row. Leave "bulk_pack" out on
+   every other row, and "bulk_packs" as []. Never start a new pack, even for a main
+   protein: two recipes sharing an ingredient is a coincidence, not a pack.
 8. "prep_steps": only what must start BEFORE the night's cooking: soaking beans,
    marinating for more than 30 minutes, thawing, an overnight rise. "description"
    says what to do ("Soak the beans"); "hours_ahead" is a whole number of hours
@@ -317,8 +329,8 @@ bulk-packs.md lists the bulk packs we keep. Rules:
   value, moves the format to `milly-recipe/2`, and the app should go on reading
   `/1` files. So `/1` names a family of schemas that only ever grow: a file valid
   against an older `/1` schema is valid against every newer one.
-- **A bulk mark per ingredient row (MM-28)** would be one such addition: an optional
-  `"bulk_pack": true` on an ingredient object, meaning "this row is a bulk pack named
-  like the row". `bulk_packs` at recipe level stays valid, and the recipe's packs are
-  the two together. The app and the agent's copy learn it in the same commit. See
-  `docs/decisions.md`, "What MM-29 added".
+- **The bulk mark per ingredient row (MM-28)** was the first such addition: the
+  optional `"bulk_pack": true` on an ingredient object, meaning "this row is a bulk
+  pack named like the row". `bulk_packs` at recipe level stays valid, and the
+  recipe's packs are the two together. The format stayed `milly-recipe/1`. See
+  `docs/decisions.md`, "What MM-28 added".

@@ -27,7 +27,10 @@ trait EditsIngredients
      * `quantity_guessed` marks an amount a recipe file guessed (MM-29); it is
      * shown, and cleared by saving.
      *
-     * @var array<int, array{name: string, quantity: string, unit: string, store_section: string, pantry_basic: bool, quantity_guessed?: bool}>
+     * `bulk_pack` and the `fridge_life_*` keys are the recipe editor's bulk mark
+     * (MM-28, RecipeEditor). A kitchen project has no packs, so they stay off.
+     *
+     * @var array<int, array{name: string, quantity: string, unit: string, store_section: string, pantry_basic: bool, quantity_guessed?: bool, bulk_pack?: bool, fridge_life_days?: string, fridge_life_was?: string|null, fridge_life_for?: string}>
      */
     public array $ingredients = [];
 
@@ -164,11 +167,19 @@ trait EditsIngredients
                 // Kept through a refused save so the mark stays on screen; never
                 // written back, since saving is the check (MM-29).
                 'quantity_guessed' => (bool) ($row['quantity_guessed'] ?? false),
+                // The bulk mark (MM-28). Only the recipe editor shows or saves it.
+                'bulk_pack' => (bool) ($row['bulk_pack'] ?? false),
+                'fridge_life_days' => trim((string) ($row['fridge_life_days'] ?? '')),
+                'fridge_life_was' => isset($row['fridge_life_was']) ? (string) $row['fridge_life_was'] : null,
+                'fridge_life_for' => (string) ($row['fridge_life_for'] ?? ''),
             ], $this->ingredients),
+            // A row marked as a bulk pack is something the household did, even
+            // with no name yet: kept, so the save can ask for the name.
             fn (array $row): bool => $row['name'] !== ''
                 || $row['quantity'] !== ''
                 || $row['unit'] !== ''
-                || $row['store_section'] !== '',
+                || $row['store_section'] !== ''
+                || $row['bulk_pack'],
         ));
     }
 

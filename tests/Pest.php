@@ -508,3 +508,54 @@ function thePostRecordFor(string $shoppingDate): ?ShoppingDayPost
 {
     return ShoppingDayPost::forShop(CarbonImmutable::parse($shoppingDate));
 }
+
+/**
+ * A photo made here, never one from the web (MM-35): a picture of the given size,
+ * red in its top-left quarter and green elsewhere, so a test can tell which way up
+ * it came out. Optionally with an EXIF orientation, as a phone writes it.
+ */
+function aPhoto(int $width = 800, int $height = 600, string $format = 'jpeg', ?int $orientation = null): string
+{
+    $image = imagecreatetruecolor($width, $height);
+    imagefill($image, 0, 0, (int) imagecolorallocate($image, 40, 160, 60));
+    imagefilledrectangle($image, 0, 0, intdiv($width, 2) - 1, intdiv($height, 2) - 1, (int) imagecolorallocate($image, 220, 30, 30));
+
+    ob_start();
+    match ($format) {
+        'png' => imagepng($image),
+        'gif' => imagegif($image),
+        'webp' => imagewebp($image),
+        default => imagejpeg($image, null, 90),
+    };
+    $bytes = (string) ob_get_clean();
+
+    if ($orientation === null) {
+        return $bytes;
+    }
+
+    // An APP1 "Exif" segment holding one tag, Orientation (0x0112), in big-endian TIFF.
+    $tiff = 'MM'.pack('n', 42).pack('N', 8)
+        .pack('n', 1).pack('nnN', 0x0112, 3, 1).pack('n', $orientation)."\0\0"
+        .pack('N', 0);
+    $segment = "Exif\0\0".$tiff;
+
+    return "\xFF\xD8\xFF\xE1".pack('n', strlen($segment) + 2).$segment.substr($bytes, 2);
+}
+
+/**
+ * What colour a picture is near one of its corners: "red", "green" or "other".
+ */
+function cornerColourOf(string $bytes, string $corner = 'top-left'): string
+{
+    $image = imagecreatefromstring($bytes);
+    $x = str_ends_with($corner, 'left') ? 3 : imagesx($image) - 4;
+    $y = str_starts_with($corner, 'top') ? 3 : imagesy($image) - 4;
+    $rgb = imagecolorat($image, $x, $y);
+    [$red, $green] = [($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF];
+
+    return match (true) {
+        $red > 150 && $green < 100 => 'red',
+        $green > 120 && $red < 100 => 'green',
+        default => 'other',
+    };
+}

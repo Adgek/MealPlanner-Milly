@@ -132,7 +132,8 @@ it('shows the new recipe on the list after the upload', function () {
 });
 
 it('matches bulk packs and store sections to the ones already kept, ignoring case', function () {
-    $beef = BulkIngredient::factory()->create(['name' => 'Ground beef', 'fridge_life_days' => 2]);
+    // The file marks its "Ground beef" row (MM-28).
+    $beef = BulkIngredient::factory()->create(['name' => 'ground BEEF', 'fridge_life_days' => 2]);
     Recipe::factory()->create()->ingredients()->create(['name' => 'Carrots', 'store_section' => 'Produce', 'pantry_basic' => false]);
 
     uploading(exampleFile('recipe-from-a-video.json'));
@@ -263,9 +264,68 @@ it('refuses a new pack past the most the household can keep, and writes nothing'
     $before = vaultCounts();
 
     uploading(exampleFile())
-        ->assertSee('bulk_packs[0]: "Chicken thighs" would be a new pack, and the household already keeps 60');
+        ->assertSee('ingredients[0].bulk_pack (Chicken thighs): "Chicken thighs" would be a new pack, and the household already keeps 60');
 
     expect(vaultCounts())->toBe($before);
+
+    uploading(exampleWith(function ($f) {
+        $f['ingredients'][0]['bulk_pack'] = false;
+
+        return [...$f, 'bulk_packs' => ['Chicken thighs']];
+    }))->assertSee('bulk_packs[0]: "Chicken thighs" would be a new pack, and the household already keeps 60');
+
+    expect(vaultCounts())->toBe($before);
+});
+
+/*
+|--------------------------------------------------------------------------
+| A bulk mark on a row (MM-28)
+|--------------------------------------------------------------------------
+*/
+
+it('makes a pack from a row marked bulk, which the editor then shows marked', function () {
+    uploading(exampleFile())->assertHasNoErrors();
+
+    $recipe = Recipe::query()->where('name', 'Chicken Fajitas')->firstOrFail();
+    $pack = BulkIngredient::query()->sole();
+
+    expect($pack->name)->toBe('Chicken thighs')
+        ->and($pack->fridge_life_days)->toBeNull()
+        ->and($recipe->bulkIngredients->modelKeys())->toBe([$pack->id]);
+
+    // The same mark, in the editor: the row, not a tick.
+    Livewire::test(RecipeEditor::class, ['recipe' => $recipe])
+        ->assertSet('ingredients.0.name', 'Chicken thighs')
+        ->assertSet('ingredients.0.bulk_pack', true)
+        ->assertSet('bulkIngredientIds', []);
+});
+
+it('still takes the packs a file lists in bulk_packs, together with its marked rows', function () {
+    $beef = BulkIngredient::factory()->create(['name' => 'Ground beef']);
+
+    uploading(exampleWith(fn ($f) => [...$f, 'bulk_packs' => ['ground beef', 'chicken THIGHS']]))->assertHasNoErrors();
+
+    $recipe = Recipe::query()->where('name', 'Chicken Fajitas')->firstOrFail();
+
+    // "chicken THIGHS" in the list and the marked row are one new pack, spelled
+    // as the list spells it; "ground beef" is the pack already kept.
+    expect(BulkIngredient::query()->count())->toBe(2)
+        ->and($recipe->bulkIngredients->pluck('name')->sort()->values()->all())->toBe(['Ground beef', 'chicken THIGHS'])
+        ->and($recipe->bulkIngredients->modelKeys())->toContain($beef->id);
+});
+
+it('shares one pack between a file and a recipe typed in the editor', function () {
+    Livewire::test(RecipeEditor::class)
+        ->set('name', 'Chicken Shawarma')
+        ->set('ingredients', [['name' => 'Chicken thighs', 'quantity' => '2', 'unit' => 'lb', 'store_section' => 'Meat', 'pantry_basic' => false]])
+        ->set('ingredients.0.bulk_pack', true)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    uploading(exampleFile())->assertHasNoErrors();
+
+    expect(BulkIngredient::query()->count())->toBe(1)
+        ->and(DB::table('bulk_ingredient_recipe')->count())->toBe(2);
 });
 
 /*

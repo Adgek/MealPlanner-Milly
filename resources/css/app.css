@@ -1,9 +1,105 @@
+/*
+ * Milly's theme (MM-34): the "Smart home tiles" direction the household chose in
+ * MM-30. docs/design.md is the source for every value below and says how each one
+ * is used; this file only carries them.
+ *
+ * Views use the names (bg-card, text-ink-soft, bg-prep/15), never a hex value. The
+ * shared components in resources/views/components carry the day/evening pairs, so a
+ * page rarely writes a `dark:` class itself.
+ *
+ * Day and evening follow the device's own dark mode (prefers-color-scheme), which is
+ * Tailwind's default `dark:` variant: no toggle, no setting (docs/design.md, "Day and
+ * evening").
+ *
+ * The font and the icons are npm packages bundled by Vite into public/build, so the
+ * tablet never asks the internet for either.
+ */
+@import '@fontsource-variable/figtree';
+@import '@mdi/font/css/materialdesignicons.css';
 @import 'tailwindcss';
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans: 'Figtree Variable', 'Figtree', ui-sans-serif, system-ui, sans-serif;
+
+    /* Surfaces and text: neutral, so colour can mean something. */
+    --color-page: #f2f4f7;
+    --color-card: #ffffff;
+    --color-line: #e3e6ea;
+    --color-ink: #141a21;
+    --color-ink-soft: #5d6773;
+
+    /* The brand: the logo, links, the primary button, focus rings, the current tab. */
+    --color-primary: #2f855a; /* basil */
+    --color-primary-deep: #276749; /* basil text on white, pressed buttons */
+
+    /* What each colour means. */
+    --color-dinner: #f4511e; /* tonight, a dish, effort tier "project" */
+    --color-shop: #1e88e5; /* shopping, the list */
+    --color-prep: #fb8c00; /* prep ahead, soaks, the prep block, a raw split */
+    --color-thaw: #00acc1; /* the freezer stash, thaws */
+    --color-kids: #fbc02d; /* kid off-ramps, kid foods */
+    --color-done: #43a047; /* done, locked, crossed off */
+    --color-warn: #e53935; /* nothing fits, a failure, remove */
+    --color-me: #5c6bc0; /* the cooks: the roles, not the names */
+    --color-partner: #ec407a;
+    --color-together: #26a69a;
+
+    /*
+     * Words in a colour (MM-34 review). The meaning colours above are for icons, dots,
+     * fills and tints; as text most of them fall short of 4.5:1. Only three meanings
+     * are ever written in colour, and they use these, each at least 4.5:1 on card
+     * and page: primary-deep (above) for links and the current tab, warn-deep for an
+     * error or a remove, done-deep for "done". Every other meaning keeps its words in
+     * ink and colours only the icon, and words on a tint (a chip, a notice) are ink
+     * whatever the meaning. docs/design.md, "Words in colour", has the measured ratios.
+     */
+    --color-warn-deep: #c62828;
+    --color-done-deep: #2e7d32;
+
+    /* Evening surfaces. The colours above stay the same. */
+    --color-night-page: #111418;
+    --color-night-card: #1c2026;
+    --color-night-line: #2b313a;
+    --color-night-ink: #e8ecf1;
+    --color-night-soft: #9aa5b1;
+
+    /* The same three words in the evening: lighter, to read on the dark surfaces. */
+    --color-night-primary: #48bb78;
+    --color-night-warn: #f47c7c;
+    --color-night-done: #66bb6a;
+
+    --radius-tile: 0.875rem;
+
+    /*
+     * The phone's bottom tab bar (MM-34): its height, plus the strip a phone with no
+     * home button keeps clear at the bottom. Sticky bars sit on top of it with
+     * `bottom-tab-bar`, and the page leaves room for it with `pb-tab-bar`.
+     */
+    --spacing-tab-bar: calc(4rem + env(safe-area-inset-bottom, 0px));
+}
+
+@layer base {
+    /* Form controls, scrollbars and the date and time pickers follow the device too. */
+    :root {
+        color-scheme: light dark;
+    }
+
+    /*
+     * The layout asks for the whole screen (viewport-fit=cover, for the tab bar), so
+     * a phone on its side keeps the page clear of the notch itself. Fixed elements
+     * (the tab bar) pad themselves.
+     */
+    body {
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
+    }
+
+    /* A link or button that is tapped shows its own pressed state, not a grey flash. */
+    a,
+    button {
+        -webkit-tap-highlight-color: transparent;
+    }
 }

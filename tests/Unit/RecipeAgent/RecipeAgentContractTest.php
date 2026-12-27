@@ -251,14 +251,18 @@ it('uses the shared ingredient names in its samples', function (string $path) {
     }
 })->with(fn () => array_combine(array_map('basename', agentExamples()), agentExamples()));
 
-it('tags only the bulk packs the household keeps, named like their rows', function (string $path) {
+it('tags only the bulk packs the household keeps, on rows named like them', function (string $path) {
     preg_match_all('/^- (.+)$/m', readOrFail(agentPath('bulk-packs.md')), $kept);
+    $kept = array_map('mb_strtolower', $kept[1]);
     $file = json_decode(readOrFail($path), true);
-    $rows = array_map(fn (array $row): string => mb_strtolower($row['name']), $file['ingredients']);
 
-    foreach ($file['bulk_packs'] ?? [] as $pack) {
-        expect(array_map('mb_strtolower', $kept[1]))->toContain(mb_strtolower($pack))
-            ->and($rows)->toContain(mb_strtolower($pack));
+    // The way the rules ask for it (MM-28's row mark), and nothing in the list.
+    expect($file['bulk_packs'] ?? [])->toBe([]);
+
+    foreach ($file['ingredients'] as $row) {
+        if (($row['bulk_pack'] ?? false) === true) {
+            expect($kept)->toContain(mb_strtolower($row['name']));
+        }
     }
 })->with(fn () => array_combine(array_map('basename', agentExamples()), agentExamples()));
 

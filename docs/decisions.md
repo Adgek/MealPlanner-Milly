@@ -56,7 +56,7 @@ The skeleton is in place. The derived defaults above all held, with the specific
 | Asset tooling | **npm**, not pnpm | npm ships with Node, so the image needs nothing extra and there is one lockfile (`package-lock.json`) that the container and the host agree on. |
 | Hot reloading | None. `npm run watch` (`vite build --watch`) instead | No Vite dev server means no second published port and no HMR setup; save a file, refresh the page. |
 | `node_modules` | A named volume, not the bind mount | Vite's native binaries differ between macOS and the Linux container; each keeps its own copy. Everything else is bind-mounted, so edits apply immediately. |
-| First boot | The container entrypoint creates `.env`, installs, generates `APP_KEY`, builds assets and migrates | Makes `docker compose up` on a fresh clone genuinely one command. It is idempotent, so restarts are cheap. |
+| First boot | The container entrypoint creates `.env`, installs, generates `APP_KEY`, builds assets and migrates (*changed after MM-38:* on every start it also reinstalls dependencies whose lockfile is newer than the install, and rebuilds the assets when anything in `package.json`, `package-lock.json`, `vite.config.js`, `resources/` or `app/` is newer than `public/build/manifest.json`; `make refresh` runs the same steps in a running container, and `make update` pulls first) | Makes `docker compose up` on a fresh clone genuinely one command. It is idempotent, so restarts are cheap. Checking only for a missing build kept the pre-MM-34 CSS after a pull, so the redesign never showed on a machine that had run before it. |
 | Test database | Real **MySQL 8.4**, in a companion `<DB_DATABASE>_test` database (the `mysql_testing` connection) | Not SQLite: migrations and planning queries get tested against the engine that actually runs them. `tests/TestCase.php` refuses any database whose name doesn't end in `_test`, so a test run can't touch household data. |
 | Livewire components | Class-based (`app/Livewire/*.php` + `resources/views/livewire/*.blade.php`) | Livewire 4 defaults to single-file components with a `⚡` in the filename. A plain class is easier to unit-test and keeps filenames ASCII. Set in `config/livewire.php`. |
 | Tables created | Laravel's own only: `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs` | The session, cache and queue drivers are all database-backed, so these have to exist. **No `users` table and no auth scaffolding** — MM-1 chose no login. No household tables: MM-3 adds those. |
@@ -594,7 +594,7 @@ database.
 
 ### Open, not blocking
 
-- **Reaching the app away from home.** Not decided. Today the answer is "you can't". If the household wants the plan page or Slack links to work on mobile data, the options are something like Tailscale (and then a login, because the app would be reachable from more places) or leaving it home-only. *MM-10 raised it again and left it open:* the home deploy binds the port to the LAN address only, so a VPN on the machine does not quietly expose it. Changing that is a new decision, and it needs a login first.
+- **Reaching the app away from home.** *Decided after MM-10: Tailscale, no login* (see "Decided after MM-10" below); the rest of this entry is the history. Not decided. Today the answer is "you can't". If the household wants the plan page or Slack links to work on mobile data, the options are something like Tailscale (and then a login, because the app would be reachable from more places) or leaving it home-only. *MM-10 raised it again and left it open:* the home deploy binds the port to the LAN address only, so a VPN on the machine does not quietly expose it. Changing that is a new decision, and it needs a login first.
 - **Which machine at home,** and keeping it awake and on a wired or stable connection. *MM-10 built everything else and wrote down what the machine needs* (see "What MM-10 added"); the choice, the address reservation and keeping it awake are the household's.
 
 ## Proposed defaults (the household can change these)
@@ -949,7 +949,10 @@ rather than a condition in a template (AGENTS.md).
   about the ticks — it is LAN-only (MM-1), so this is a few requests on the home
   network. **Re-roll sits apart from the controls beside it**, last and 16px
   below them: it is the one control that changes what is for dinner, it has no
-  undo, and on a phone the buttons stack where a thumb can miss.
+  undo, and on a phone the buttons stack where a thumb can miss. *(Changed in
+  MM-37, by the household's choice of mockup in MM-30: Lock · Change · Re-roll are
+  one row of three 48 px cells, Re-roll at the far end from Lock. See "What MM-37
+  added".)*
   `PhoneLayoutTest` pins all of that in the markup, which is not the same as
   having looked at it: **somebody still has to open it on a real phone, with two
   of them, before this is trusted at the fridge.**
@@ -1931,7 +1934,7 @@ to. Demo: [`docs/demos/MM-14.md`](demos/MM-14.md).
     next poll tries again.
 
 - **Laid out for 1280×800 landscape, one screen, no scrolling.** A dark kiosk layout
-  (`layouts/kiosk.blade.php`) with no navigation, tonight's dinner at 60 px, the rest at
+  (`layouts/kiosk.blade.php`; light by day since MM-34, see "What MM-34 added") with no navigation, tonight's dinner at 60 px, the rest at
   20–30 px. The page is exactly one screen high (`h-dvh`, `overflow-hidden`): nobody is
   there to scroll it, so a week too long to fit loses its furthest nights at the bottom
   of "The rest of the week", never tonight. Prep shows two items a day, projects three
@@ -1953,7 +1956,7 @@ reboot, backed up every day, and watched from outside so a post that never went 
 noticed. Demo: [`docs/demos/MM-10.md`](demos/MM-10.md). The README's "Running it at home"
 is the household's guide.
 
-- **The home deploy is `compose.yaml` plus `compose.home.yaml`,** chosen with
+- *Replaced by MM-39 (see "What MM-39 changed").* **The home deploy is `compose.yaml` plus `compose.home.yaml`,** chosen with
   `COMPOSE_FILE=compose.yaml:compose.home.yaml` in that machine's `.env`, so every
   `docker compose` and `make` command uses both without a flag. One stack definition,
   not a second one to keep in step: the override only binds the port to the LAN address
@@ -3145,7 +3148,8 @@ and send a test post, instead of editing `.env` and waiting for 7:00 pm. Demo:
   #dinner-crew. Press Check connection to see whether the bot is in it."*, rather than
   calling Slack from Save, which has to work with Slack down. `slackStatus` and
   `slackTestPost` are `#[Locked]`, so a hand-built request cannot set them.
-- **No restart after editing `.env`.** Nothing passes the Slack values into the containers
+- *Changed by MM-39: on the home server, `docker compose up -d` after an edit, and the page
+  now says so.* **No restart after editing `.env`.** Nothing passes the Slack values into the containers
   (compose sets only TZ, the backup paths and the port), the entrypoint clears the config
   cache, and the scheduler runs `schedule:run` afresh each minute, so the app reads `.env`
   on every page and every run. Walked: commenting the token out and reloading `/settings`
@@ -3289,7 +3293,8 @@ publishes the format and accepts files written to it, and never calls the agent.
     `ListedOnce`. So "produce" lands under "Produce" rather than heading a second
     aisle.
 
-- **MM-28 can add a per-row bulk mark without breaking a file.** Keep `bulk_packs` at
+- **MM-28 can add a per-row bulk mark without breaking a file.** *(Done in MM-28, as
+  described here: see "What MM-28 added".)* Keep `bulk_packs` at
   recipe level. A later optional `"bulk_pack": true` on an ingredient row would mean
   "this row is a bulk pack named like the row", and the recipe's packs would be the
   union of the two lists.
@@ -3369,6 +3374,604 @@ publishes the format and accepts files written to it, and never calls the agent.
   - Amounts never convert, so a file's `500 g` of ground beef and a typed `1 lb` are
     two lines (MM-7).
 
+## Decided after MM-10: the app is reached over Tailscale, with no login
+
+The household runs the app on its home server, published on that server's **Tailscale
+address** (`100.70.28.100`, port 8011), and decided it needs **no login**. This answers
+the open question "Reaching the app away from home" and changes what MM-1 row 6 rested
+on ("only works because the app stays on the private home network"): the boundary is now
+the household's tailnet rather than the home wifi.
+
+- **Why no login still holds:** only the household's own devices are on the tailnet, so
+  "nobody outside the household can reach it" stays true. It stops being true the moment
+  anyone else can reach that port, so the conditions are part of the decision: no port
+  forward, no public hostname, **Tailscale Funnel off for this port**, the machine not
+  shared into another tailnet, and an ACL limiting the port to the household's devices if
+  the tailnet ever holds anything else. A login is needed before any of those change.
+- **What follows:** every device that opens the app needs Tailscale on, the kitchen
+  tablet included. The Slack post's link works on mobile data, and says it opens with
+  Tailscale switched on (`PlanPostMessage::whereItOpens()`, from whether `APP_URL` is a
+  `100.64.0.0/10` address or a `*.ts.net` name). `compose.home.yaml` still publishes on one
+  address only, so the app is on the tailnet and not also on the LAN or anything else.
+- **`milly:doctor` accepts a Tailscale bind address** (`GoLiveChecks::isTailnetAddress()`)
+  and says where the app is reachable from, with the Funnel and ACL reminder. Anything
+  that is neither a home-network nor a Tailscale address is still flagged.
+- **Boot order:** a Tailscale address comes up only once `tailscaled` has connected, which
+  can be after Docker starts. `net.ipv4.ip_nonlocal_bind=1` (README, "Deploying") covers it
+  on Linux, as for a late LAN address; reboot once and check.
+
+## What MM-30 decided (how the app looks)
+
+The household chose a visual direction before anyone restyles a page. The whole of
+it (tokens, type, icons, components, the dashboard's priorities, the phone pages) is
+[`docs/design.md`](design.md); the pictures and mockups are in
+[`docs/design/`](design/), and the demo note is [`docs/demos/MM-30.md`](demos/MM-30.md).
+**No production page changed in MM-30.** In short:
+
+- **"Smart home tiles"**, after Home Assistant's dashboards, which the household pointed
+  at: a neutral page, white tiles with a tinted icon circle, a badge row, section
+  headings with an icon, rounded type. Chosen over "Farmhouse kitchen" (warm, serif)
+  and "Market day" (bold outlines, a loud colour per cook).
+- **Colour means something, or it isn't there.** Brand is **basil** (`#2f855a`); each
+  kind of thing has one colour everywhere: dinner, shop, prep, thaw, kids, done, warn,
+  and one per cook role. Tailwind v4 `@theme` tokens, listed in `design.md`.
+- **Figtree** and **Material Design Icons**, both **self-hosted from npm** and bundled by
+  Vite, so the tablet never fetches from the internet. "Instrument Sans", which
+  `app.css` named but nothing loaded, goes.
+- **Day and evening follow the device's own dark mode** (`prefers-color-scheme`). There is
+  no toggle and **no setting**: the household chose the device's switch, so the value
+  lives on the device, not in Settings. **This changes MM-14's dark-only kiosk**: the
+  dashboard is light by day. The tablet's dark-mode schedule is for a person to set.
+- **Food photos, one per recipe**, uploaded from a phone or pasted as a link that is
+  downloaded once on save; stored at home and **added to the backup** (MM-10's is the
+  database alone). No mascot.
+- **The dashboard puts today first**: tonight's photo card and one tile per job due
+  today, equally big, then tomorrow, with the week as a photo strip. It is read across
+  the room and up close; the kids don't use it. MM-14's rules hold: the same words as
+  `/plan` and Slack, nothing to tap, one screen.
+- **Phone pages get a bottom tab bar** instead of the navigation that wraps onto two
+  lines; the Dashboard link leaves the phone tab bar. "Remove" moves off the list rows
+  into each editor. `/recipes` gains search and filter chips.
+- **The follow-up tickets, in order:** MM-34 the theme (tokens, font, icons, day/evening,
+  shared components, the phone shell), MM-35 recipe photos (can run beside MM-34),
+  MM-36 the dashboard, MM-37 `/plan` and the list, MM-38 the other phone pages and the
+  editors.
+- **The mockups are throwaways**, static HTML under `docs/design/mockups/` with made-up
+  data and photos hot-linked from Wikimedia Commons. No route serves them and nothing
+  in the app reads them.
+
+## What MM-34 added (the theme, and the parts every page is built from)
+
+The foundation for MM-30's "Smart home tiles": the tokens, the font, the icons, day and
+evening, and the shared Blade components. **No page was rearranged**; every page picked
+up the look through the shared parts and a swap of its colour classes to the token
+names. The component names are recorded in [`docs/design.md`](design.md) ("Components:
+what MM-34 built"), and the demo note is [`docs/demos/MM-34.md`](demos/MM-34.md).
+
+- **The `@theme` tokens from `design.md` are in `resources/css/app.css`**, word for word,
+  plus one of MM-34's own: `--spacing-tab-bar` (the phone tab bar's height and the
+  home-indicator strip), so sticky bars sit on it with `bottom-tab-bar` and the page leaves
+  room with `pb-tab-bar`. Views use the names, never a hex value. The one exception is
+  `errors/kiosk-outage.blade.php`, which must not load the built CSS (it is what shows
+  while the app is down), so it writes the page/ink values inline.
+- **Day and evening follow the device's dark mode**, through Tailwind's default `dark:`
+  variant (`prefers-color-scheme`). No toggle and no setting, as MM-30 decided. Both
+  layouts carry the `dark:` surfaces and a `theme-color` per scheme.
+  **This changes MM-14's kiosk, which was dark at all hours: the dashboard is light by
+  day now.** MM-14's reason for dark (no glare in the evening) is kept by the tablet's own
+  switch; scheduling it (at sunset, or at a time) is for a person to set on the tablet.
+- **Figtree and Material Design Icons are npm packages** (`@fontsource-variable/figtree`,
+  `@mdi/font`) imported by `app.css` and bundled by Vite into `public/build`. The
+  `bunny()` font entry in `vite.config.js` is gone: it would have fetched Instrument Sans
+  from bunny.net at build time, and no page ever loaded it. The icon font is the one big
+  file (about 400 kB as woff2, loaded once and cached), and the CSS grows to about
+  370 kB (63 kB gzipped) because it carries a class per icon; on the home network that
+  costs nothing worth trimming yet.
+- **What a colour means lives in one place: `App\View\Meaning`**, an enum with the
+  icon and the full class names (text, 15% tint, fill, border, words on the tint) for
+  dinner, shop, prep, thaw, kids, done, warn, me, partner, together, plus `primary` and
+  `plain`. Components take `tone="prep"`, never a colour; `Meaning::forCook()` maps a
+  `CookAssignment` to its role colour. It lives in `app/View`, not `app/Enums`, because
+  nothing stores it. Pinned by `tests/Unit/View/MeaningTest.php`.
+- **Meaning colours are not used for words** (corrected in the MM-34 review). As text
+  most of them fail WCAG AA's 4.5:1, not only orange, cyan and yellow: warn is 4.2 on
+  white, done 3.3, shop 3.7. So words on a tint (chips, notices) are always ink, and only
+  three meanings are written in colour, through word tokens added for it:
+  `primary-deep` / `night-primary` for links and the current tab, `warn-deep` /
+  `night-warn` for an error or a remove, `done-deep` / `night-done` for "done", each at
+  least 4.5:1 by day and evening (`Meaning::words()`; the measured ratios are in
+  `design.md`, "Words in colour"). Tonight's card on the dashboard is all in full ink,
+  since the soft ink is 4.38 on the dinner tint. "Low" is a prep chip, not red; red
+  (`warn`) is the error under a field, "Nothing was saved", a failed upload and the
+  remove panel.
+- **The phone shell:** a slim sticky app bar (the basil logo tile, the page's title, room
+  for one primary action in an `app-bar-action` section), and the **main navigation as
+  a bottom tab bar** below `sm`: Plan, Recipes, Kitchen, Kid foods, Settings, each with
+  its icon, the current one in a basil pill. It is still one `<nav aria-label="Main">`:
+  from `sm` it sits in the app bar as a row (icons only from `sm` to `md`, where six
+  names do not fit, then icon and name), and the **Dashboard link is in that row only**,
+  never a phone tab. `wire:navigate` and MM-14's full page load for the Dashboard hold.
+- **The app bar says the page heading's own title.** `x-page-heading` hands it over in
+  the `app-bar-title` section, so an editor says "Edit Chili", not "Recipe"; on a phone
+  the heading's `<h1>` is kept for screen readers only, since the bar already shows it.
+  Both app-bar sections (`app-bar-title`, `app-bar-action`) are rendered once, outside
+  the Livewire component: the action must be a link (`as="a" href wire:navigate`), and
+  the title is the one the page opened with. A successful save in either editor goes
+  back to its list, so only an unsaved or failed rename leaves the bar behind the
+  heading.
+- **x-button has four tones:** `primary` (basil, round, one per screen at most),
+  `secondary` (a card-coloured pill with a line border: today's stacked button rows),
+  `plain` (the design's "secondary": soft words and an icon, no border, for a card's
+  own button row in MM-37) and `danger`. All round, all at least 44 px, as before.
+- **The save bar and the plan's list bar are one component, `x-action-bar`**: the dark
+  ink bar (light in the evening), sticky just above the tab bar on a phone and at the
+  bottom of the window from `sm`. `PhoneLayoutTest` now looks for `sticky bottom-tab-bar`
+  instead of `sticky bottom-0`.
+- **Deliberately not here:** rearranging any page (MM-36 the dashboard, MM-37 `/plan`,
+  MM-38 the other pages and the editors), photos (MM-35), search on `/recipes` (MM-38).
+  The dashboard kept its MM-14 layout; only its colours moved to the tokens.
+
+## What MM-35 added (recipe photos)
+
+Every recipe can have a photo of the dish, uploaded from a phone or downloaded once from
+a link, kept on the machine at home and in the nightly backup. Only the recipe editor
+shows it so far; the dashboard (MM-36) and the phone pages (MM-37, MM-38) put it where
+`design.md` says. Demo: [`docs/demos/MM-35.md`](demos/MM-35.md).
+
+- **Files on the machine, a key in the database.** `recipes.photo` is a ULID; the
+  files are `<key>-large.jpg` and `<key>-small.jpg` on a `photos` disk,
+  `storage/app/photos`, served by the app's own `GET /photos/{file}` (only names shaped
+  like a photo file, so no path from the request reaches the disk; no session, so a
+  picture writes no session row). `recipes.photo_link` keeps what was pasted, as a note
+  only. Chosen over storing the pictures in MySQL, which would have put them in the dump
+  for free, because the ticket and MM-30 asked for files in the backup, and a dump that
+  grew by every picture every night would make the database's own backup and restore
+  slow for the sake of files that never change; the cost was the photo half of the
+  backup, below. (Laravel streams the file, not Apache; with a year's immutable cache
+  each picture is fetched once per device.)
+- **A photo file is never rewritten.** A new photo gets a new key; the old key's files are
+  deleted after the save commits (the key the *database* held, in case another phone
+  changed it meanwhile), and a failed save deletes the new ones. So a key in any backup
+  means exactly one picture, and the browser may cache `/photos/…` for a year. The row is
+  locked for the save, so two phones saving at once can't both read the same old key.
+  Deleting a recipe for good (MM-15) deletes its photo after the commit.
+- **Two sizes, both JPEG:** large fits 1600 px (tonight's card is about 720 css px on the
+  1280×800 tablet), small is the middle square at 320 px (48 px circles at up to three
+  device pixels a pixel). Never enlarged. GD, with EXIF read so a phone photo held
+  sideways comes out upright, and everything else in the file (the location included)
+  dropped by re-encoding. The Dockerfile gains `gd` (JPEG, WebP) and `exif`.
+- **Limits, refused in a sentence** (`App\Photos\PhotoRules`, not Settings: what this
+  machine can resize, like `AmountLimits`): JPEG, PNG, WebP or GIF; up to 20 MB
+  (php.ini allows 24M and Livewire's temporary upload 20480 KB, so the refusal is ours, not
+  PHP's); up to 50 megapixels (GD holds about four bytes a pixel against the 512M
+  memory limit); at least 200 px a side, which also turns away a site's logo. HEIC, AVIF,
+  SVG, PDF and web pages are named in the refusal. iPhones convert HEIC to JPEG when a web
+  page asks for a photo, so HEIC should only arrive as a file picked from Files.
+- **Nothing changes until Save**, like every other field. A picked photo is checked at
+  once (a refusal shows in the photo section, not as "Nothing was saved", because nothing
+  was) and previewed from Livewire's temporary upload; a link is fetched only once the rest
+  of the form is valid, so a typo never costs a download. A photo that cannot be used
+  refuses the whole save. Save waits while a photo is still uploading, rather than saving
+  the recipe without it, and **Cancel the upload** lets go of one that never finishes (a
+  phone that left the wifi). The last choice wins between a picked photo, a link and Remove.
+- **A link is the picture, or a page that names one.** A web page is read for
+  `og:image` (then `og:image:secure_url`, Twitter's card, `image_src`), because recipe
+  sites set it for link previews and nobody should have to find a picture's address on a
+  phone. One hop only; only http(s), redirects followed (5 at most), 20 s, stopped as
+  soon as the size passes 20 MB. Nothing of a page is kept or shown. Walked against a real
+  Wikimedia Commons file page and a BBC Good Food recipe. **Some big recipe sites
+  (Allrecipes, Serious Eats) turn away anything that is not a person's browser** (402 to
+  any user agent): the refusal says to copy the image's own address or upload it. Not
+  worked around: pretending harder to be a browser is a fight with their bot protection.
+  No private-address filtering: the app is home-network only with no login (MM-1), and a
+  response that is not a picture is never shown, so a link can't read anything back.
+- **The backup: a tar of the photos beside each dump.** `milly-2026-01-11-033000.photos.tar`
+  goes with `milly-2026-01-11-033000.sql.gz`. The dump is still *the* backup: the
+  retention, copy and check-in rules (`BackupRules`) count dumps only, unchanged, and
+  `BackupFolder` copies the photos *before* their dump and deletes them *with* it, so a
+  dump that exists anywhere has its photos beside it. The photos are archived first and
+  removed again if the dump then fails. **Photos never cost the database its backup**
+  (from the review): if they cannot be archived (a full disk, an unreadable folder) the
+  dump is still made, the run then fails saying both, nothing is copied or checked in,
+  and the next run archives today's photos beside today's dump and carries on. A photo
+  removed while tar runs is skipped (`--ignore-failed-read`), and the read-back compares
+  with what is still there. Plain tar (JPEGs don't compress), written under a
+  temporary name, listed back and compared, fsynced, renamed, like the dump. No photos, no
+  file, so a household without photos has the same backups as before. Each backup holds
+  every photo (about 180 KB per recipe), rather than an incremental mirror: simpler to
+  reason about and restore, at roughly 150 MB per folder for seven backups of 100 photos.
+  The race: a photo replaced in the seconds between the tar and the dump would be named
+  by the dump and missing from the tar. At 3:30 am that is accepted; `make restore-check`
+  would catch it. The catch-up has the opposite edge: a photo added later in the day can
+  land in that day's tar if the dump's photos had failed or there were none then; the
+  restore only adds files, so an extra one is harmless.
+- **Restore only ever adds photo files.** `milly:restore-photos` (run by `make restore`
+  before the database swap, and as `make restore-photos` on its own) unpacks beside the
+  photo folder (as the restoring user, with ordinary permissions, handed to the owner of
+  `storage/app` so the web server can keep adding photos on a Linux host) and moves in the
+  files that are missing, and only plain files that start like a JPEG: a link or folder
+  named like a photo in a tampered archive is ignored, and `/photos` serves no links. It
+  never deletes or overwrites one,
+  because a file never changes under its name. So it is safe before, after or without the
+  database restore, and twice. The cost: photos the restored database no longer names stay
+  on disk as unused files. Nothing tidies them yet; it is a few hundred KB each.
+- **`make restore-check` proves the photos come back:** it unpacks the tar into a scratch
+  folder in the `db` container and checks that every recipe the restored database says has
+  a photo finds both files there, each starting like a JPEG; a missing one fails the
+  check. A backup with photo keys and no tar fails too, and so does a restored database
+  whose photo keys cannot be read (only a backup from before the photo column counts as
+  having none). Walked: a tar with one file
+  removed failed, naming it.
+- **A recipe whose files are missing shows the placeholder**, not a broken picture
+  (`Recipe::hasPhoto()` checks the large file), so a restore without its photos degrades
+  to icons.
+- **One component for a dish's photo, `x-recipe-photo`**, built from MM-34's parts and
+  listed in `design.md`'s components table, so MM-36 to MM-38 put photos in with one tag:
+  a circle (`size` 36–56, the small file) or `size="card"` (the large file). No photo is
+  the dinner meaning: an `x-icon-dot` with `silverware-fork-knife` for a circle, a
+  dinner-tinted 4:3 tile for the card. The editor's Photo card uses `x-settings-section`
+  (camera icon, dinner tone), `x-card`, `x-button` and `x-notice`, and the word tokens for
+  the refusal (`warn-deep` / `night-warn`). The upload button opens a hidden file input,
+  since `x-button` is a button or a link, not a label.
+- **The recipe file (`milly-recipe/1`) does not gain a photo link here.** MM-32's agent
+  keeps a byte-for-byte copy of the schema under MM-29's contract-test rule, and MM-32 is
+  not merged, so changing the schema now would mean editing its unmerged files. **Follow-up,
+  once MM-32 is on `main`:** an optional `photo_url`, downloaded on upload exactly like a
+  pasted link (a failed download should save the recipe without a photo and say so, not
+  refuse the file), with the agent's schema copy and contract test changed in the same
+  commit.
+- **What is proved, and where.** Unit: `tests/Unit/Photos/PhotoImageTest.php` (the two
+  sizes, every EXIF orientation, PNG/WebP/GIF in and JPEG out, no enlarging, EXIF gone,
+  each refusal), `PhotoGeometryTest`, `PageImageTest` (finding and resolving the page's
+  picture), and the photos' name in `BackupRulesTest`. Feature, with the photo disk faked
+  and every link faked: `tests/Feature/RecipePhotoTest.php` (upload, link, a recipe page,
+  the source going away, replace, remove, keep, last choice wins, each refusal, nothing
+  downloaded while the form is wrong, the route), and in `BackupCommandTest` the photos
+  in the backup, the copy and the pruning, a failed dump, and `milly:restore-photos`. All
+  pictures are drawn in the tests; none is committed.
+
+## What MM-37 added (`/plan` and the grocery list in the new look)
+
+`/plan` rearranged into MM-30's "Smart home tiles" on a phone, built from MM-34's parts
+and MM-35's photos. Every behaviour of MM-8, MM-19, MM-20, MM-23 and MM-24 is unchanged:
+the same methods, the same sentences, the same refusals. The demo note with the
+pictures, day and evening, is [`docs/demos/MM-37.md`](demos/MM-37.md); the new parts are
+in [`docs/design.md`](design.md), "Components: what MM-37 added".
+
+- **The two shops are a segmented control** (`x-segmented`, a shared component MM-38
+  may reuse), still a `<nav aria-label="Shopping window">` with the shown one
+  `aria-current`. Each option is the name over the nights ("Next shop" / "Mon 14 Dec
+  to Wed 16 Dec"), read as "Next shop: Mon 14 Dec to Wed 16 Dec", the words it had.
+- **A badge row** above the nights: "Shop Sun 13 Dec, 10:00 am", "16 to buy" and "2
+  projects". **"To buy" is the store sections' lines not yet crossed off**
+  (`GroceryList::toBuyCount()`), so it counts down as the list is ticked; the pantry
+  basics are "look, don't buy" and never count. So it differs from the bar's "0 of 29
+  crossed off", which counts every line. The projects badge shows only when the window
+  has a prep block ("No projects" when it is empty).
+- **One card per night**, with the dish's photo (`x-recipe-photo`, 56 px; a freezer
+  meal, a night off and "Nothing fits" keep a tinted icon), the day, the dish, and the
+  cook and the time as **two chips** in place of MM-8's "Together · 30-min workhorse"
+  line: the cook in their role's colour, the time grey (dinner orange for a project, a
+  lightning bolt for 15-minute chaos), with the same words, the capped time included.
+  "Cooked", "Locked", "Just this date" and "Out of the vault" are chips too
+  (`NightCard::chips()`, the same words as `badges()`).
+- **Two things are new on the card, both asked for by the ticket:**
+  - **What to start ahead.** A recipe's prep step with a lead time is a tinted line with
+    its day: "Marinate the beef — Start by 4:00 pm on Mon 14 Dec", "Overdue: it should
+    have started by …" once that has gone by. It is AheadOfDinner's rule, the one the
+    dashboard and the Slack prep reminder use, so the three agree: the tasks are
+    `PrepReminders::tasksFrom()`'s, and **`App\Reminders\PrepLines`** (a plain class,
+    unit-tested in `tests/Unit/Reminders/PrepLinesTest.php`) keeps the recipe steps with
+    a lead time and words them with `DueAhead::datedStartLabelAt()`. A night that has
+    gone by shows none. **A freezer
+    meal's thaw is not on the card** (only the prep steps were asked for); it stays on
+    the dashboard and in the prep reminder. One more query per poll (the recipes' steps),
+    still inside `PlanPageProjectsTest`'s 20.
+  - **The raw split on its own line.** The split note used to be inside the planner's
+    words. `NightCard` now carries it apart (`splitNote`) and the rest of those words
+    without it (`plannerNote`, from `Pick::explain($label, withSplit: false)`), so the
+    page prints it once, on a tinted line with the split icon. `explanation` is unchanged,
+    so the Slack post, the reminders, the dashboard and `milly:plan` read as before.
+- **Lock · Change · Re-roll are one row of three labelled 48 px buttons**
+  (`x-button tone="plain" shape="cell"`), replacing MM-8's stacked buttons with Re-roll
+  16 px below. The household chose this row in MM-30's mockup. Re-roll is still last, at
+  the far end of the row from Lock; on a locked night it is **shown greyed out
+  (`disabled`, no `wire:click`)** instead of left out, so the row keeps its shape and the
+  "Locked" chip beside it says why. A screen reader hears "Re-roll Mon 14 Dec: unlock
+  it first". "Change this night" is **"Change"** on screen (the mockup's word) and
+  still "Change this night: Mon 14 Dec" to a screen reader; "Done" closes the panel as
+  before. The change panel, its fields and its words are as they were, now inside the
+  card under the row.
+- **The grocery list:** one card per store section (and the "check you have" section),
+  each row the whole tap target at **56 px with a 28 px box**, up from 44 and 24. A
+  crossed-off row is tinted done green with its words struck through in soft ink and a
+  green check. The keys, the two actions (tick / untick) and the sticky "0 of 28 crossed
+  off · Go to the list" bar are MM-8's.
+- **The prep block and the freezer stash** follow the same parts (section titles with
+  icons, project cards with a prep icon circle, the stash as one card of rows); their
+  words and the "Done" confirm are unchanged.
+- **Tests:** `PhoneLayoutTest` now asks for a 44 or 48 px target on every plan button,
+  a 56 px row around every checkbox, the row of three with Re-roll last, and the greyed
+  Re-roll on a locked night. `PlanPageTest` reads the cook and the time as two chips and
+  the aisles by `data-grocery-section`, and pins the badges, the prep line, the split
+  line and the photo (decorative, `alt=""`: the dish's name is printed beside it).
+  Unit tests pin the card's colours (`NightCardTest`), "to buy" (`GroceryMergeTest`),
+  the dated start (`AheadOfDinnerTest`), the card's prep lines (`PrepLinesTest`) and the
+  split left out (`PickTest`). `ThemeTest` pins `x-segmented`'s `aria-current` (as a
+  nav) and `aria-pressed` (as a group), and `x-button`'s `words` and `shape="cell"`.
+
+## What MM-36 added (the kitchen dashboard in the new look)
+
+`/dashboard` laid out as `design.md` ("The kitchen dashboard") draws it: the badges on
+top, tonight's photo card on the left, Today then Tomorrow as tiles on the right, This
+week along the bottom. MM-14's rules hold: every word is `KitchenBoard`'s or the night's
+`NightCard`'s, nothing to tap, one screen, the 30-second keep-alive poll, the kiosk
+recovery, and the same fixed number of queries per redraw (`KitchenDashboardTest`, no
+more than before). Demo: [`docs/demos/MM-36.md`](demos/MM-36.md).
+
+- **A day's jobs are `App\Dashboard\Job`s, in time order.** `KitchenBoard` builds
+  `todayJobs` and `tomorrowJobs`: the shop on that day, each prep step or thaw due
+  (`AheadOfDinner`, unchanged), and the prep block if it falls that day, sorted by the
+  moment each is due (a stable sort, so the block's projects stay under it). The words
+  are the ones the board already had ("Start by 6:00 pm · for Chili tomorrow", "Overdue:
+  it should have started by 4:00 pm", "No plan yet for Thu 15 Jan to Sun 18 Jan").
+  Unit-tested in `tests/Unit/Dashboard/JobTest.php`.
+- **Today's shop is the strong tile until its minute has gone by**, counting down ("in
+  19 min", "in 2 h 5 min", "now"; whole minutes, as `NextBlocks` counts a shop for its
+  whole minute). After that it stays in Today as a plain tile, "Gone by · for Thu 15 Jan
+  to Sun 18 Jan", so the column still reads in time order; the badge moves to the next
+  shop. Tomorrow's shop is plain, with no countdown. "Gone by" is `NextBlocks`' answer (a
+  shop before `nextShop()` has gone by), handed to `Job::shop()`, so there is one rule
+  for it, not two.
+- **Projects follow their prep block.** Under tonight's block, a tile each with the plan
+  page's status ("Never done before", "Done Mon 12 Jan" in done's words with the tick);
+  under tomorrow's, their names on the block's tile. A block further off shows only as
+  its badge. "Nothing due on the prep block. Next: Hummus, due Sun 18 Jan." and "On the
+  list once the Sun 11 Jan shop is planned." stay, on the block's tile, tomorrow's too:
+  "Big batch minestrone · Fresh hummus. On the list once the Sun 11 Jan shop is
+  planned." (every Sunday morning before the shop is planned).
+- **The freezer stash is a badge, not a list**: "Freezer 5 · 1 low" (portions in the
+  stash, meals running low by the Settings warning), "Freezer empty". The names are on
+  `/kitchen`. This is the design's badge; the board's own list of the stash is gone.
+- **The week strip marks only the next shop**, before the first night it buys for, as the
+  design has it; MM-14 marked every window change. "Tonight is the last night of this
+  shop." is gone: the strip then opens with the shop tile.
+- **Badges and the strip say things short:** "Shop tomorrow 8 am", "Prep block Mon 8 pm",
+  "Prep block now, until 9 pm" (`KitchenBoard::shortDay()`, `shortTime()`), and "Tue" for
+  a night in the strip. A badge a week away is dated, "Prep block Mon 19 Jan 8 pm":
+  after Monday's block has ended, "Mon" on a Monday evening would read as tonight. The tiles keep the full times. The top bar is one row; a long
+  date beside long badges ("Wednesday 30 September", "Prep block now, until 10:30 pm")
+  ends the shop and prep badges in "…" rather than push the clock off.
+- **One screen, by limits rather than luck.** Four of today's jobs, then two of
+  tomorrow's (one when today is full), each column ending "and N more".
+- **Today first, when a column is full (MM-36 review, the board's call).** What is behind
+  us gives up its place first: a shop gone by and a project done, earliest first, only
+  as many as needed (`Job::fitting()`, `spent`). Then the latest are left for "and N
+  more", and what is shown keeps its time order. A step that is overdue but not done
+  still counts as still to do. So the morning's shop cannot push tonight's 8:00 pm block
+  off the screen. Unit-tested in `JobTest`.
+- **A quiet column** is one calm tile: "Nothing due today" / "Nothing due tomorrow",
+  "Nothing to prep or thaw today, and no shop." (`KitchenBoard::quietDay()`). The board's
+  few fixed labels ("Cooking", "Time to cook", the strip's "Shop") are its constants, so
+  no word is made up in the view. A tile's title
+  and state are one line each (cut with "…"), two each while the column holds no more
+  than two jobs. Tonight's photo gives up height first; the dish is one line at 48 px.
+  Checked at 1280×800 in every walked case, both themes, with nothing scrolled or cut.
+- **Tonight's card is a white card** with the photo inside it, no longer the dinner tint,
+  so the soft ink is allowed on it again. The raw split and the kids' line are rows of
+  their own; "Nothing fits" says why and what to do on a warn-tinted row, in ink. The
+  household's free text (the split, the kids' line, a night off's reason) is held to two
+  lines, the planner's note to two and "Nothing fits" to three, each ending in "…", so a
+  long one never pushes the card's last line off.
+- **A night looks as it does on `/plan`**: the colours and icons are its `NightCard`'s
+  (MM-37: `dishTone()` / `dishIcon()` in the photo's place, `cookTone()`, `timeTone()`),
+  and the raw split and the planner's other words are its `splitNote` and `plannerNote`,
+  so the board has no rules of its own about how a night looks. A date with no row at
+  all is a grey blank calendar.
+- **Photos**: the recipe's `photoUrl('large')` on tonight's card and `photoUrl()` in the
+  strip, read off the `recipe` the board already loads, through `x-recipe-photo`, and
+  decorative (`alt=""`) as on `/plan`, since the dish's name is printed beside them.
+  Checking that a photo's files exist is a file check, not a query.
+- **Shared components grew, additively** (`design.md`, "Components"): `x-tile` `scale`
+  (`md` / `lg` / `xl` for the dashboard's sizes) and `title` / `state` slots; `x-badge`
+  `size="lg"` and `shrink`; `x-section-title` `tone` and `size="lg"`; `x-icon-dot`
+  `solid`. Their defaults draw exactly what they did.
+
+## What MM-38 added (the rest of the phone pages in the new look)
+
+`/recipes`, the recipe editor, `/kitchen` and the project editor, `/kid-foods`, the bulk
+ingredients page and `/settings` in MM-30's look, built from MM-34's parts and three new
+ones (`x-list-row`, `x-row-group`, `x-settings-row`; [`design.md`](design.md),
+"Components: what MM-38 built"). Every rule and message of MM-4, MM-15, MM-22, MM-25,
+MM-29 and MM-31 is unchanged; what changed is the look, the search and chips on
+`/recipes`, and where Remove sits. Demo: [`docs/demos/MM-38.md`](demos/MM-38.md).
+
+- **Remove moved from the list rows into the editors**, behind the same confirm panel
+  with the same warnings and sentences. A recipe's removal (`retire`, `deleteForGood`)
+  is `RecipeEditor`'s now, a project's (`remove`, its warnings) `ProjectEditor`'s; the
+  vault and the kitchen no longer have those actions. A removal that works goes back to
+  the list and says there what it did (the same sentence, as the flash the list already
+  showed after a save); one that is refused (a stale "delete for good", two phones
+  colliding) stays in the editor and says why beside the Remove button. The question
+  names the recipe or project as it is saved, not what is typed in the name field.
+- **The short lists edited in place stay one form with one save** (the freezer stash,
+  kid foods, bulk ingredients: MM-15's "bump three counts, press save once"). Their
+  "editor" is the row itself: a list row that opens to its fields, with Remove as the
+  last thing in it. This was the reading of "Remove moves into each editor" for items
+  that have no page of their own; giving each its own page would have broken the one
+  save. Bulk ingredients follow the same pattern, though the brief only named the other
+  three. A row with an error, a new row and a row being asked about are always open.
+  `EditsRows` holds which saved rows are open (`$open`, by id); toggling one is a
+  Livewire round trip, which on the home network is not felt.
+- **"Bring back" stays on a retired row**, beside it rather than in it: bringing one back
+  only adds to what the picker can choose. "Delete" for a retired recipe is in its
+  editor; for a retired stash meal (which has no editor), in its opened row.
+- **Search and filter on `/recipes` are `App\Vault\VaultFilter`**, a plain class pinned
+  in `tests/Unit/Vault/VaultFilterTest.php`: every word typed in the name or a bulk
+  pack's name, case and accents aside; "<cook> can cook" keeps their recipes *and* the
+  ones tagged for both; "15 min" is the chaos tier; "Splits a bulk pack" is any pack.
+  Chips narrow together; one cook chip at a time. Only the vault is filtered ("Out of the
+  vault" is listed whole), nothing is stored, and the picker never reads it. The search
+  and the chips are in the address (`?q=`, `cook`, `quick`, `splits`), so Back from a
+  recipe lands on the same list.
+- **The recipe-file upload kept its place** above the vault list (the brief: "keeps its
+  place and flow"), so on a phone the search sits under it. If the household would
+  rather have the search first, it is a move of one line.
+- **The week's time chip says minutes** ("15 min", "30 min", "60+ min"), so a night fits
+  one phone line; the select's values are the tiers, and every other place keeps the
+  tier names. The cook chip takes the cook's colour as soon as it is changed (Alpine),
+  before the save, which is still the only thing that writes.
+- **`x-form.input` and `x-form.select` take `bare`**, and `select` takes `chip`, for the
+  settings rows; their contract (`field` is the property, the id and the error key) is
+  unchanged.
+
+## What MM-28 added (marking an ingredient as a bulk pack)
+
+Each ingredient row in the recipe editor has a **Bulk pack** box, so a recipe goes into
+the raw-split pairing (MM-11) without a trip to `/recipes/bulk-ingredients`. A recipe
+file marks a row the same way. Demo: [`docs/demos/MM-28.md`](demos/MM-28.md).
+
+- **A mark means "this row is a bulk pack named like the row".** Ticking "Ground beef"
+  tags the recipe with the pack called Ground beef, made on save if there is none.
+  Names compare as the `bulk_ingredients` column compares them (`ListedOnce`: case,
+  accents and end spaces ignored, an inner space counts), so "ground BEEF" is the
+  Ground beef pack and two recipes that mark it share one. A new pack has no fridge
+  life of its own (the Settings default applies) unless one is typed on the row.
+
+- **Decided: a row does not store its pack.** No `bulk_ingredient_id` on `ingredients`.
+  The mark is read from the recipe's tags (`bulk_ingredient_recipe`) when the editor
+  opens and written back to them on save. Why:
+  - **One truth.** The tags are what the picker, the pairing, the split notes, the
+    dashboard and the post already read (MM-11). A stored row link would be a second
+    copy that every door has to keep equal to the tags: the editor, the file import,
+    the bulk page's delete and rename, and the kitchen-project editor, which shares
+    the table. The editor also rewrites its rows on every save (MM-15).
+  - **The grocery list already links by name.** MM-11 labels the line that is "the
+    ingredient named like the pack" with both nights. A marked row is named like its
+    pack by construction, so the label works with no change.
+  - **The file format said so.** MM-29 defined a row's `bulk_pack` as "a pack named
+    like the row".
+  - **No migration.**
+
+  **So the grocery list merge (MM-7) and the split note (MM-11) are unchanged.** There
+  is no stored link for them to use. The one cost is a rename: a pack renamed on the
+  bulk ingredients page no longer matches the rows named like its old name. The
+  recipe keeps the tag (nothing is lost; the pack moves under "Other bulk packs"), but
+  the row shows unmarked and the list line loses its night labels, as it did before.
+  Filed as **MM-33** (offer to rename the rows with the pack).
+
+- **Decided: the checkbox section stays, as "Other bulk packs it splits", and never
+  shows a pack a row is named like.** Each pack has exactly one control on the page,
+  so the two cannot disagree:
+  - a pack named like one of the recipe's rows is the row's mark;
+  - any other pack is a checkbox below the ingredients: "Lean ground beef" drawing on
+    the Ground beef pack, a pack renamed since (above), and the bulk page's
+    hand-made packs.
+
+  Removing the section would have dropped those tags silently on the next save.
+  `BulkMarks::reconcile()` runs on every change: a ticked pack that a row is renamed
+  to match is moved onto that row, marked, rather than left in two places.
+
+- **One name is one pack.** Rows of the same name (garlic in cloves and in a jar) share
+  a mark: ticking or unticking one does the same to the others (`BulkMarks::set()`).
+  Otherwise unticking one leaves the pack tagged, and it comes back marked on reload.
+  The first marked row of a name carries the fridge-life box. The others say "The same
+  pack as ingredient 1."
+
+- **The fridge life on a row is the pack's own, shared by every recipe that splits
+  it,** and the row says so ("The Ground beef pack. Its fridge life is shared by every
+  recipe that splits it."). It has the bulk page's rule and refusals: blank, or a whole
+  number from 1 to 14 (`BulkPack::SHORTEST/LONGEST_FRIDGE_LIFE_DAYS`). The box is
+  filled from the pack when the row is marked or renamed, and **only a change is
+  written** (`BulkMarks::writesFridgeLife()`). This is the stash form's rule (MM-15):
+  a recipe left open in one tab cannot undo a fridge life changed on the bulk page in
+  another. A pack another save made in the meantime is written only if something was
+  typed.
+
+- **One transaction, as the editor always saved.** The recipe, any new pack, the tags,
+  the rows and the prep steps go in together. A refusal writes nothing, including no
+  pack. The refusals:
+  - a marked row with no name: "Name the ingredient: a bulk pack is named after its
+    row." A marked row is kept even when every box is empty, so it is asked about
+    rather than dropped;
+  - a fridge life that is not one, in the bulk page's words;
+  - a new pack past the 60 the bulk page allows (`RecipeRules::BULK_PACKS_MAX`). This
+    is checked in validation and again under a lock inside the transaction. Reusing a
+    kept pack is always allowed.
+
+  Two saves marking the same new name at once meet on the unique index or on a
+  deadlock. The editor tries again up to three times, as the file import does
+  (MM-29), and the retry finds the other save's pack. Finding or making a pack is one
+  class, `App\Vault\BulkPackShelf`, used by both doors.
+
+- **The recipe file, `bulk_pack` on an ingredient row** (optional boolean; the format
+  stays `milly-recipe/1`):
+  - **The recipe's packs are `bulk_packs` and the marked rows together**, each pack
+    once (`BulkMarks::union()`, `RecipeDraft::packs()`), in that order, keeping the
+    first spelling. So a row both marked and listed is one pack, not a refusal. The
+    reader still refuses the same pack twice *within* `bulk_packs`, as before.
+  - **`bulk_packs` stays valid, for a pack no row is named like**, and every file
+    written before MM-28 uploads as it did. The spec, the agent block and both
+    examples now mark the row and leave `bulk_packs` as `[]`. A file and the editor
+    then describe a recipe the same way, and opening an uploaded recipe shows its
+    row marked.
+  - A refusal points at where the pack was named: `ingredients[0].bulk_pack (Chicken
+    thighs): "Chicken thighs" would be a new pack…`, or `bulk_packs[0]: …`.
+  - The schema is regenerated. `RecipeFileSchemaTest` adds three refusals (text, null,
+    a pack name as the value) and five acceptances (a marked row with no `bulk_packs`;
+    a marked row also listed; `false`; a pantry basic with no amount, marked; two
+    units of one name, both marked), and checks them in both directions.
+  - `tools/recipe-agent/` (MM-32) was not on `main` when this landed, so its copy of
+    the schema follows when MM-32 merges.
+
+- **The rule is one plain class, `App\Vault\BulkMarks`**, unit-tested with no
+  database (`tests/Unit/Vault/BulkMarksTest.php`). It covers `namedLike()`, `open()`,
+  `set()`, `reconcile()`, `leads()`, `union()` and `writesFridgeLife()`. The pages are
+  in `RecipeEditorBulkMarksTest` (made inline, reused by name, shared by two recipes,
+  unmarked, renamed, a tick moved onto a row, the refusals, the cap) and
+  `RecipeUploadTest` (a marked row in a file, `bulk_packs` alongside it, a file and a
+  typed recipe sharing one pack). `PhoneLayoutTest` covers the box and the fridge
+  life at thumb size.
+
+- **Known and accepted:**
+  - The pack takes the row's spelling as typed, so a file's lowercase "pork shoulder"
+    makes a lowercase pack. Rename it on the bulk page (and see MM-33).
+  - A kitchen project has no bulk mark: projects have no packs (MM-12).
+
+## What MM-39 changed (how the home server is deployed)
+
+The home server was running a stack of its own, written by hand: MySQL 8.0, `php artisan
+serve` as root, no scheduler, nothing on a volume but the database, and port 8011 open on
+every network the server is on. There is now one home deploy, the `local-deploy` process
+the household's other apps use. This replaces MM-10's `compose.home.yaml`, and the
+`deploy-home.sh` script and `post-merge` hook that came after it. All three are gone.
+Demo: [`docs/demos/MM-39.md`](demos/MM-39.md).
+
+- **A production image after all.** MM-10 ran the development image at home because a second
+  build path was not worth it. It is now, because the server's hand-written one had already
+  drifted: no GD (so a recipe photo could not be saved), PHP 8.5, no starting settings. The
+  `Dockerfile` has one `base` (PHP, extensions, `mysqldump`) and two images on it: `dev`,
+  which `compose.yaml` names, and `prod`, the default. What the tests run on and what the
+  server runs differ only above `base`.
+- **`prod` runs as `www-data`, on 8080, with the code read-only.** `www-data` takes the
+  server user's id, as in development, so the backups are files that user can read.
+- **The scheduler is not behind a compose profile**, unlike the shared template. Milly
+  without it looks fine and posts, reminds and backs up nothing, which is what happened.
+- **Photos and logs are on volumes; the backups are a folder**, `~/docker/mealplanner-milly/backups`,
+  shared with the dumps `deploy.sh` takes. Milly only ever counts and prunes `milly-*`
+  files, so it leaves those alone, and nothing prunes them.
+- **MySQL 8.4 has a volume of its own, `mysql84-data`.** The template's name, `db-data`,
+  was the 8.0 volume, which 8.4 would have upgraded in place with no way back. The data went
+  over by dump and restore. The 8.0 volume (`mealplanner-milly_db-data`) stays until the
+  household says it can go.
+- **Migrating is `deploy.sh`'s job, after its backup**, not something the container does on
+  start. So is `HouseholdDefaultsSeeder`, which only adds. The cost: putting an old backup
+  back by hand needs `artisan migrate` afterwards (README, "Backups").
+- **Settings files: `.env` for compose, `app.env` for Milly.** The configuration is cached
+  when the container starts, so an edit needs `docker compose up -d`. Settings → Slack used to
+  say "nothing needs restarting"; it now names the file and the command.
+- **Going back stops at MM-39**: earlier versions have no `prod` image.
+
 ## What MM-32 added (the recipe agent)
 
 The household's recipe agent is a Claude skill in `tools/recipe-agent/`. They install
@@ -3416,8 +4019,8 @@ never knows it exists. Demo: [`docs/demos/MM-32.md`](demos/MM-32.md). How to ins
     app, so the household's packs are listed in the skill's `bulk-packs.md`. It starts
     with "Ground beef" and the household keeps it in step with the Bulk ingredients
     page. The agent never starts a new pack. The checker warns when a file names one
-    that isn't listed. This replaces MM-29's agent block, which told the agent to tag
-    any main protein.
+    that isn't listed. This replaces the agent block's "a main protein" rule (MM-29's,
+    then MM-28's).
   - **A twist on a classic says so in its name**: "Cauliflower Chicken Alfredo", so a
     classic alfredo can still come in under its own name.
 
@@ -3454,3 +4057,17 @@ never knows it exists. Demo: [`docs/demos/MM-32.md`](demos/MM-32.md). How to ins
   - The spec's own example (`docs/examples/recipe.json`) says "Flour tortillas" and a
     "Chicken thighs" pack, which the agent's checker would warn about. It is the
     app's example of the format, not the agent's output, so it is left alone.
+
+- **MM-28 merged first, so MM-32 took its format change** (the brief's "whichever
+  merges second"). The schema copy now has `"bulk_pack"`, and the rules mark a kept
+  pack on its row with `"bulk_pack": true`, leaving `"bulk_packs"` as `[]`. The
+  household's rule still holds: only packs in `bulk-packs.md`, so MM-28's "a main
+  protein" wording in the agent block is replaced. The checker warns on a marked row
+  that isn't a kept pack. Its "same pack twice" check stays on `"bulk_packs"` alone,
+  as the reader's does. Nana's Shepherd's Pie marks its Ground beef row.
+  - **Found by the household's own file.** Their Claude made
+    `mama-phat.json` (Mama Phat, from a YouTube video) before MM-32 merged, most
+    likely from main's agent block, since only main had the row mark. It uses `"bulk_pack": true`, which this branch's checker refused
+    until the merge, so the contract held from one side only until now. That file
+    also marked "Pork loin" (not a kept pack) and wrote "Green onions" and "Chili
+    flakes" (other names on the shared list): the checker now warns on all three.

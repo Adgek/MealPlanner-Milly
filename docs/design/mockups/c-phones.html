@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<!-- MM-30: direction C on a phone. ?v=day|evening|brands picks the board. -->
+<html lang="en"><head><meta charset="utf-8"><title>MM-30 · C on a phone</title>
+<style>
+ body{font-family:system-ui,sans-serif;background:#d6d3d1;margin:0;padding:16px 24px;color:#1c1917}
+ h1{margin:0 0 4px;font-size:22px} p{margin:0 0 10px;font-size:15px;color:#44403c}
+ .row{display:flex;gap:18px} figure{margin:0} figcaption{font-weight:600;margin-bottom:6px}
+ img{height:560px;border-radius:22px;box-shadow:0 2px 10px #0003} section{display:none} section.on{display:block}
+</style></head><body>
+<section id="day"><h1>C · Smart home tiles, on a phone (day)</h1><p>/plan · /recipes · /settings. Tab bar instead of a wrapping nav; one row of labelled icon buttons per night; Remove moves into the editor.</p>
+ <div class="row"><figure><figcaption>/plan</figcaption><img src="../screenshots/c-plan-day.jpg"></figure><figure><figcaption>/recipes</figcaption><img src="../screenshots/c-recipes-day.jpg"></figure><figure><figcaption>/settings</figcaption><img src="../screenshots/c-settings-day.jpg"></figure></div></section>
+<section id="evening"><h1>C · Smart home tiles, on a phone (evening: the phone's own dark mode)</h1><p>/plan · /recipes · /settings</p>
+ <div class="row"><figure><figcaption>/plan</figcaption><img src="../screenshots/c-plan-eve.jpg"></figure><figure><figcaption>/recipes</figcaption><img src="../screenshots/c-recipes-eve.jpg"></figure><figure><figcaption>/settings</figcaption><img src="../screenshots/c-settings-eve.jpg"></figure></div></section>
+<section id="brands"><h1>The brand colour: logo, primary button, current tab, links</h1><p>Meaning colours (shop blue, prep orange, cooks…) stay the same in all four.</p>
+ <div class="row"><figure><figcaption>Cyan (Home Assistant)</figcaption><img src="../screenshots/c-plan-cyan.jpg"></figure><figure><figcaption>Paprika</figcaption><img src="../screenshots/c-plan-paprika.jpg"></figure><figure><figcaption>Basil (chosen)</figcaption><img src="../screenshots/c-plan-day.jpg"></figure><figure><figcaption>Plum</figcaption><img src="../screenshots/c-plan-plum.jpg"></figure></div></section>
+<script>const v=new URLSearchParams(location.search).get('v'); document.querySelectorAll('section').forEach(s=>{ if(!v||s.id===v) s.classList.add('on'); });</script>
+</body></html>

@@ -49,7 +49,7 @@ final class ReminderMessage
         $heading = 'Tonight, '.CalendarDate::of($night)->format('D j M').': ';
 
         if ($card === null) {
-            return $heading."nothing is planned yet.\n".'The plan: '.$planUrl."\n".PlanPostMessage::HOME_WIFI;
+            return $heading."nothing is planned yet.\n".'The plan: '.$planUrl."\n".PlanPostMessage::whereItOpens($planUrl);
         }
 
         $lines = [$heading.$card->dinner];
@@ -73,7 +73,7 @@ final class ReminderMessage
 
         if ($card->nothingFits) {
             $lines[] = rtrim((string) $card->deadEndAdvice(), '.').': '.$planUrl;
-            $lines[] = PlanPostMessage::HOME_WIFI;
+            $lines[] = PlanPostMessage::whereItOpens($planUrl);
         }
 
         return implode("\n", $lines);
@@ -117,7 +117,7 @@ final class ReminderMessage
      */
     public static function short(string $text, string $planUrl): string
     {
-        return strtok($text, "\n")."\n\n".PlanPostMessage::TOO_LONG.' '.$planUrl."\n".PlanPostMessage::HOME_WIFI;
+        return strtok($text, "\n")."\n\n".PlanPostMessage::TOO_LONG.' '.$planUrl."\n".PlanPostMessage::whereItOpens($planUrl);
     }
 
     /** "today", "tomorrow", "yesterday" or "on Mon 12 Jan", counted from the reminder's day. */
@@ -151,7 +151,7 @@ final class ReminderMessage
         if ($nights === null || $nights === []) {
             return $heading."\n"
                 .'There is no plan for this shop yet, so there is no list. Make one on the plan: '.$planUrl."\n"
-                .PlanPostMessage::HOME_WIFI;
+                .PlanPostMessage::whereItOpens($planUrl);
         }
 
         $count = NightRuns::count($nights);
@@ -166,7 +166,7 @@ final class ReminderMessage
         }
 
         $lines[] = 'The list and its ticks: '.$planUrl;
-        $lines[] = PlanPostMessage::HOME_WIFI;
+        $lines[] = PlanPostMessage::whereItOpens($planUrl);
 
         return implode("\n", $lines);
     }
@@ -201,7 +201,7 @@ final class ReminderMessage
             }
 
             $lines[] = 'Mark each one done on the plan once it is made: '.$planUrl;
-            $lines[] = PlanPostMessage::HOME_WIFI;
+            $lines[] = PlanPostMessage::whereItOpens($planUrl);
         }
 
         if ($low !== []) {

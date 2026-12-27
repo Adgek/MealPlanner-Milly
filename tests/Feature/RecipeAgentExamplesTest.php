@@ -40,7 +40,10 @@ it('saves every sample the agent wrote, each waiting for the household', functio
         expect($recipe->to_check)->toContain('cookable_by', 'kid_off_ramp')
             ->and($recipe->source)->toBe($file['source'])
             ->and($recipe->ingredients()->count())->toBe(count($file['ingredients']))
-            ->and($recipe->bulkIngredients->pluck('name')->all())->toBe($file['bulk_packs']);
+            ->and($recipe->bulkIngredients->pluck('name')->all())->toBe(array_values(array_merge(
+                array_column(array_filter($file['ingredients'], fn (array $row): bool => ($row['bulk_pack'] ?? false) === true), 'name'),
+                $file['bulk_packs'],
+            )));
     }
 
     // The agent only tags packs the household keeps, so none was started.

@@ -10,7 +10,8 @@ clears the checks a JSON Schema can't express, which the upload also makes:
   - an amount has at most two decimal places;
   - the same ingredient in the same unit is not listed twice (case and spacing
     ignored);
-  - the same bulk pack is not listed twice (case and accents ignored).
+  - the same bulk pack is not listed twice in "bulk_packs" (case and accents
+    ignored; a marked row that "bulk_packs" also lists is one pack, and fine).
 
 It adds the agent's own rules, which the upload doesn't make but the household
 asked for:
@@ -18,9 +19,10 @@ asked for:
   - "source" is filled in (an error);
   - an ingredient called by another name than the shared list's
     (reference/ingredient-names.md) is pointed out (a warning);
-  - a cook given without the household asking, a bulk pack that isn't one the
-    household keeps (bulk-packs.md), and a bulk pack with no ingredient row of
-    the same name (warnings).
+  - a cook given without the household asking, a bulk pack (a row marked
+    "bulk_pack": true, or a name in "bulk_packs") that isn't one the household
+    keeps (bulk-packs.md), and a "bulk_packs" name with no ingredient row of the
+    same name (warnings).
 
 Exit code 0: every file passes (warnings may be printed). 1: at least one file
 would be refused. 2: a file could not be read. 3: the schema uses something this
@@ -326,11 +328,15 @@ def agent_rules(recipe: dict) -> tuple[list[str], list[str]]:
             warnings.append(f'ingredients[{i}].name: "{row["name"]}" is "{better}" on the shared list. Use that, so the grocery list adds them up.')
     names = {pack_key(tidy(row["name"])) for row in rows}
     kept = household_packs()
+    not_kept = "is not one of the household's packs (bulk-packs.md), so the upload would start a new one. Leave it unmarked unless they told you they keep it."
+    for i, row in enumerate(rows):
+        if row.get("bulk_pack") is True and kept is not None and pack_key(tidy(row["name"])) not in kept:
+            warnings.append(f'ingredients[{i}].bulk_pack: "{row["name"]}" {not_kept}')
     for i, pack in enumerate(recipe.get("bulk_packs") or []):
         if not isinstance(pack, str):
             continue
         if kept is not None and pack_key(tidy(pack)) not in kept:
-            warnings.append(f'bulk_packs[{i}]: "{pack}" is not one of the household\'s packs (bulk-packs.md), so the upload would start a new one. Leave it out unless they told you they keep it.')
+            warnings.append(f'bulk_packs[{i}]: "{pack}" {not_kept}')
         if pack_key(tidy(pack)) not in names:
             warnings.append(f'bulk_packs[{i}]: "{pack}" has no ingredient row of the same name.')
     return errors, warnings

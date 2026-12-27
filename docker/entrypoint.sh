@@ -1,15 +1,27 @@
 #!/bin/bash
 # Container entrypoint for both PHP services.
 #
-# CONTAINER_ROLE=app        first boot of a fresh clone: create .env, install
-#                           dependencies, generate the app key, build assets,
-#                           run migrations, then hand off to Apache.
+# CONTAINER_ROLE=app        on every start: create .env if missing, install
+#                           dependencies and rebuild the assets if they are
+#                           missing or older than what they are made from,
+#                           generate the app key, run migrations, then hand off
+#                           to Apache.
 # CONTAINER_ROLE=scheduler  wait until the app container has finished that work,
 #                           then hand off to docker/scheduler.sh, which
 #                           runs `artisan schedule:run` every minute (MM-10).
 #
 # Everything here is idempotent, so restarts are cheap.
+#
+# `entrypoint.sh refresh` does the same install, build and migrate steps in a
+# container that is already running, then exits instead of starting Apache. That
+# is what `make refresh` and `make update` run after a `git pull`: a pull that
+# does not change the image does not recreate the container, so this script would
+# otherwise never see the new code.
 set -euo pipefail
+
+if [ "${1:-}" = "refresh" ]; then
+    CONTAINER_ROLE=refresh
+fi
 
 ROLE="${CONTAINER_ROLE:-app}"
 APP_DIR=/var/www/html
@@ -61,27 +73,58 @@ wait_for_db() {
     return 1
 }
 
+# What the front-end build is made from. Tailwind finds its classes in the Blade
+# views and in app/ (app/View/Meaning.php), so those count as well as the CSS and
+# JS. `git pull` gives every file it changes a fresh modification time, so a file
+# here newer than the manifest means the build predates the code.
+BUILD_INPUTS=(package.json package-lock.json vite.config.js resources app)
+
+# Set when this run installed something, so the assets are rebuilt against it.
+DEPENDENCIES_CHANGED=0
+
 install_php_dependencies() {
     if [ ! -f vendor/autoload.php ]; then
         log "installing PHP dependencies (first boot, this takes a minute)"
-        composer install --no-interaction --prefer-dist
-        own vendor composer.lock
+    elif [ composer.lock -nt vendor/composer/installed.json ]; then
+        log "composer.lock changed, updating PHP dependencies"
+    else
+        return 0
     fi
+    composer install --no-interaction --prefer-dist
+    own vendor composer.lock
+    DEPENDENCIES_CHANGED=1
 }
 
 install_node_dependencies() {
+    # npm writes node_modules/.package-lock.json on every install, so it is older
+    # than package-lock.json exactly when the lockfile changed since.
     if [ ! -d node_modules/vite ]; then
         log "installing Node dependencies"
-        npm ci --no-audit --no-fund
-        own node_modules
+    elif [ package-lock.json -nt node_modules/.package-lock.json ]; then
+        log "package-lock.json changed, updating Node dependencies"
+    else
+        return 0
     fi
+    npm ci --no-audit --no-fund
+    own node_modules
+    DEPENDENCIES_CHANGED=1
+}
+
+assets_are_stale() {
+    local manifest=public/build/manifest.json
+
+    [ -f "$manifest" ] || return 0
+    [ "$DEPENDENCIES_CHANGED" = 1 ] && return 0
+    [ -n "$(find "${BUILD_INPUTS[@]}" -newer "$manifest" -print -quit 2>/dev/null)" ]
 }
 
 build_assets() {
-    if [ ! -f public/build/manifest.json ]; then
+    if assets_are_stale; then
         log "building front-end assets"
         npm run build
         own public/build
+    else
+        log "front-end assets are up to date"
     fi
 }
 
@@ -108,8 +151,7 @@ fix_permissions() {
     chmod -R ug+rwX storage bootstrap/cache 2>/dev/null || true
 }
 
-case "$ROLE" in
-app)
+bring_up_to_date() {
     ensure_env_file
     install_php_dependencies
     ensure_app_key
@@ -126,7 +168,17 @@ app)
     log "clearing stale caches"
     php artisan config:clear
     php artisan view:clear
+}
+
+case "$ROLE" in
+app)
+    bring_up_to_date
     log "ready on http://localhost:${APP_PORT:-8000}"
+    ;;
+refresh)
+    bring_up_to_date
+    log "up to date; reload the page"
+    exit 0
     ;;
 scheduler)
     # The app container owns installs and migrations; just wait them out. compose

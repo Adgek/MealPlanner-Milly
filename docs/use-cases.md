@@ -20,7 +20,7 @@ Every use case carries a ticket and a state.
 | Tag | What it means |
 | --- | --- |
 | **built** | The code does it today, from the route or the command named beside it. |
-| **in flight** | A ticket is being worked now — in Doing or Needs Review — and its code is not on `main`. Today that is MM-30, still tagged planned until its rows change on merge. |
+| **in flight** | A ticket is being worked now — in Doing or Needs Review — and its code is not on `main`. As MM-34 lands, that is MM-35 (recipe photos), still tagged planned until its rows change on merge. |
 | **planned** | A ticket exists, in the backlog. Nothing is written. |
 | **idea** | `AppPlan.md` or the parking lot in `docs/decisions.md` asks for it. No ticket. |
 
@@ -111,6 +111,23 @@ The phone layout is real for the pages that exist — `tests/Feature/PhoneLayout
 pins it — and the kitchen tablet has its own page, `/dashboard` (MM-14), laid out for
 1280×800 landscape and walked at that size in a browser, not yet on the real tablet.
 
+How both surfaces are going to look was chosen with the household in MM-30: "Smart home
+tiles", after Home Assistant's dashboards, with food photos, basil green, and day and
+evening following the device's own dark mode. It is written down in
+[`design.md`](design.md). **The theme is built (MM-34)**: every page in the tokens,
+Figtree and Material Design Icons, light by day and dark when the device is in dark mode
+(the dashboard too, which was dark all day), and on a phone a bottom tab bar in place of
+the links that wrapped onto two lines. **Recipe photos exist (MM-35)**, shown on the
+recipe's edit page, on `/plan`, on the kitchen dashboard and on the vault's rows.
+**`/plan` is rearranged (MM-37)**: a card per night with the dish's photo and one row of
+Lock · Change · Re-roll, and the list as a card per aisle. **So is the dashboard
+(MM-36)**: today first, tonight's photo card, today's jobs as tiles, the week as a photo
+strip. **And the other phone pages (MM-38)**: `/recipes` with search and filter chips,
+the editors, `/kitchen`, `/kid-foods`, bulk ingredients and `/settings`, as list rows and
+settings rows, with Remove moved from the rows into each editor.
+[demo](demos/MM-30.md), [demo](demos/MM-34.md), [demo](demos/MM-35.md), [demo](demos/MM-37.md), [demo](demos/MM-36.md),
+[demo](demos/MM-38.md)
+
 ---
 
 ## 1. The household's own rules
@@ -186,39 +203,50 @@ flowchart LR
         see(["See the vault<br/>built · MM-15"])
         edit(["Add or edit a recipe: who can cook it,<br/>effort, kid off-ramp, ingredients, prep<br/>built · MM-15"])
         packs(["Keep the bulk packs<br/>and their fridge life<br/>built · MM-15"])
+        mark(["Mark an ingredient as a bulk pack<br/>while writing the recipe<br/>built · MM-28"])
         retire(["Retire a recipe, or bring it back<br/>built · MM-15"])
         delete(["Delete one nothing points at<br/>built · MM-15"])
         kidfoods(["Keep the kid backup inventory<br/>built · MM-15"])
         import(["Upload a recipe file<br/>built · MM-29"])
         links(["Turn a recipe page or video<br/>into a recipe file<br/>built · MM-32"])
+        photo(["Give a recipe a photo of the dish<br/>built · MM-35"])
+        find(["Find a recipe by searching<br/>or filtering the vault<br/>built · MM-38"])
     end
 
     cooks --> see
     cooks --> edit
     cooks --> packs
+    cooks --> mark
     cooks --> retire
     cooks --> delete
     cooks --> kidfoods
     cooks --> import
     cooks --> links
+    cooks --> photo
+    cooks --> find
 
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
     classDef built fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
+    classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks actor
-    class see,edit,packs,retire,delete,kidfoods,import,links built
+    class see,edit,packs,mark,retire,delete,kidfoods,import,photo,links built
+    class find planned
 ```
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
 | See every recipe, and what each one is missing | built · MM-15 | `/recipes`. Opened: the five seeded recipes, each with who may cook it, its effort tier, its counts and its bulk packs |
-| Add or edit a recipe | built · MM-15 | `/recipes/new`, `/recipes/{recipe}/edit`. Opened: name, who can cook it, effort tier, kid off-ramp, where it is from (MM-29), the bulk-pack checkboxes, the ingredient rows (amount, unit, store section, pantry basic) and the prep steps with hours ahead. One transaction per save. A recipe with no ingredients is refused (MM-5, the household's call); a cupboard-only meal ticks them as pantry basics |
+| Add or edit a recipe | built · MM-15 | `/recipes/new`, `/recipes/{recipe}/edit`. Opened: name, who can cook it, effort tier, kid off-ramp, where it is from (MM-29), the ingredient rows (amount, unit, store section, pantry basic, bulk pack since MM-28), the other bulk packs' checkboxes and the prep steps with hours ahead. One transaction per save. A recipe with no ingredients is refused (MM-5, the household's call); a cupboard-only meal ticks them as pantry basics |
 | Keep the bulk packs | built · MM-15 | `/recipes/bulk-ingredients`. Opened: `Ground beef` at 2 days, `Tortillas` blank — blank means the Settings default. 1–14 days, the same range as the Settings default, from one place (MM-25) |
-| Retire a recipe so the picker stops drawing it, or bring it back | built · MM-15 | `/recipes`. `recipes.retired_at`, not a delete: `meal_history` and any plan night pointing at it stay true |
-| Delete a recipe for good | built · MM-15 | `/recipes`, offered only when no history and no plan night point at it, re-checked inside the transaction |
+| Mark an ingredient as a bulk pack while writing a recipe | built · MM-28 ([demo](demos/MM-28.md)) | `/recipes/{recipe}/edit` → each ingredient row's "Bulk pack" box: makes the pack named like the row, or reuses the one already kept (case and accents ignored), with its fridge life on the row (blank is the Settings default). Unticking the last row of that name takes the pack off the recipe; the pack stays. Packs no row is named like are ticked under "Other bulk packs it splits", and a pack is only ever in one of the two places. A recipe file marks a row with `"bulk_pack": true` (still `milly-recipe/1`). Walked: Beef Bulgogi and White Boy Tacos marked on "Ground beef" from no packs, one pack between them, and `milly:plan --dry-run --seed=4` paired them. Renaming a pack does not rename the rows named like it (MM-33) |
+| Retire a recipe so the picker stops drawing it, or bring it back | built · MM-15, MM-38 | The recipe's editor → "Remove it" (MM-38: no longer on the vault's rows); "Bring back" on its row under "Out of the vault". `recipes.retired_at`, not a delete: `meal_history` and any plan night pointing at it stay true |
+| Delete a recipe for good | built · MM-15, MM-38 | In the recipe's editor (MM-38), offered only when no history and no plan night point at it, re-checked inside the transaction |
 | Keep the kid off-ramp inventory | built · MM-15 | `/kid-foods`. Opened: the five seeded backups, each with the amount and the unit it is bought in. A name on the list twice, accents and case aside, is refused on the form (MM-25) |
 | Load the household's own recipes from a file | built · MM-29 ([demo](demos/MM-29.md)) | `/recipes` → "Upload a recipe file": one `milly-recipe/1` JSON file ([spec](recipe-file-format.md), [schema](recipe-file.schema.json), also at `/recipes/file-format`). Saved in one transaction, or refused with every problem named by its field (`ingredients[3].unit (Lime): "handful" is not a unit…`). A name already in the vault asks: replace it in place, or save under another name. Fields the file leaves to the household, and guessed amounts, open in the editor marked, and the picker skips the recipe until it is saved there. Packs and store sections match existing ones ignoring case. Never deletes. One file at a time. Kid foods, kitchen projects and the freezer stash are typed in on their own pages (MM-15) |
+| Give a recipe a photo of the dish | built · MM-35 ([demo](demos/MM-35.md)) | `/recipes/{recipe}/edit` and `/recipes/new` → "Photo": take or choose one on a phone, or paste a link to a picture or to a recipe page (its `og:image`), downloaded once on save. Resized to `<key>-large.jpg` (1600 px) and `<key>-small.jpg` (320 px square) in `storage/app/photos`, served from `/photos/…`; replace and remove on save. JPEG, PNG, WebP or GIF up to 20 MB, refused in a sentence otherwise. In the nightly backup as `milly-….photos.tar`, put back by `make restore`, proved by `make restore-check`. No photo is the dinner `x-icon-dot` with a fork and knife (`x-recipe-photo`, in `design.md`'s components, for MM-36 to MM-38 to use). Walked at 390 px with headless Chrome, not yet with a real phone's camera. The editor, `/plan`'s night cards (MM-37) and the vault's rows (MM-38; a row without one says "Add a photo") show them; the dashboard (MM-36) is next |
+| Find a recipe by searching or filtering the vault | built · MM-38 ([demo](demos/MM-38.md)) | `/recipes`: a search field (every word typed, in the name or a bulk pack's name, case and accents aside) and filter chips — "Me can cook" / "Partner can cook" under the household's names (a recipe for both counts for either), "15 min", "Splits a bulk pack" — narrowing the vault together, with "All N" to clear them and "Showing 2 of 5." while any is on. Kept in the address, so Back from a recipe returns to the same list. Rules in `App\Vault\VaultFilter` (unit-tested). Only the in-vault list is filtered |
 | Import a recipe from a link or a YouTube video | built · MM-32 ([demo](demos/MM-32.md)) | The household's own Claude, with the recipe agent skill in [`tools/recipe-agent/`](../tools/recipe-agent/) installed: a web page, a YouTube link (description and transcript, fetched with `yt-dlp`; a written recipe the description links to is read too), pasted text or a recipe-card photo becomes one `milly-recipe/1` file per dinner, checked by the skill's `check_recipe.py` before it is handed over, then uploaded on `/recipes`. Guessed amounts are marked, the cook and the kid off-ramp are always left to the household, the effort tier too when the times are unclear, and ingredient names come from a shared list (`reference/ingredient-names.md`) so the grocery list adds them up. A bulk pack only when it is one the household keeps (`bulk-packs.md`). The app never calls it; `RecipeAgentContractTest` keeps its schema, rules and checker in step with the app. Without the skill, the same rules pasted into a Claude project ([`recipe-file-format.md`](recipe-file-format.md)) |
 
 ---
@@ -270,7 +298,8 @@ flowchart LR
 | Narrow a solo night to her quick meals or the freezer | built · MM-6, MM-20 | The cap is `PlanningRules::timeAvailableOn()`, called from `NightPicker`; the pick carries the result (`Pick::$timeAvailable`). A 60-minute Saturday she is on her own for prints as *"15-min chaos (capped from 60-min+ project)"* in `milly:plan` and on `/plan` — [demo](demos/MM-20.md) |
 | See why a night came out empty | built · MM-6, MM-20 | `milly:plan`'s Note column, from the stored `plan_nights.pick_reason` worded by `Pick::explain()`. Ran it: *"Nothing fits a 30-min workhorse night with Together cooking: 1 need more than 30 min; 4 are already spoken for this window…"*. The household's own reason for a one-off change prints on its own line beside the planner's, never instead of it (MM-20, [demo](demos/MM-20.md)) |
 | Try a roll without saving, or with a fixed seed | built · MM-6 | `milly:plan --dry-run`, `--seed=42`, `--replan`. Ran all three |
-| Review the window — nights, cooks, time, dinners, off-ramps — on a phone | built · MM-8, MM-20 | `/plan` (`app/Livewire/Plan.php`, `app/Review/NightCard.php`). Covered by `tests/Feature/PlanPageTest.php`; walked in a browser by the MM-8 and MM-20 sessions, not yet on two real phones. Shows the time the picker allowed, and the planner's note and the household's reason as two lines, a night off's reason once (MM-20) |
+| Review the window — nights, cooks, time, dinners, off-ramps — on a phone | built · MM-8, MM-20, MM-37 | `/plan` (`app/Livewire/Plan.php`, `app/Review/NightCard.php`). Covered by `tests/Feature/PlanPageTest.php`; walked in a browser by the MM-8 and MM-20 sessions, not yet on two real phones. Shows the time the picker allowed, and the planner's note and the household's reason as two lines, a night off's reason once (MM-20). In the new look since MM-37: the shops as a segmented control, a badge row (the shop, how much is left to buy, the prep block's projects), and a card per night with the dish's photo, the cook and the time as chips, the raw split and anything to start ahead on tinted lines, and one row of Lock · Change · Re-roll. Walked at 390 px, day and evening, in headless Chrome. [demo](demos/MM-37.md) |
+| See on each night what it needs started ahead | built · MM-37 | `/plan`, on the night's card: a recipe's prep step with a lead time, on a tinted line with the day, "Marinate the beef — Start by 4:00 pm on Mon 14 Dec", or "Overdue: it should have started by …" once that has gone by. The same tasks and rule as the dashboard and Slack (`PrepReminders::tasksFrom()`, `AheadOfDinner`), worded by `App\Reminders\PrepLines`. Not a freezer meal's thaw yet: that is on the dashboard and in the prep reminder only. [demo](demos/MM-37.md) |
 | Re-roll a night, lock one, hand-pick a meal | built · MM-8 | `/plan`, each night's Change panel: `Plan::reroll()`, `lock()`, `unlock()`, `choose()` calling the `MealPlanner` night methods. Choosing by hand locks the night. Covered by `tests/Feature/PlanChangesTest.php` |
 | Say one date is different: eating out, travel, leftovers | built · MM-8 | `/plan`, Change panel: `Plan::overrideNight()`, `nightOff()`, `backToTheWeek()` over `MealPlanner::setOverride()` / `clearOverride()`. Covered by `tests/Feature/PlanChangesTest.php` |
 | Buy one bulk pack for two meals, with the split note and the fridge-life check | built · MM-11 | The draw prefers a dinner that splits a pack with one already on the window, inside the pack's fridge life counted from the shop (`raw_split_preference`, a setting since MM-27, `RawSplitPairing`), and never draws a second half past it while another recipe fits — a retired dinner kept by a lock included (MM-27). When even the first dinner is past it, or the second is the night after the last raw day, the note says to freeze on the shopping day, and the thaw is the evening before the second (MM-27). The note names that day whatever day it is read. Known limit: a pair formed by a change made after that day (a late hand-pick, re-roll or lock, or a neighbouring night re-pairing the pack) still says to freeze then; check the fridge (`docs/decisions.md`, "What MM-27 added"). Ran `milly:plan --dry-run --seed=4`: *"Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 8 Dec."* on Monday's bulgogi. A hand-pick, lock or re-paired neighbouring night past the fridge life is kept, and the first night says to freeze the second half. Same note on `/plan`, the dashboard and the Slack post. [demo](demos/MM-11.md) |
@@ -364,6 +393,7 @@ flowchart LR
         thaw(["Be told the night before to thaw it<br/>built · MM-13"])
         cooked(["Have the dinner recorded once<br/>the night has gone by<br/>built · MM-6"])
         ateout(["Confirm it: 'we cooked it', 'we ate out'<br/>idea"])
+        glance(["See tonight and today's jobs at a glance,<br/>with a photo, light by day, dark at night<br/>built · MM-36"])
     end
 
     cooks --> tonight
@@ -373,6 +403,7 @@ flowchart LR
     sched --> thaw
     cooks --> cooked
     cooks --> ateout
+    cooks --> glance
     offramp -. "served" .-> kids
 
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
@@ -381,14 +412,16 @@ flowchart LR
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks,partner,kids,sched actor
     class freezer,cooked,tonight,offramp,prepnow,thaw built
+    class glance planned
     class ateout idea
 ```
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
-| Know tonight's dinner and who is cooking | built · MM-14, MM-13 | `/dashboard`, the kitchen tablet: "Tonight", the dinner in 60 px letters, "Cooking: Milly · 15-min chaos (capped from 60-min+ project)", from the same `NightCard` as `/plan` and the Slack post. Moves to the next night at midnight in the kitchen with nobody touching it (`KitchenDashboardTest`). A retired dinner kept by a lock reads "Out of the vault"; when the app cannot be reached for three polls, a "Last updated 9:38 am" bar says the board may be out of date, and a reload during an outage waits and comes back by itself (MM-27, [demo](demos/MM-27.md)). **In Slack** at `daily_dinner_reminder_time` (3:00 pm) until dinner: "Tonight, Mon 12 Jan: Beef Bulgogi / Cooking: Adrian · 30-min workhorse / Kids: …", from the same card. [demo](demos/MM-14.md), [demo](demos/MM-13.md) |
+| Know tonight's dinner and who is cooking | built · MM-14, MM-13 | `/dashboard`, the kitchen tablet: "Tonight · 6:00 pm", the dinner in 48 px letters under its photo (MM-36), the cook ("Milly", in her colour) and the time ("15-min chaos (capped from 60-min+ project)") as two tiles, from the same `NightCard` as `/plan` and the Slack post. Moves to the next night at midnight in the kitchen with nobody touching it (`KitchenDashboardTest`). A retired dinner kept by a lock reads "Out of the vault"; when the app cannot be reached for three polls, a "Last updated 9:38 am" bar says the board may be out of date, and a reload during an outage waits and comes back by itself (MM-27, [demo](demos/MM-27.md)). **In Slack** at `daily_dinner_reminder_time` (3:00 pm) until dinner: "Tonight, Mon 12 Jan: Beef Bulgogi / Cooking: Adrian · 30-min workhorse / Kids: …", from the same card. [demo](demos/MM-14.md), [demo](demos/MM-13.md) |
+| See tonight's dinner and today's jobs at a glance from across the kitchen, with a photo of the dish, light by day and dark in the evening | built · MM-36 | `/dashboard` as MM-30 chose it ([design](design.md#the-kitchen-dashboard)): badges on top ("Shop in 19 min" on the day, "Prep block Mon 8 pm", "Freezer 5 · 1 low"); tonight's photo card (`x-recipe-photo`, or the night's icon) with the cook, the time, the raw split and the kids' line; Today then Tomorrow as one tile per job in time order (`App\Dashboard\Job`), today's shop the strong blue tile until it has gone by, a quiet day one calm tile, "and N more"; This week as a strip of photo circles with the next shop's tile. Light by day, dark by the tablet's switch (MM-34). Walked at 1280×800 in both themes in eight cases, not yet on the real tablet. [demo](demos/MM-36.md) |
 | Read tonight's kid off-ramp | built · MM-8, MM-9, MM-14, MM-13 | On tonight's card on `/dashboard` ("Kids: …"), on every night of `/plan`, in the shopping-day post, and in the daily dinner reminder in Slack (MM-13) |
-| See what to prep or thaw today and tomorrow | built · MM-14 | `/dashboard` → "Prep today" / "Prep tomorrow": "Soak the beans — Start by 6:00 pm · for Chili tomorrow", "Move Frozen minestrone from the freezer to the fridge", and the frozen half of a raw split, "Ground beef: move the frozen half from the freezer to the fridge" (MM-27). A start gone by is dimmed and reads "Overdue: it should have started by 4:00 pm" (MM-27). The rule is `App\Reminders\AheadOfDinner` (dinner time less the lead time, on the kitchen clock; across a clock change the earlier of real hours and the clock counted back, MM-13), read through `PrepReminders`, which the Slack prep reminder posts too (MM-13). [demo](demos/MM-14.md) |
+| See what to prep or thaw today and tomorrow | built · MM-14, MM-36 | `/dashboard` → "Today" / "Tomorrow", a tile each in time order with the shop and the prep block (MM-36): "Soak the beans — Start by 6:00 pm · for Chili tomorrow", "Move Frozen minestrone from the freezer to the fridge", and the frozen half of a raw split, "Ground beef: move the frozen half from the freezer to the fridge" (MM-27). A start gone by is in the soft ink and reads "Overdue: it should have started by 4:00 pm" (MM-27). The rule is `App\Reminders\AheadOfDinner` (dinner time less the lead time, on the kitchen clock; across a clock change the earlier of real hours and the clock counted back, MM-13), read through `PrepReminders`, which the Slack prep reminder posts too (MM-13). [demo](demos/MM-14.md) |
 | Have a solo night come out as a quick meal or a freezer portion | built · MM-6, MM-18 | `NightPicker` with `partner_solo_effort_cap`; the stash is open on her solo nights whatever the cap (MM-18); the portion is held on `plan_nights.holds_freezer_portion` and handed back on a re-roll |
 | Be told the night before to thaw it | built · MM-13 | The Slack prep reminder at `prep_reminder_time` (8:00 am) on the day the thaw starts: "Move Frozen minestrone from the freezer to the fridge — Start by 6:00 pm today · for dinner tomorrow", from `freezer_items.thaw_lead_time_hours` through `PrepReminders`, as `/dashboard` shows it (MM-14). On the autumn clock change it still says 6:00 pm, by the previous dinner. A new freezer meal's thaw time starts at the Settings value, 24 hours to begin with (MM-25). The frozen half of a raw split is in the same prep reminder, the day before (MM-27; it used to be only in that night's dinner reminder). [demo](demos/MM-13.md) |
 | Have the dinner recorded, once the night has gone by | built · MM-6, MM-21 | `MealPlanner::recordPastNightsAsCooked()`, run first inside `planWindow()`'s transaction (MM-21), so every plan catches history up and a plan that fails leaves none. Three queries however long the household has used the app: the kitchen's time zone, one question for the past recipe nights with no history row, and one `INSERT IGNORE`. Idempotent. Freezer nights and nights off are deliberately not recorded. A night counts from midnight on the kitchen clock. **It rides on making a plan, not on the scheduler**: the plan page, `milly:plan`, or MM-9's post making a missing plan. History lags by up to one window between plans, and MM-13 owns nothing here. Demo: [`docs/demos/MM-21.md`](demos/MM-21.md) |
@@ -445,14 +478,14 @@ flowchart LR
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
-| The plan and the grocery list, posted the evening before each shop | built · MM-9 | `milly:post-plan`, run every minute by the scheduler. It posts the shop's window from `plan_post_time` (7:00 pm) the evening before until the shop's own time, once per shop, with each night's dinner, cook and kid off-ramp, the list, and a link to `/plan` that opens on home wifi only. `milly:post-plan --dry-run` prints it without sending; `--shopping-date=… --resend` sends again a post Slack never confirmed, after asking. [demo](demos/MM-9.md), `docs/decisions.md` "What MM-9 added" |
+| The plan and the grocery list, posted the evening before each shop | built · MM-9 | `milly:post-plan`, run every minute by the scheduler. It posts the shop's window from `plan_post_time` (7:00 pm) the evening before until the shop's own time, once per shop, with each night's dinner, cook and kid off-ramp, the list, and a link to `/plan` that opens on home wifi, or on the tailnet when `APP_URL` is a Tailscale address (decided after MM-10). `milly:post-plan --dry-run` prints it without sending; `--shopping-date=… --resend` sends again a post Slack never confirmed, after asking. [demo](demos/MM-9.md), `docs/decisions.md` "What MM-9 added" |
 | Tonight's dinner, the cook and the kid off-ramp, every day | built · MM-13 | `milly:remind`, every minute: at `daily_dinner_reminder_time` (3:00 pm), late but never early, until dinner time. Tonight's card as `/dashboard` builds it — the dinner, "Cooking: Adrian · 30-min workhorse", the kid off-ramp, the planner's note with the raw split (MM-11), and "Just this date: …" (MM-20). A night off, nothing fits and nothing planned each say so. Once per night (`reminder_posts`). [demo](demos/MM-13.md) |
 | The upstream prep nudge — soak the beans for tomorrow's chili | built · MM-13 | The prep reminder at `prep_reminder_time` (8:00 am, a new setting): everything that starts from where the last one stopped until 8:00 am tomorrow, each start once even when the time moves or a day is missed (`reminder_posts.covers_until`), "Soak the beans — Start by 6:00 pm today · for Chili tomorrow", from `PrepReminders::fromSettings()->dueOn($today, $tomorrow)`, the tablet's rule. Not sent on a day with nothing to start. [demo](demos/MM-13.md) |
 | The thaw reminder, and the shopping and prep block reminders | built · MM-13 | The thaw is in the prep reminder the day it starts (group 5). At the shop's own time: the nights the list buys for and the kitchen projects on it. At the prep block's start, until its end: the projects on it, why, what they make. [demo](demos/MM-13.md) |
 | The low-stash warning, in Slack | built · MM-13 | On the prep block reminder, under the projects: each freezer meal at or under the warning level, its count, and whether the project that makes it is on this block (`StashLine`, MM-12). No post of its own: the block is when the household can act on it |
 | See the week's reminders before they go | built · MM-13 | `php artisan milly:reminders`: today and the next six days, each reminder at its time with its text and whether it is sent, due, gone by or never confirmed. Read only, and the same code the sender runs (`RemindCommandTest` compares the two at every reminder's time) |
 | An alert when a shopping-day post never went out | built · MM-10 | Outside the house, since a machine that is off cannot raise its own alarm: after each post Slack confirmed, the scheduled `milly:post-plan` pings a dead man's switch (`MISSED_POST_PING_URL`, `App\Alerts\MissedPostAlert`), once per shop; the service alerts when the ping does not come. `make doctor` prints the schedule to give it. Walked against a real healthchecks server in Docker, with a stand-in for Slack's yes; the household's own account and phones are theirs to set up. [demo](demos/MM-10.md), `docs/decisions.md` "What MM-10 added" |
-| A backup of everything, every day, that can be put back | built · MM-10 | `milly:backup --if-due` on the scheduler; `make backup`, `make restore-check`, `make restore BACKUP=…`. Kept a week, copied to `BACKUP_COPY_DIR` once the household names where. Restored for real in the walk |
+| A backup of everything, every day, that can be put back | built · MM-10 | `milly:backup --if-due` on the scheduler; `make backup`, `make restore-check`, `make restore BACKUP=…`. Kept a week, copied to `BACKUP_COPY_DIR` once the household names where. Restored for real in the walk. The recipe photos go with each dump as `milly-….photos.tar`, and `make restore-check` checks every recipe's photo is in it (MM-35) |
 | Where they are declared | — | `routes/console.php`: `milly:post-plan` and `milly:remind` every minute, `milly:backup --if-due` every fifteen. The times themselves are Settings, read on each run |
 
 ---
@@ -500,12 +533,12 @@ flowchart LR
 | Use case | State | Where it lives |
 | --- | --- | --- |
 | Keep the recurring projects: cadence, what they yield, what to buy | built · MM-15 | `/kitchen`, `/kitchen/projects/new`, `/kitchen/projects/{project}/edit`. Opened: `Big batch minestrone`, every 21 days, makes 6 portions of `Frozen minestrone`, 5 ingredients |
-| See what is due | built · MM-15, MM-14 | `/kitchen`. Opened: both seeded projects read *"due now"* — a project never done is due. Also on `/dashboard` → "Projects due", read-only ("never done", "due since Fri 9 Jan"), with the freezer stash counts beside it and "low" from `FreezerItem::isRunningLow()` (MM-14) |
+| See what is due | built · MM-15, MM-14 | `/kitchen`. Opened: both seeded projects read *"due now"* — a project never done is due. Also on `/dashboard`, read-only: a tile each under tonight's prep block ("Never done before", "Due since Fri 9 Jan"), or named under tomorrow's (MM-36); the freezer stash as a badge, "Freezer 5 · 1 low", with "low" from `FreezerItem::isRunningLow()` (MM-14, MM-36) |
 | Keep the freezer stash counts, thaw time and kid off-ramp | built · MM-15, MM-25 | `/kitchen` → "Freezer stash". Opened: `Frozen minestrone`, 4 portions, 24 thaw hours. The save writes only counts the household actually typed, so it cannot undo the planner. A new row's thaw hours come from Settings (MM-25: walked at 12, while minestrone kept its 24), and two new rows the database would call one name ("Crème fraîche", "Creme fraiche") are refused on the form, as on bulk ingredients and kid foods, instead of a server error. [demo](demos/MM-25.md) |
-| Take a stash item out of play, or bring it back | built · MM-15 | `/kitchen`. `freezer_items.retired_at`; the portions stay counted |
+| Take a stash item out of play, or bring it back | built · MM-15, MM-38 | `/kitchen`: open the meal's row, Remove is the last thing in it (MM-38); "Bring back" beside its row under "Out of the stash". `freezer_items.retired_at`; the portions stay counted |
 | Have a planned chaos or solo night hold a portion, and hand it back on a re-roll | built · MM-6, MM-18 | `plan_nights.holds_freezer_portion`; `PlanNight::releaseFreezerPortion()`. MM-18 gave a stash item its own recency (the last night a portion was spent on) and opened the stash on her solo nights whatever the cap, so raising the cap no longer shuts it |
 | Record a project as done and have the portions added | built · MM-12 | `/plan` → "Prep block" → Done → "Yes, it's done". Walked: "Fresh hummus is done, on the Fri 4 Dec prep block. Next due Fri 11 Dec." — tapped the day after the block, and recorded for the block, so the next plan put it on Fri 11's (MM-12 review). `KitchenProjects::markDone()` records the block's day (or the day it was made, if earlier) on the project and the placement and adds `produces_portions`, in one transaction on locked rows, so a second phone is told "Nothing changed. … was already marked done on …" (walked in two tabs). Before the shop that buys for the block there is no Done button; once the window is over it is refused. The picker, the hand-pick list and MM-18's recency agree with no change of their own. [demo](demos/MM-12.md) |
-| Have a due project land on the next prep block and reach the grocery list | built · MM-12 | `planWindow()` puts every project due by the window's prep block on it (`plan_projects`), after the dinners, in the plan's own transaction: `milly:plan` prints "Prep block Mon 7 Dec: Big batch minestrone (Never done before), Fresh hummus (Never done before)". The shop that buys a prep block is the one whose nights include its date, like that night's dinner. Group 4 has the list. `/dashboard` → "On the prep block" shows the same, done ones included |
+| Have a due project land on the next prep block and reach the grocery list | built · MM-12 | `planWindow()` puts every project due by the window's prep block on it (`plan_projects`), after the dinners, in the plan's own transaction: `milly:plan` prints "Prep block Mon 7 Dec: Big batch minestrone (Never done before), Fresh hummus (Never done before)". The shop that buys a prep block is the one whose nights include its date, like that night's dinner. Group 4 has the list. `/dashboard` shows the same under the prep block's tile on its day, done ones included (MM-36) |
 | See a low freezer meal flagged, and have its project put on sooner | built · MM-12 | `/plan` → "Freezer stash": each count, "Low" at or under `low_freezer_stash_portions` (Settings, default 2, 0 means never), and "Running low: Big batch minestrone goes on the next prep block that is planned." The next plan with a prep block puts it on, "On early: Frozen minestrone is running low", whatever its cadence says. Ran it: minestrone at 1 portion, `milly:plan --shopping-date=2026-12-13` put it on Mon 14 Dec |
 | Have a stash item drawn like any other meal, not at the ceiling | built · MM-18 | The reservation is built (above). A stash item's "recently cooked" is the last night a portion was spent on; its weight is the recipes' own formula. How many portions a fortnight should use is not in AppPlan.md, so the rate is what the vault's rotation makes it |
 
@@ -520,14 +553,14 @@ flowchart LR
 | `php artisan milly:post-plan` | The shopping-day post: `--dry-run` prints it, `--now` and `--shopping-date` send it, and the scheduler sends the due one (MM-9) |
 | `php artisan milly:reminders` / `milly:remind` | The next 7 days of Slack reminders, read only; and the sender the scheduler runs, with `--dry-run`, `--kind= --date=` to send one now, and `--resend` (MM-13) |
 | `/settings` | Every household value: all 17 settings and the weekly cook schedule (MM-4, MM-22, MM-13, MM-25, MM-27, MM-31), and Slack: whether it works, its channel, a test post (MM-31) |
-| `/recipes` + 3 editor routes | The vault, the bulk packs, the ingredients, the prep steps |
+| `/recipes` + 3 editor routes | The vault as list rows with search and filter chips (MM-38), the bulk packs, the ingredients, the prep steps; Remove in the editor |
 | `/kitchen` + 2 editor routes | The projects and the stash counts |
 | `/kid-foods` | The off-ramp inventory |
 | `/plan` | The window's nights, the one-night changes, the prep block's projects with "done", the freezer stash counts with the low ones flagged (MM-12), and the tickable list (MM-8) |
-| `/dashboard` | The kitchen tablet: tonight, the week, prep and thaws, the next shop and prep block, the projects on that block (MM-12) and the stash; refreshes itself (MM-14) |
+| `/dashboard` | The kitchen tablet: badges for the next shop, prep block and freezer; tonight's photo card; today's and tomorrow's jobs as tiles (shop, prep and thaws, the prep block and its projects, MM-12); the week as a photo strip; refreshes itself (MM-14, MM-36) |
 | Slack | The plan and the list, the evening before each shop (MM-9); the prep to start each morning, the shop and prep block reminders, and tonight's dinner each afternoon, with the low freezer meals on the prep block one (MM-13) |
 | The scheduler | Running `milly:post-plan` every minute (MM-9), which also pings the missed-post check, `milly:remind` every minute (MM-13), and `milly:backup --if-due` (MM-10) |
-| The machine at home | `compose.home.yaml`: the port on the LAN address only, `restart: always`; `make doctor` says what is left to set up (MM-10) |
+| The machine at home | `deploy/docker-compose.yml`, put there by `scripts/deploy.sh`: a production image, the port on the Tailscale address only, `restart: always`, photos and logs on volumes, a backup before each deploy, and going back with `scripts/deploy.sh <sha>` (MM-39); `milly:doctor` says what is left to set up (MM-10) |
 
 ## The gaps
 
@@ -571,6 +604,12 @@ says MM-10 "can raise this again"; MM-10's own scope is explicitly LAN-only. So 
 question — accept it, or Tailscale plus a login — is recorded and unowned. MM-10 made
 the LAN-only answer hold on purpose: the home deploy binds the port to the LAN address,
 so a VPN on that machine does not quietly answer it.
+
+**Decided after MM-10: Tailscale, no login.** The household runs the app on its
+Tailscale address, so the plan, the dashboard and the Slack link open on any device on
+their tailnet, at home or on mobile data. No login, because only the household's own
+devices are on the tailnet. `docs/decisions.md`, "Decided after MM-10". This gap is
+closed.
 
 ### 3. A second prep block in a week
 

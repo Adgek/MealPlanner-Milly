@@ -70,17 +70,20 @@ bulk-packs.md lists the bulk packs we keep. Rules:
      those. A video's amounts are not guesses when the cook says them out loud or
      the written recipe it links to gives them. When nobody says how much (common in
      videos), give your best guess and mark it. Never present a guess as fact.
+   - "bulk_pack": true only on the row of a pack we keep (rule 7). Leave it out on
+     every other row.
    - "pantry_basic": true for things a home kitchen usually has: salt, pepper,
      oils, vinegar, dried spices, flour, sugar, rice, dried pasta, stock, soy sauce,
      butter. Otherwise false. ingredient-names.md says it for each name.
    - "store_section": one of Produce, Meat, Seafood, Dairy, Bakery, Frozen, Pantry
      (cans, jars, sauces, oils, spices, stock), Dry goods (rice, pasta, flour, grains,
      dried beans), or null if unsure.
-7. "bulk_packs": only the packs we already keep, listed in bulk-packs.md (or that
-   we name to you), and only when the recipe uses that ingredient. Write the pack's
-   name exactly as listed, and name the ingredient row the same ("Ground beef" in
-   both). Never start a new pack, even for a main protein: two recipes sharing an
-   ingredient is a coincidence, not a pack. If no pack matches, [].
+7. Bulk packs: only the packs we already keep, listed in bulk-packs.md (or that we
+   name to you), and only when the recipe uses that ingredient. Mark that
+   ingredient's row with "bulk_pack": true and name the row exactly as the pack is
+   listed ("Ground beef"); the pack is named like its row. Leave "bulk_pack" out on
+   every other row, and "bulk_packs" as []. Never start a new pack, even for a main
+   protein: two recipes sharing an ingredient is a coincidence, not a pack.
 8. "prep_steps": only what must start BEFORE the night's cooking: soaking beans,
    marinating for more than 30 minutes, thawing, an overnight rise. "description"
    says what to do ("Soak the beans"); "hours_ahead" is a whole number of hours

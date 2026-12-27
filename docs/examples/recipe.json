@@ -6,9 +6,9 @@
     "effort_tier": "30_min_workhorse",
     "kid_off_ramp": "Take some chicken out before the peppers go in; plain chicken, cheese and a warm tortilla.",
     "waiting_on_household": [],
-    "bulk_packs": ["Chicken thighs"],
+    "bulk_packs": [],
     "ingredients": [
-        { "name": "Chicken thighs", "amount": 1.5, "unit": "lb", "store_section": "Meat", "pantry_basic": false },
+        { "name": "Chicken thighs", "amount": 1.5, "unit": "lb", "store_section": "Meat", "pantry_basic": false, "bulk_pack": true },
         { "name": "Bell pepper", "amount": 3, "unit": "count", "store_section": "Produce", "pantry_basic": false },
         { "name": "Onion", "amount": 1, "unit": "count", "store_section": "Produce", "pantry_basic": false },
         { "name": "Lime", "amount": 2, "unit": "count", "store_section": "Produce", "pantry_basic": false },

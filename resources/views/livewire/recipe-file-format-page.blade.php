@@ -26,13 +26,13 @@
         </x-button>
     </div>
 
-    <article class="recipe-format space-y-4 rounded-lg border border-stone-200 bg-white p-4 text-sm leading-6 text-stone-800 sm:p-6
+    <article class="recipe-format space-y-4 rounded-tile border border-line dark:border-night-line bg-card dark:bg-night-card p-4 text-sm leading-6 text-ink dark:text-night-ink sm:p-6
         [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:mt-6 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-4 [&_h3]:font-semibold
-        [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:underline
-        [&_code]:rounded [&_code]:bg-stone-100 [&_code]:px-1 [&_code]:text-xs
-        [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-stone-100 [&_pre]:p-3 [&_pre_code]:bg-transparent [&_pre_code]:p-0
-        [&_table]:block [&_table]:overflow-x-auto [&_table]:text-xs [&_th]:border [&_th]:border-stone-200 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left
-        [&_td]:border [&_td]:border-stone-200 [&_td]:px-2 [&_td]:py-1 [&_td]:align-top">
+        [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:font-semibold [&_a]:text-primary-deep [&_a]:underline dark:[&_a]:text-night-primary
+        [&_code]:rounded [&_code]:bg-ink/5 [&_code]:dark:bg-night-ink/10 [&_code]:px-1 [&_code]:text-xs
+        [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-ink/5 [&_pre]:dark:bg-night-ink/10 [&_pre]:p-3 [&_pre_code]:bg-transparent [&_pre_code]:p-0
+        [&_table]:block [&_table]:overflow-x-auto [&_table]:text-xs [&_th]:border [&_th]:border-line [&_th]:dark:border-night-line [&_th]:px-2 [&_th]:py-1 [&_th]:text-left
+        [&_td]:border [&_td]:border-line [&_td]:dark:border-night-line [&_td]:px-2 [&_td]:py-1 [&_td]:align-top">
         {!! $html !!}
     </article>
 </div>

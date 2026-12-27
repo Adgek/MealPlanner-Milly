@@ -35,7 +35,7 @@ final class SlackConnection
      */
     private const WHERE_THE_TOKEN_IS = 'In a browser, open api.slack.com/apps, pick the app, then OAuth & Permissions, and copy the Bot User OAuth Token (it starts with xoxb-). ';
 
-    private const AFTER_EDITING_ENV = 'The app reads .env afresh on every page and every scheduled run, so nothing needs restarting: save the file, then press Check connection.';
+    private const AFTER_EDITING_ENV = 'On the home server that file is app.env, in ~/docker/mealplanner-milly. Save it, run `docker compose up -d` in the same folder, then press Check connection.';
 
     /**
      * Slack's codes for a token it will not take, and what to do about each.

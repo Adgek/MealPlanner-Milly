@@ -7,13 +7,22 @@
     apart — which matters, because the grocery list merges what they produce into
     one table.
 
-    One bordered block per ingredient, full-width controls, and the amount and
-    unit side by side because they are read as one thing.
+    One tinted block per ingredient (MM-38: the page's grey inside the card), with
+    full-width controls, and the amount and unit side by side because they are read
+    as one thing.
+
+    `bulk` turns on the recipe editor's bulk mark (MM-28): "this row is a bulk
+    pack, named like the row". A kitchen project has no packs, so it is off
+    there. `bulkNotes` says what each marked row's mark does, and the first
+    marked row of each pack carries its fridge life.
 --}}
 @props([
     'ingredients' => [],
     'sections' => [],
     'empty' => 'No ingredients yet.',
+    'bulk' => false,
+    'bulkNotes' => [],
+    'defaultFridgeLife' => null,
 ])
 
 <x-form.error field="ingredients" />
@@ -26,7 +35,7 @@
 </datalist>
 
 @forelse ($ingredients as $index => $ingredient)
-    <div wire:key="ingredient-{{ $index }}" class="rounded-lg border border-stone-200 p-3">
+    <div wire:key="ingredient-{{ $index }}" class="rounded-tile bg-page p-3 dark:bg-night-page">
         <x-form.input
             field="ingredients.{{ $index }}.name"
             label="Ingredient"
@@ -57,9 +66,9 @@
         </div>
 
         @if ($ingredient['quantity_guessed'] ?? false)
-            <p class="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">
+            <x-notice tone="prep" compact class="mt-1">
                 Amount guessed — check it.
-            </p>
+            </x-notice>
         @endif
 
         <div class="mt-3">
@@ -74,20 +83,61 @@
             />
         </div>
 
-        <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div class="mt-2 flex items-center justify-between gap-2">
             <x-form.checkbox
                 field="ingredients.{{ $index }}.pantry_basic"
                 label="Something we probably already have"
                 :checked="(bool) ($ingredient['pantry_basic'] ?? false)"
             />
 
-            <x-button tone="danger" wire:click="removeIngredient({{ $index }})" :block="false">
+            <x-button tone="danger" icon="close" wire:click="removeIngredient({{ $index }})" :block="false">
                 Remove<span class="sr-only"> ingredient {{ $index + 1 }}</span>
             </x-button>
         </div>
+
+        @if ($bulk)
+            @php
+                $marked = (bool) ($ingredient['bulk_pack'] ?? false);
+                // Every row has one, so a screen reader hears which row it is.
+                $bulkLabel = new \Illuminate\Support\HtmlString(
+                    'Bulk pack: buy one and split it with another dinner<span class="sr-only"> (ingredient '.($index + 1).')</span>'
+                );
+            @endphp
+
+            {{-- A raw split's colour is prep's (MM-30), as on the plan's split line. --}}
+            <div @class(['mt-2', 'rounded-xl border border-prep/40 bg-card p-2 dark:bg-night-card' => $marked])>
+                <x-form.checkbox
+                    field="ingredients.{{ $index }}.bulk_pack"
+                    :label="$bulkLabel"
+                    :checked="$marked"
+                    :live="true"
+                />
+
+                @if ($marked)
+                    <p class="mt-1 text-sm text-ink-soft dark:text-night-soft">{{ $bulkNotes[$index] ?? '' }}</p>
+
+                    {{-- The pack's own fridge life, on the first row of its name. --}}
+                    @if (($ingredient['fridge_life_for'] ?? '') !== '')
+                        <div class="mt-2 sm:w-56">
+                            <x-form.input
+                                field="ingredients.{{ $index }}.fridge_life_days"
+                                label="Days the raw half keeps"
+                                type="number"
+                                inputmode="numeric"
+                                min="{{ \App\Planning\BulkPack::SHORTEST_FRIDGE_LIFE_DAYS }}"
+                                max="{{ \App\Planning\BulkPack::LONGEST_FRIDGE_LIFE_DAYS }}"
+                                step="1"
+                                :value="$ingredient['fridge_life_days'] ?? ''"
+                                :hint="'Leave it empty for the Settings default, '.$defaultFridgeLife.' days.'"
+                            />
+                        </div>
+                    @endif
+                @endif
+            </div>
+        @endif
     </div>
 @empty
     <x-empty-state>{{ $empty }}</x-empty-state>
 @endforelse
 
-<x-button wire:click="addIngredient">Add an ingredient</x-button>
+<x-button icon="plus" wire:click="addIngredient">Add an ingredient</x-button>

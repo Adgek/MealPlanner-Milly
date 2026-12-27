@@ -25,8 +25,8 @@ use App\Vault\RecipeRules;
  * two decimal places, the same ingredient and unit twice, and the same bulk
  * pack twice.
  *
- * **Adding to it.** A new optional field (MM-28's bulk mark on an ingredient row,
- * say) keeps the format at `/1`: every file written before still reads. Only a
+ * **Adding to it.** A new optional field (MM-28's `bulk_pack` on an ingredient
+ * row, the first) keeps the format at `/1`: every file written before still reads. Only a
  * change that makes an old file wrong — a field renamed, removed or newly
  * required, a value no longer allowed — moves it to `/2`. See docs/decisions.md.
  */
@@ -94,7 +94,7 @@ final class RecipeFileFormat
      */
     public const REQUIRED_FIELDS = ['format', 'name', 'ingredients'];
 
-    public const INGREDIENT_FIELDS = ['name', 'amount', 'unit', 'store_section', 'pantry_basic', 'amount_guessed'];
+    public const INGREDIENT_FIELDS = ['name', 'amount', 'unit', 'store_section', 'pantry_basic', 'amount_guessed', 'bulk_pack'];
 
     public const REQUIRED_INGREDIENT_FIELDS = ['name', 'amount', 'unit', 'store_section', 'pantry_basic'];
 
@@ -175,8 +175,9 @@ final class RecipeFileFormat
                     'uniqueItems' => true,
                 ],
                 'bulk_packs' => [
-                    'description' => 'Shared ingredients bought in bulk and split between two dinners, by name (e.g. "Ground beef"). '
-                        .'Matched to the household\'s packs ignoring case; a new name makes a new pack.',
+                    'description' => 'Shared ingredients bought in bulk and split between two dinners, by name (e.g. "Ground beef"), '
+                        .'for a pack no ingredient row is named like. A row named like its pack is marked with "bulk_pack": true instead. '
+                        .'The recipe\'s packs are both together, each once. Matched to the household\'s packs ignoring case; a new name makes a new pack.',
                     'type' => 'array',
                     'maxItems' => RecipeRules::BULK_PACKS_MAX,
                     'items' => [
@@ -238,6 +239,11 @@ final class RecipeFileFormat
                         ],
                         'amount_guessed' => [
                             'description' => 'True when the amount is a guess (a video that never says how much). Flagged for the household to check.',
+                            'type' => 'boolean',
+                        ],
+                        'bulk_pack' => [
+                            'description' => 'True when this row is a bulk pack, bought in bulk and split between two dinners: the pack is named like the row '
+                                .'(matched to the household\'s packs ignoring case; a new name makes a new pack). Rows of one name are one pack.',
                             'type' => 'boolean',
                         ],
                     ],

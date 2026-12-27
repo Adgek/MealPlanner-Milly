@@ -4,6 +4,9 @@ namespace App\Vault\RecipeFile;
 
 /**
  * One ingredient row of a recipe file, read and checked, not yet saved.
+ *
+ * `bulkPack` is the row's `"bulk_pack": true` (MM-28): a bulk pack named like
+ * the row, as the editor's mark means.
  */
 final readonly class IngredientDraft
 {
@@ -14,5 +17,6 @@ final readonly class IngredientDraft
         public ?string $storeSection,
         public bool $pantryBasic,
         public bool $amountGuessed = false,
+        public bool $bulkPack = false,
     ) {}
 }

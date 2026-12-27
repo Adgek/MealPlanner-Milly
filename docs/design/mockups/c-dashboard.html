@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!--
+    MM-30 mockup, direction C, "Smart home tiles": the kitchen dashboard at 1280×800,
+    after the household's pointer to Home Assistant's dashboards (tile cards, tinted icon
+    circles, a row of badges, sections with an icon heading).
+    A throwaway: static HTML with made-up data, not the real page. Open it in a browser;
+    it follows the device's dark mode; ?evening or ?day forces one, ?brand=… swaps the brand colour. Photos are hot-linked from Wikimedia Commons.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup C · Smart home tiles · dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script src="c-theme.js"></script>
+</head>
+<body class="h-dvh overflow-hidden bg-page font-sans text-ink antialiased dark:bg-night-page dark:text-night-ink">
+<div class="flex h-full flex-col gap-3 px-6 py-4">
+    <header class="flex items-center gap-6">
+        <div class="flex items-center gap-3">
+            <span class="grid size-11 place-items-center rounded-xl bg-primary text-3xl text-white"><i class="mdi mdi-pot-steam"></i></span>
+            <div>
+                <p class="text-3xl font-bold leading-none tracking-tight">Sunday 6 December</p>
+                <p class="text-base text-ink-soft dark:text-night-soft">Milly</p>
+            </div>
+        </div>
+        <!-- Badges: the at-a-glance numbers, as in Home Assistant's badge row. -->
+        <div class="mx-auto flex gap-2 text-lg font-semibold">
+            <span class="flex items-center gap-1.5 rounded-full border border-line bg-card px-3.5 py-1.5 dark:border-night-line dark:bg-night-card"><i class="mdi mdi-cart text-shop"></i><span data-evening="Next shop Wed 5:30 pm">Shop in 19 min</span></span>
+            <span class="flex items-center gap-1.5 rounded-full border border-line bg-card px-3.5 py-1.5 dark:border-night-line dark:bg-night-card"><i class="mdi mdi-knife text-prep"></i>Prep block Mon 8 pm</span>
+            <span class="flex items-center gap-1.5 rounded-full border border-line bg-card px-3.5 py-1.5 dark:border-night-line dark:bg-night-card"><i class="mdi mdi-snowflake text-thaw"></i>Freezer 5 · <span class="text-prep">1 low</span></span>
+        </div>
+        <p class="text-4xl font-bold tabular-nums" data-clock>9:41 am</p>
+    </header>
+
+    <div class="grid min-h-0 flex-1 grid-cols-12 gap-5">
+        <!-- Tonight: the one picture card, with its facts as tiles. -->
+        <section class="col-span-7 flex min-h-0 flex-col">
+            <h2 class="section-title text-xl"><i class="mdi mdi-silverware-fork-knife text-dinner"></i>Tonight · 6:00 pm</h2>
+            <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-tile border border-line bg-card dark:border-night-line dark:bg-night-card">
+                <img class="min-h-0 flex-1 object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/c/ce/Bulgogi_2.jpg/960px-Bulgogi_2.jpg" alt="">
+                <div class="px-5 pb-4 pt-3">
+                    <p class="text-5xl font-extrabold tracking-tight">Beef Bulgogi</p>
+                    <div class="mt-3 grid grid-cols-3 gap-2">
+                        <div class="tile"><span class="grid size-10 shrink-0 place-items-center rounded-full bg-together/15 text-2xl text-together"><i class="mdi mdi-account-multiple"></i></span><div><p class="text-lg font-semibold leading-tight">Together</p><p class="text-sm text-ink-soft dark:text-night-soft">Cooking</p></div></div>
+                        <div class="tile"><span class="grid size-10 shrink-0 place-items-center rounded-full bg-dinner/15 text-2xl text-dinner"><i class="mdi mdi-timer-outline"></i></span><div><p class="text-lg font-semibold leading-tight">30 min</p><p class="text-sm text-ink-soft dark:text-night-soft">Workhorse</p></div></div>
+                        <div class="tile"><span class="grid size-10 shrink-0 place-items-center rounded-full bg-prep/15 text-2xl text-prep"><i class="mdi mdi-call-split"></i></span><div><p class="text-lg font-semibold leading-tight">Half the beef</p><p class="text-sm text-ink-soft dark:text-night-soft">Raw half → Tue tacos</p></div></div>
+                    </div>
+                    <div class="tile mt-2"><span class="grid size-10 shrink-0 place-items-center rounded-full bg-kids/20 text-2xl text-kids"><i class="mdi mdi-human-child"></i></span><p class="text-xl"><span class="font-semibold">Kids:</span> rice and plain beef, sauce on the side.</p></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Today, then tomorrow: one tile per thing to do. -->
+        <section class="col-span-5 flex min-h-0 flex-col">
+            <h2 class="section-title text-xl"><i class="mdi mdi-calendar-check text-primary"></i>Today</h2>
+            <div class="space-y-2">
+                <div class="tile !border-shop/40 !bg-shop/10"><span class="grid size-12 shrink-0 place-items-center rounded-full bg-shop text-3xl text-white"><i class="mdi mdi-cart" data-evening-icon="mdi-check"></i></span><div><p class="text-2xl font-bold leading-tight" data-evening="Shopped">Shop at 10:00 am</p><p class="text-lg text-ink-soft dark:text-night-soft" data-evening="28 of 28 crossed off · Mon to Wed">in 19 min · 28 things · Mon to Wed</p></div></div>
+                <div class="tile"><span class="grid size-12 shrink-0 place-items-center rounded-full bg-prep/15 text-3xl text-prep"><i class="mdi mdi-water"></i></span><div><p class="text-2xl font-bold leading-tight">Soak black beans</p><p class="text-lg text-ink-soft dark:text-night-soft">by 9:00 pm · for Chili tomorrow</p></div></div>
+                <div class="tile"><span class="grid size-12 shrink-0 place-items-center rounded-full bg-thaw/15 text-3xl text-thaw"><i class="mdi mdi-snowflake-melt"></i></span><div><p class="text-2xl font-bold leading-tight">Minestrone to the fridge</p><p class="text-lg text-ink-soft dark:text-night-soft">tonight · thaws for Friday</p></div></div>
+            </div>
+
+            <h2 class="section-title text-xl mt-4"><i class="mdi mdi-calendar-arrow-right text-ink-soft dark:text-night-soft"></i>Tomorrow</h2>
+            <div class="tile"><span class="grid size-12 shrink-0 place-items-center rounded-full bg-prep/15 text-3xl text-prep"><i class="mdi mdi-knife"></i></span><div><p class="text-xl font-bold leading-tight">Prep block 8–9 pm</p><p class="text-lg text-ink-soft dark:text-night-soft">Big batch minestrone · fresh hummus</p></div></div>
+        </section>
+
+        <!-- The week: Home Assistant's tile with an entity picture, one per night. -->
+        <section class="col-span-12">
+            <h2 class="section-title text-xl"><i class="mdi mdi-calendar-week text-ink-soft dark:text-night-soft"></i>This week</h2>
+            <div class="grid grid-cols-6 gap-2">
+                <div class="tile"><img class="size-12 shrink-0 rounded-full object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/50/Bowl_of_chili.jpg/250px-Bowl_of_chili.jpg" alt=""><div class="min-w-0"><p class="truncate text-lg font-bold leading-tight">Chili</p><p class="flex items-center gap-1 whitespace-nowrap text-sm text-ink-soft dark:text-night-soft"><span class="size-2 rounded-full bg-me"></span>Mon · Me</p></div></div>
+                <div class="tile"><img class="size-12 shrink-0 rounded-full object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/7/73/001_Tacos_de_carnitas%2C_carne_asada_y_al_pastor.jpg/250px-001_Tacos_de_carnitas%2C_carne_asada_y_al_pastor.jpg" alt=""><div class="min-w-0"><p class="truncate text-lg font-bold leading-tight">Tacos</p><p class="flex items-center gap-1 whitespace-nowrap text-sm text-ink-soft dark:text-night-soft"><span class="size-2 rounded-full bg-together"></span>Tue · Both</p></div></div>
+                <div class="tile"><img class="size-12 shrink-0 rounded-full object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/6/6f/Aglio_e_olio.jpg/250px-Aglio_e_olio.jpg" alt=""><div class="min-w-0"><p class="truncate text-lg font-bold leading-tight">Quick Pasta</p><p class="flex items-center gap-1 whitespace-nowrap text-sm text-ink-soft dark:text-night-soft"><span class="size-2 rounded-full bg-partner"></span>Wed · Partner</p></div></div>
+                <div class="tile !border-shop/40 !bg-shop/10"><span class="grid size-12 shrink-0 place-items-center rounded-full bg-shop text-2xl text-white"><i class="mdi mdi-cart"></i></span><div><p class="text-lg font-bold leading-tight">Shop</p><p class="text-sm text-ink-soft dark:text-night-soft">Wed 5:30 pm</p></div></div>
+                <div class="tile"><img class="size-12 shrink-0 rounded-full object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5c/Pupusas_El_Salvador_Centro_America.JPG/250px-Pupusas_El_Salvador_Centro_America.JPG" alt=""><div class="min-w-0"><p class="truncate text-lg font-bold leading-tight">Pupusas</p><p class="flex items-center gap-1 whitespace-nowrap text-sm text-ink-soft dark:text-night-soft"><span class="size-2 rounded-full bg-partner"></span>Thu · Partner</p></div></div>
+                <div class="tile"><img class="size-12 shrink-0 rounded-full object-cover" src="https://upload.wikimedia.org/wikipedia/commons/thumb/f/fe/Minestrone_soup_%285%29.jpg/250px-Minestrone_soup_%285%29.jpg" alt=""><div class="min-w-0"><p class="truncate text-lg font-bold leading-tight">Minestrone</p><p class="flex items-center gap-1 whitespace-nowrap text-sm text-ink-soft dark:text-night-soft"><span class="size-2 rounded-full bg-partner"></span>Fri · Partner</p></div></div>
+            </div>
+        </section>
+    </div>
+</div>
+<script>
+    if (document.documentElement.classList.contains('dark')) {
+        document.querySelector('[data-clock]').textContent = '6:12 pm';
+        document.querySelectorAll('[data-evening]').forEach((el) => { el.textContent = el.dataset.evening; });
+        document.querySelectorAll('[data-evening-icon]').forEach((el) => { el.className = 'mdi ' + el.dataset.eveningIcon; });
+    }
+</script>
+</body>
+</html>

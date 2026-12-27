@@ -1,7 +1,11 @@
 {{--
     The kiosk shell, for the kitchen dashboard (MM-14) on a tablet that nobody
-    touches: no navigation, no footer, dark so it is easy to read across the room
-    and does not glare in the evening.
+    touches: no navigation, no footer.
+
+    Light by day and dark in the evening, following the tablet's own dark mode
+    (MM-34; it was dark all the time in MM-14). The reason for the dark board, no
+    glare in the evening, is kept by the tablet's switch: set its dark mode to come
+    on at sunset or at a time (docs/decisions.md, "What MM-34 decided").
 
     The tablet keeps one URL open for days, so this page has to recover by itself:
 
@@ -29,17 +33,18 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <meta name="theme-color" content="#0c0a09">
+    <meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#111418" media="(prefers-color-scheme: dark)">
     {{-- Added to a tablet's home screen, it opens full screen with no browser bar. --}}
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
 
     <title>{{ isset($title) ? $title.' · '.config('app.name') : config('app.name') }}</title>
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="h-full bg-stone-950 text-stone-100 antialiased">
+<body class="h-full bg-page font-sans text-ink antialiased dark:bg-night-page dark:text-night-ink">
     {{ $slot }}
 
     <script data-kiosk-recovery>

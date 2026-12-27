@@ -162,3 +162,16 @@ it('says the planner’s raw-split note with its other words, and keeps it when 
         ->and($pick->night->note)->toBeNull()
         ->and(theReasonFor($pick->withSplitNote(null)))->toBeNull();
 });
+
+it('leaves the raw-split note out when a page shows it on its own line (MM-37)', function () {
+    $pick = Pick::recipe(aNight('2026-01-12'), aRecipe(1, name: 'Beef Bulgogi'))
+        ->withSplitNote('Ground beef: use half, put the rest back raw for White Boy Tacos on Tue 13 Jan.')
+        ->noted('Kept Beef Bulgogi: nothing else fits.');
+    $label = fn (CookAssignment $cook) => $cook->label();
+
+    expect($pick->explain($label, withSplit: false))->toBe('Kept Beef Bulgogi: nothing else fits.')
+        ->and($pick->withSplitNote('Ground beef: the raw half.')->explain($label, withSplit: false))
+        ->toBe('Kept Beef Bulgogi: nothing else fits.')
+        ->and(Pick::recipe(aNight('2026-01-12'), aRecipe(1))->withSplitNote('A split.')->explain($label, withSplit: false))
+        ->toBeNull();
+});

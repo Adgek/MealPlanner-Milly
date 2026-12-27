@@ -74,7 +74,8 @@ Follow `reference/rules.md`. The fields, in the order to write them:
 `"format"`, `"name"`, `"source"`, `"cookable_by"`, `"effort_tier"`,
 `"kid_off_ramp"`, `"waiting_on_household"`, `"bulk_packs"`, `"ingredients"`,
 `"prep_steps"`. Each ingredient is `"name"`, `"amount"`, `"unit"`,
-`"store_section"`, `"pantry_basic"`, and `"amount_guessed"` when it is a guess.
+`"store_section"`, `"pantry_basic"`, then `"amount_guessed": true` when it is a guess
+and `"bulk_pack": true` when it is one of the household's packs.
 Each prep step is `"description"` and `"hours_ahead"`.
 
 The household answers three things themselves, in the planner, after uploading:
@@ -88,8 +89,8 @@ The household answers three things themselves, in the planner, after uploading:
   your best guess and list it in `"waiting_on_household"`.
 
 Look up every ingredient in `reference/ingredient-names.md` before you name it.
-Tag `"bulk_packs"` only with packs listed in `bulk-packs.md` that the recipe uses;
-otherwise leave it `[]`. Never start a new pack.
+Mark a row `"bulk_pack": true` only when it is a pack listed in `bulk-packs.md`,
+named exactly as listed; leave `"bulk_packs"` as `[]`. Never start a new pack.
 
 ## 3. Check it, then hand it over
 

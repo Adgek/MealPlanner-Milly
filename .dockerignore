@@ -1,5 +1,5 @@
-# The project is bind-mounted at runtime, so the build context only needs the
-# files the Dockerfile actually copies. Keeping it small makes `build` fast.
+# The production image copies the whole context (`COPY . .`), so anything private or
+# made on this machine has to be listed here. Keeping it small also makes `build` fast.
 **/.DS_Store
 .env
 .env.*
@@ -8,15 +8,23 @@
 .gitignore
 .idea
 .vscode
+deploy.local.env
+.tmp
+.worktrees
+bootstrap/cache/*.php
 node_modules
 public/build
 public/hot
 public/storage
 storage/*.key
+storage/app/photos
+storage/app/private/*
+storage/app/public/*
 storage/framework/cache/data/*
 storage/framework/sessions/*
 storage/framework/views/*
 storage/logs/*
+tests
 vendor
 # The database backups (MM-10): data, not build context.
 backups

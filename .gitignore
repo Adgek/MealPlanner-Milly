@@ -4,6 +4,9 @@
 .env.backup
 .env.production
 .env.testing
+# Where the home server is (scripts/deploy.sh). deploy.example.env is the template.
+deploy.local.env
+.tmp/
 # Local-only compose tweaks (extra ports, a different image, etc.)
 compose.override.yaml
 compose.override.yml

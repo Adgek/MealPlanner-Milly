@@ -271,3 +271,12 @@ it('has a short form that is only the heading and the way to the plan', function
         .PlanPostMessage::TOO_LONG.' '.POST_URL."\n".PlanPostMessage::HOME_WIFI
     );
 });
+
+it('says the link opens with Tailscale switched on when the plan is on the tailnet', function () {
+    expect(PlanPostMessage::whereItOpens('http://100.70.28.100:8011/plan'))->toBe(PlanPostMessage::TAILNET)
+        ->and(PlanPostMessage::whereItOpens('http://adgehouse.tail1234.ts.net:8011/plan'))->toBe(PlanPostMessage::TAILNET)
+        ->and(PlanPostMessage::whereItOpens('http://192.168.1.50:8000/plan'))->toBe(PlanPostMessage::HOME_WIFI)
+        // Just outside 100.64.0.0/10 is not Tailscale's.
+        ->and(PlanPostMessage::whereItOpens('http://100.128.0.1:8000/plan'))->toBe(PlanPostMessage::HOME_WIFI)
+        ->and(PlanPostMessage::whereItOpens('http://100.63.255.255:8000/plan'))->toBe(PlanPostMessage::HOME_WIFI);
+});

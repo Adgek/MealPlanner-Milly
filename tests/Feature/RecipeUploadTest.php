@@ -446,7 +446,7 @@ it('shows the format spec in the app, with the agent\'s instructions', function 
         ->assertOk()
         ->assertSee('The recipe file format')
         ->assertSee('Instructions for the recipe agent')
-        ->assertSee('You turn one recipe into one recipe file')
+        ->assertSee('You turn a recipe into a recipe file')
         // The doc's links to its files point at the downloads, not at docs/.
         ->assertSee('href="'.route('recipes.file-format.download', 'recipe-file.schema.json').'"', escape: false)
         ->assertSee('href="'.route('recipes.file-format.download', 'recipe.json').'"', escape: false)

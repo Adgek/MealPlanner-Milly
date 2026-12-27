@@ -63,6 +63,15 @@ Working today:
   leaves it out until you save it there. The format, and instructions to paste into a
   Claude project so it writes these files for you, are at `/recipes/file-format`
   ([`docs/recipe-file-format.md`](docs/recipe-file-format.md)).
+- **The recipe agent** (MM-32), a Claude skill in
+  [`tools/recipe-agent/`](tools/recipe-agent/) that you install in your own Claude: give
+  it a recipe page, a YouTube link, pasted text or a photo of a recipe card, and it
+  writes the recipe file to upload (one per dinner, when a video has three). It reads a
+  video's description and transcript, and the written recipe the description links to.
+  It marks the amounts it guessed, leaves who cooks it and the kid off-ramp to you,
+  uses one name per ingredient so the grocery list adds them up, and checks each file
+  before handing it over. Its README says how to install it; that step is still yours
+  to try.
 - **A photo of each dish** (MM-35): on a recipe's edit page, **Take or choose a photo**
   (a phone offers its camera or its photos), or paste a link to a picture or to the recipe
   page itself, whose share picture Milly finds. Nothing changes until you save; then the
@@ -157,9 +166,6 @@ Working today:
   row on a bigger screen. The font and the icons come with the app, so nothing is
   fetched from the internet. Not yet looked at on the real phones or the tablet.
 
-Not here yet: the packaged recipe agent (MM-32), which turns a YouTube video as well
-as a web page into a recipe file. Until then, the instructions on `/recipes/file-format`
-pasted into a Claude project do the web-page half.
 
 **The new look is on every page now.** MM-34 laid the theme and the shared parts; the
 dashboard (MM-36), `/plan` (MM-37, above) and Recipes, Kitchen, Kid foods, Settings and

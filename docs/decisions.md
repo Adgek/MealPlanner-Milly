@@ -3971,3 +3971,103 @@ Demo: [`docs/demos/MM-39.md`](demos/MM-39.md).
   when the container starts, so an edit needs `docker compose up -d`. Settings → Slack used to
   say "nothing needs restarting"; it now names the file and the command.
 - **Going back stops at MM-39**: earlier versions have no `prod` image.
+
+## What MM-32 added (the recipe agent)
+
+The household's recipe agent is a Claude skill in `tools/recipe-agent/`. They install
+it in their own Claude, and it writes `milly-recipe/1` files from a web page, a YouTube
+video, pasted text or a recipe-card photo. In use it never calls the app, and the app
+never knows it exists. Demo: [`docs/demos/MM-32.md`](demos/MM-32.md). How to install:
+[`tools/recipe-agent/README.md`](../tools/recipe-agent/README.md).
+
+- **The contract rule: a format change updates the agent in the same commit.** This
+  extends MM-29's "the app moves first". The agent's copy is the whole folder:
+  - `reference/recipe-file.schema.json`, byte for byte the app's;
+  - `SKILL.md` and `reference/rules.md`, which together name every field, unit,
+    cook, effort tier and waitable field `RecipeFileFormat` has;
+  - `reference/rules.md`, which is also the spec's "Instructions for the recipe
+    agent" block, word for word;
+  - `scripts/check_recipe.py`, the agent's own checker;
+  - `examples/`, which must all upload.
+
+  `tests/Unit/RecipeAgent/RecipeAgentContractTest.php` fails when any of them falls
+  behind. A new field in `RecipeFileFormat` (MM-28's `bulk_pack`, say) fails it until
+  the schema copy is replaced and the instructions say how to fill the field. A new
+  unit fails it until `rules.md` lists it. Both were tried on this branch and failed
+  as they should. `tests/Feature/RecipeAgentExamplesTest.php` uploads every example
+  through the upload's own Livewire component into the seeded vault.
+
+- **The agent checks its own files, and the app's suite checks the checker.**
+  `check_recipe.py` is plain Python 3 (standard library), so it runs in Claude's
+  sandbox. It validates against the schema copy with a small JSON Schema reader, and
+  adds the three rules a schema can't say (two decimals, the same name and unit
+  twice, the same pack twice). It refuses to run (exit 3) on a schema keyword it
+  doesn't know, so a richer schema can't slip past it. The contract test runs it on
+  the reader's own edge cases, both ways, so "the checker says OK" means "it uploads".
+  It is stricter than the app in one place: an empty `source` is refused, because the
+  household wants the source always filled.
+  - **So the app image carries `python3`** (Dockerfile). Only the test suite uses it.
+    The image tag `mealplanner-milly/app:local` is shared by every compose project on
+    the machine, so the next rebuild elsewhere picks it up. A project still on an old
+    image gets a clear failure from the contract test until it runs
+    `docker compose build`.
+
+- **The household's calls (asked in MM-32):**
+  - **One dinner, one file.** A video with three dinners gives three files, and two
+    recipes sharing an ingredient is a coincidence, not a link.
+  - **A bulk pack only when it is one they already keep.** The agent can't see the
+    app, so the household's packs are listed in the skill's `bulk-packs.md`. It starts
+    with "Ground beef" and the household keeps it in step with the Bulk ingredients
+    page. The agent never starts a new pack. The checker warns when a file names one
+    that isn't listed. This replaces the agent block's "a main protein" rule (MM-29's,
+    then MM-28's).
+  - **A twist on a classic says so in its name**: "Cauliflower Chicken Alfredo", so a
+    classic alfredo can still come in under its own name.
+
+- **Shared ingredient names live in the skill, not the app.**
+  `reference/ingredient-names.md` gives about 130 common ingredients one North
+  American name, a store section and a pantry-basic value, with the other names it
+  replaces ("Tomato purée" → "Tomato paste", "Beef mince" → "Ground beef"). The names
+  match the ones the seeded recipes use. Ambiguous words ("coriander", "oregano") are
+  left to context rather than listed. The checker warns on another name, and the
+  contract test refuses an example that uses one. If the recipe editor should ever
+  suggest these names too, the list moves into the app as editable data, and this
+  file becomes a tested copy like the schema. Not built.
+
+- **YouTube is read, not watched.** `scripts/youtube_source.py` runs `yt-dlp
+  --skip-download` for the metadata and the creator's captions (or the automatic
+  ones), and prints the description first, then the links in it that look like a
+  written recipe, the chapters and a de-duplicated transcript. The skill reads the
+  description first and follows a linked written recipe, whose amounts are not
+  guesses. Without `yt-dlp`, or in a sandbox that can't reach YouTube, it asks for
+  the description and transcript to be pasted.
+
+- **What counts as a guess**, beyond MM-29's rules: an amount the cook says aloud or
+  the linked recipe gives is not a guess. A buyable amount for a garnish (1 bunch of
+  cilantro) is a guess, and so is a cooked amount turned into what to buy (6 cups of
+  cooked rice is 2 cups). Effort is left to the household when the sources disagree
+  (a video's "under 30 minutes" against the page's 10 + 30).
+
+- **Known and accepted:**
+  - The examples were written by Claude following the skill in this session (Claude
+    Code), not yet by the household's own installed copy.
+  - The upload on `/recipes` was walked over HTTP, through Livewire's own upload
+    endpoints, because the browser tool can't drive a file chooser. Choosing a file
+    with the real button is in the demo's "Still needs a person".
+  - The spec's own example (`docs/examples/recipe.json`) says "Flour tortillas" and a
+    "Chicken thighs" pack, which the agent's checker would warn about. It is the
+    app's example of the format, not the agent's output, so it is left alone.
+
+- **MM-28 merged first, so MM-32 took its format change** (the brief's "whichever
+  merges second"). The schema copy now has `"bulk_pack"`, and the rules mark a kept
+  pack on its row with `"bulk_pack": true`, leaving `"bulk_packs"` as `[]`. The
+  household's rule still holds: only packs in `bulk-packs.md`, so MM-28's "a main
+  protein" wording in the agent block is replaced. The checker warns on a marked row
+  that isn't a kept pack. Its "same pack twice" check stays on `"bulk_packs"` alone,
+  as the reader's does. Nana's Shepherd's Pie marks its Ground beef row.
+  - **Found by the household's own file.** Their Claude made
+    `mama-phat.json` (Mama Phat, from a YouTube video) before MM-32 merged, most
+    likely from main's agent block, since only main had the row mark. It uses `"bulk_pack": true`, which this branch's checker refused
+    until the merge, so the contract held from one side only until now. That file
+    also marked "Pork loin" (not a kept pack) and wrote "Green onions" and "Chili
+    flakes" (other names on the shared list): the checker now warns on all three.

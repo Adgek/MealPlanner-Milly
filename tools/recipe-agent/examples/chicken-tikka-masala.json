@@ -1,0 +1,32 @@
+{
+    "format": "milly-recipe/1",
+    "name": "Chicken Tikka Masala",
+    "source": "YouTube: https://www.youtube.com/watch?v=_f4ArgoSmoM",
+    "cookable_by": null,
+    "effort_tier": "30_min_workhorse",
+    "kid_off_ramp": "Leave out the cayenne; serve the kids' chicken on plain rice with the sauce on the side.",
+    "waiting_on_household": ["cookable_by", "kid_off_ramp"],
+    "bulk_packs": [],
+    "ingredients": [
+        { "name": "Chicken breasts", "amount": 2, "unit": "lb", "store_section": "Meat", "pantry_basic": false },
+        { "name": "Greek yogurt", "amount": 1, "unit": "cup", "store_section": "Dairy", "pantry_basic": false },
+        { "name": "Half-and-half", "amount": 1, "unit": "cup", "store_section": "Dairy", "pantry_basic": false },
+        { "name": "Onion", "amount": 1, "unit": "count", "store_section": "Produce", "pantry_basic": false },
+        { "name": "Garlic", "amount": 8, "unit": "clove", "store_section": "Produce", "pantry_basic": false },
+        { "name": "Ginger", "amount": 1, "unit": "count", "store_section": "Produce", "pantry_basic": false },
+        { "name": "Cilantro", "amount": 1, "unit": "bunch", "store_section": "Produce", "pantry_basic": false, "amount_guessed": true },
+        { "name": "Crushed tomatoes", "amount": 1, "unit": "can", "store_section": "Pantry", "pantry_basic": false },
+        { "name": "Chicken stock", "amount": 0.5, "unit": "cup", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Jasmine rice", "amount": 2, "unit": "cup", "store_section": "Dry goods", "pantry_basic": true, "amount_guessed": true },
+        { "name": "Garam masala", "amount": 2, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Turmeric", "amount": 1, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Paprika", "amount": 1, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Cumin", "amount": 2.5, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Ground coriander", "amount": 1, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Cayenne pepper", "amount": 0.5, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Kosher salt", "amount": 2, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Black pepper", "amount": 1, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Cooking spray", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true }
+    ],
+    "prep_steps": []
+}

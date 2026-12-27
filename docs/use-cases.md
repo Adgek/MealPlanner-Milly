@@ -208,7 +208,7 @@ flowchart LR
         delete(["Delete one nothing points at<br/>built · MM-15"])
         kidfoods(["Keep the kid backup inventory<br/>built · MM-15"])
         import(["Upload a recipe file<br/>built · MM-29"])
-        links(["Turn a recipe page or video<br/>into a recipe file<br/>planned · MM-32"])
+        links(["Turn a recipe page or video<br/>into a recipe file<br/>built · MM-32"])
         photo(["Give a recipe a photo of the dish<br/>built · MM-35"])
         find(["Find a recipe by searching<br/>or filtering the vault<br/>built · MM-38"])
     end
@@ -231,9 +231,8 @@ flowchart LR
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks actor
-    class see,edit,packs,mark,retire,delete,kidfoods,import,photo built
+    class see,edit,packs,mark,retire,delete,kidfoods,import,photo,links built
     class find planned
-    class links idea
 ```
 
 | Use case | State | Where it lives |
@@ -248,7 +247,7 @@ flowchart LR
 | Load the household's own recipes from a file | built · MM-29 ([demo](demos/MM-29.md)) | `/recipes` → "Upload a recipe file": one `milly-recipe/1` JSON file ([spec](recipe-file-format.md), [schema](recipe-file.schema.json), also at `/recipes/file-format`). Saved in one transaction, or refused with every problem named by its field (`ingredients[3].unit (Lime): "handful" is not a unit…`). A name already in the vault asks: replace it in place, or save under another name. Fields the file leaves to the household, and guessed amounts, open in the editor marked, and the picker skips the recipe until it is saved there. Packs and store sections match existing ones ignoring case. Never deletes. One file at a time. Kid foods, kitchen projects and the freezer stash are typed in on their own pages (MM-15) |
 | Give a recipe a photo of the dish | built · MM-35 ([demo](demos/MM-35.md)) | `/recipes/{recipe}/edit` and `/recipes/new` → "Photo": take or choose one on a phone, or paste a link to a picture or to a recipe page (its `og:image`), downloaded once on save. Resized to `<key>-large.jpg` (1600 px) and `<key>-small.jpg` (320 px square) in `storage/app/photos`, served from `/photos/…`; replace and remove on save. JPEG, PNG, WebP or GIF up to 20 MB, refused in a sentence otherwise. In the nightly backup as `milly-….photos.tar`, put back by `make restore`, proved by `make restore-check`. No photo is the dinner `x-icon-dot` with a fork and knife (`x-recipe-photo`, in `design.md`'s components, for MM-36 to MM-38 to use). Walked at 390 px with headless Chrome, not yet with a real phone's camera. The editor, `/plan`'s night cards (MM-37) and the vault's rows (MM-38; a row without one says "Add a photo") show them; the dashboard (MM-36) is next |
 | Find a recipe by searching or filtering the vault | built · MM-38 ([demo](demos/MM-38.md)) | `/recipes`: a search field (every word typed, in the name or a bulk pack's name, case and accents aside) and filter chips — "Me can cook" / "Partner can cook" under the household's names (a recipe for both counts for either), "15 min", "Splits a bulk pack" — narrowing the vault together, with "All N" to clear them and "Showing 2 of 5." while any is on. Kept in the address, so Back from a recipe returns to the same list. Rules in `App\Vault\VaultFilter` (unit-tested). Only the in-vault list is filtered |
-| Import a recipe from a link or a YouTube video | planned · MM-32 | A Claude skill the household runs on their own, writing MM-29's file. The app never calls it. Until then, the "Instructions for the recipe agent" block in [`recipe-file-format.md`](recipe-file-format.md) pasted into a Claude project does the web-page half (MM-29 tried it on one real page) |
+| Import a recipe from a link or a YouTube video | built · MM-32 ([demo](demos/MM-32.md)) | The household's own Claude, with the recipe agent skill in [`tools/recipe-agent/`](../tools/recipe-agent/) installed: a web page, a YouTube link (description and transcript, fetched with `yt-dlp`; a written recipe the description links to is read too), pasted text or a recipe-card photo becomes one `milly-recipe/1` file per dinner, checked by the skill's `check_recipe.py` before it is handed over, then uploaded on `/recipes`. Guessed amounts are marked, the cook and the kid off-ramp are always left to the household, the effort tier too when the times are unclear, and ingredient names come from a shared list (`reference/ingredient-names.md`) so the grocery list adds them up. A bulk pack only when it is one the household keeps (`bulk-packs.md`). The app never calls it; `RecipeAgentContractTest` keeps its schema, rules and checker in step with the app. Without the skill, the same rules pasted into a Claude project ([`recipe-file-format.md`](recipe-file-format.md)) |
 
 ---
 

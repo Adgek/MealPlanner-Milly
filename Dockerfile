@@ -20,6 +20,9 @@ ARG APP_UID=1000
 ARG APP_GID=1000
 
 # --- System packages and PHP extensions -------------------------------------
+# python3 is for the test suite only: it runs the recipe agent's own checker
+# (tools/recipe-agent/scripts/check_recipe.py) against the app's validator, so
+# the two can't drift (MM-32). The app itself never runs Python.
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
@@ -30,6 +33,7 @@ RUN set -eux; \
         libpng-dev \
         libwebp-dev \
         libzip-dev \
+        python3 \
         tzdata \
         unzip; \
     docker-php-ext-configure intl; \

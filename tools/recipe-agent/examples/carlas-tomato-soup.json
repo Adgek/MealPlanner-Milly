@@ -1,0 +1,25 @@
+{
+    "format": "milly-recipe/1",
+    "name": "Carla's Tomato Soup",
+    "source": "https://www.bonappetit.com/recipe/carlas-tomato-soup",
+    "cookable_by": null,
+    "effort_tier": "60_min_project",
+    "kid_off_ramp": "Leave out the cayenne (the recipe says it's optional) and give them the fried bread in strips for dipping.",
+    "waiting_on_household": ["cookable_by", "kid_off_ramp"],
+    "bulk_packs": [],
+    "ingredients": [
+        { "name": "Whole peeled tomatoes", "amount": 2, "unit": "can", "store_section": "Pantry", "pantry_basic": false },
+        { "name": "Shallot", "amount": 6, "unit": "count", "store_section": "Produce", "pantry_basic": false },
+        { "name": "Fennel bulb", "amount": 1, "unit": "count", "store_section": "Produce", "pantry_basic": false },
+        { "name": "Country bread", "amount": 6, "unit": "slice", "store_section": "Bakery", "pantry_basic": false },
+        { "name": "Butter", "amount": 3, "unit": "tbsp", "store_section": "Dairy", "pantry_basic": true },
+        { "name": "Olive oil", "amount": 6, "unit": "tbsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Fennel seeds", "amount": 1, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Smoked paprika", "amount": 2, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Cayenne pepper", "amount": 0.25, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Kosher salt", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Black pepper", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true },
+        { "name": "Flaky sea salt", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true }
+    ],
+    "prep_steps": []
+}

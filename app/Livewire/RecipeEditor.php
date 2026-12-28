@@ -310,7 +310,8 @@ class RecipeEditor extends Component
             default => ', with its photo.',
         });
 
-        $this->redirect(route('recipes'), navigate: true);
+        // An edit goes back to the recipe it changed (MM-41); a new one to the vault.
+        $this->redirect($this->recipeId === null ? route('recipes') : route('recipes.show', $recipe), navigate: true);
     }
 
     /**

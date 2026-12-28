@@ -57,13 +57,13 @@ it('shows the vault with what the picker matches on', function () {
         ->assertSee('Add a photo');
 });
 
-it('offers the way in: add, edit and the bulk ingredients', function () {
+it('offers the way in: add, each recipe’s card and the bulk ingredients', function () {
     $recipe = Recipe::factory()->create();
 
     $this->get(route('recipes'))
         ->assertOk()
         ->assertSee('href="'.route('recipes.new').'"', escape: false)
-        ->assertSee('href="'.route('recipes.edit', $recipe).'"', escape: false)
+        ->assertSee('href="'.route('recipes.show', $recipe).'"', escape: false)
         ->assertSee('href="'.route('recipes.bulk-ingredients').'"', escape: false);
 });
 
@@ -125,14 +125,14 @@ function whatTheVaultSays(): string
     return (string) session('status');
 }
 
-it('keeps Remove off the vault’s rows: each row is the way into its editor', function () {
+it('keeps Remove off the vault’s rows: each row is the way to its card', function () {
     $chili = Recipe::factory()->create(['name' => 'Chili']);
     Recipe::factory()->retired()->create(['name' => 'Pupusas']);
 
     Livewire::test(Recipes::class)
         ->assertDontSee('confirmRemove')
         ->assertDontSee('Take it out of the vault')
-        ->assertSeeHtml('href="'.route('recipes.edit', $chili).'"')
+        ->assertSeeHtml('href="'.route('recipes.show', $chili).'"')
         // Bringing one back only adds to what the picker can choose, so it stays.
         ->assertSee('Bring back');
 

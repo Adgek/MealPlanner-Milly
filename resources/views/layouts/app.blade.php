@@ -44,7 +44,7 @@
                 <a
                     href="{{ route('plan') }}"
                     wire:navigate
-                    class="flex shrink-0 items-center gap-2.5 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                    class="flex min-h-11 shrink-0 items-center gap-2.5 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                     <span class="grid size-9 place-items-center rounded-xl bg-primary text-2xl text-white">
                         <x-icon name="pot-steam" />

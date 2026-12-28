@@ -46,7 +46,12 @@ Working today:
   the name, or a bulk pack it splits, like "beef"), or tap the chips: **Me can cook** /
   **Partner can cook** (under your own names; a recipe for both counts for either),
   **15 min**, **Splits a bulk pack**. They narrow together, **All** clears them, and
-  Back from a recipe keeps them.
+  Back from a recipe keeps them, also after an edit.
+- **A recipe at a glance** (MM-41): tap a recipe on **Recipes**, or a dish on **Plan**, and
+  it opens to read: the photo, who can cook it, how long it takes, what to start ahead,
+  what to keep back for the kids, then **To buy** and **Check you have** as two cards you
+  can fold. A long list folds itself and is split by store section. **Edit** opens the
+  editor, and saving brings you back. How to cook it isn't stored yet (MM-50).
 - **Marking a bulk pack while writing a recipe** (MM-28): every ingredient row in the
   recipe editor has a **Bulk pack** box. Tick it on "Ground beef" and saving makes the
   Ground beef pack (or reuses the one you have, whatever its capitals), tags the recipe

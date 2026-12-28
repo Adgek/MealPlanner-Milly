@@ -8,6 +8,7 @@ use App\Livewire\Kitchen;
 use App\Livewire\KitchenDashboard;
 use App\Livewire\Plan;
 use App\Livewire\ProjectEditor;
+use App\Livewire\RecipeCard;
 use App\Livewire\RecipeEditor;
 use App\Livewire\RecipeFileFormatPage;
 use App\Livewire\Recipes;
@@ -47,6 +48,12 @@ Route::get('/recipes', Recipes::class)->name('recipes');
 Route::get('/recipes/new', RecipeEditor::class)->name('recipes.new');
 Route::get('/recipes/bulk-ingredients', BulkIngredients::class)->name('recipes.bulk-ingredients');
 Route::get('/recipes/{recipe}/edit', RecipeEditor::class)->name('recipes.edit');
+
+/*
+ * One recipe to read (MM-41). Numbers only, so a fixed page under /recipes always
+ * wins, wherever in this file it is declared.
+ */
+Route::get('/recipes/{recipe}', RecipeCard::class)->whereNumber('recipe')->name('recipes.show');
 
 /*
  * The recipe file format (MM-29): the spec, and the schema and examples the

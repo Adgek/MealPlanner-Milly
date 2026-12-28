@@ -136,9 +136,7 @@ final class NightCard
      */
     public function timeTone(): Meaning
     {
-        return EffortTier::tryFrom((string) $this->timeTier) === EffortTier::Project60
-            ? Meaning::Dinner
-            : Meaning::Plain;
+        return Meaning::forEffort(EffortTier::tryFrom((string) $this->timeTier));
     }
 
     /**
@@ -146,9 +144,7 @@ final class NightCard
      */
     public function timeIcon(): string
     {
-        return EffortTier::tryFrom((string) $this->timeTier) === EffortTier::Chaos15
-            ? 'lightning-bolt'
-            : 'timer-outline';
+        return Meaning::effortIcon(EffortTier::tryFrom((string) $this->timeTier));
     }
 
     /**

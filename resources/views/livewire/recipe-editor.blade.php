@@ -345,11 +345,11 @@
 
         <x-save-bar
             :label="$recipeId === null ? 'Add the recipe' : 'Save the recipe'"
-            note="Saving takes you back to the vault."
+            :note="$recipeId === null ? 'Saving takes you back to the vault.' : 'Saving takes you back to the recipe.'"
         />
 
-        <x-button tone="plain" icon="arrow-left" as="a" href="{{ route('recipes') }}" wire:navigate>
-            Back to the recipes without saving
+        <x-button tone="plain" icon="arrow-left" as="a" href="{{ $recipeId === null ? route('recipes') : route('recipes.show', $recipeId) }}" wire:navigate>
+            {{ $recipeId === null ? 'Back to the recipes without saving' : 'Back to the recipe without saving' }}
         </x-button>
     </form>
 

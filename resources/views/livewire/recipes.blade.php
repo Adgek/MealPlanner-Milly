@@ -5,7 +5,7 @@
     search field and filter chips that narrow the vault on the page
     (App\Vault\VaultFilter); then one list row per recipe: its photo or the dinner
     icon, its name, a meta line (the cook's dot, the time, prep and bulk packs), and
-    the whole row the way into its editor. Removing a recipe is in the editor now,
+    the whole row the way to its card (MM-41), with the editor behind it. Removing a recipe is in the editor now,
     behind the confirm panel; only "Bring back" stays on a row, beside it.
 --}}
 <div class="space-y-6">
@@ -79,7 +79,7 @@
             @php($photo = $recipe->photoUrl())
             <x-list-row
                 wire:key="recipe-{{ $recipe->id }}"
-                :href="route('recipes.edit', $recipe)"
+                :href="route('recipes.show', $recipe)"
                 wire:navigate
                 :title="$recipe->name"
             >
@@ -165,7 +165,7 @@
             @foreach ($retired as $recipe)
                 <x-list-row
                     wire:key="retired-{{ $recipe->id }}"
-                    :href="route('recipes.edit', $recipe)"
+                    :href="route('recipes.show', $recipe)"
                     wire:navigate
                     :title="$recipe->name"
                 >

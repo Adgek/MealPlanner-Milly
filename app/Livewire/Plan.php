@@ -557,6 +557,7 @@ class Plan extends Component
             // After the cards, which load the nights and their recipes.
             'ahead' => $plan === null ? [] : $this->aheadOn($plan),
             'photos' => $plan === null ? [] : $this->photosOn($plan),
+            'recipes' => $plan === null ? [] : $this->recipesOn($plan),
             'list' => $list,
             // Asked after the read above, because that read is what can stamp it.
             'changedAfterShopping' => $plan?->groceryListChangedAfterShopping() ?? false,
@@ -675,6 +676,21 @@ class Plan extends Component
         }
 
         return $photos;
+    }
+
+    /**
+     * The recipe on each night that has one, by the night's id: its dish opens the
+     * recipe's card (MM-41). A freezer meal, a night off and a night nothing fitted
+     * have no recipe to open.
+     *
+     * @return array<int, int>
+     */
+    private function recipesOn(PlanRecord $plan): array
+    {
+        return $plan->nights
+            ->filter(fn (PlanNight $night): bool => $night->selection === NightSelection::Recipe && $night->recipe !== null)
+            ->mapWithKeys(fn (PlanNight $night): array => [(int) $night->getKey() => (int) $night->recipe_id])
+            ->all();
     }
 
     /**

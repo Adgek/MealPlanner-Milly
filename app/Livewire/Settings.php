@@ -785,7 +785,7 @@ class Settings extends Component
         $options = [];
 
         foreach (EffortTier::cases() as $tier) {
-            $options[$tier->value] = $tier === EffortTier::Project60 ? '60+ min' : $tier->minutes().' min';
+            $options[$tier->value] = $tier->shortLabel();
         }
 
         return $options;

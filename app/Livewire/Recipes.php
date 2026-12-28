@@ -19,7 +19,8 @@ use Livewire\Component;
  *
  * Editing a recipe happens on its own page (RecipeEditor), because a recipe is
  * every field in AppPlan.md's list plus two repeaters. This page is the list: one
- * row per recipe, the whole row the way into its editor (MM-38).
+ * row per recipe, the whole row the way to its card (RecipeCard, MM-41), which has
+ * the way into the editor.
  *
  * Removing a recipe is in its editor now, behind the same confirm panel (MM-38):
  * App\Vault\Retirement retires it and repairs the plan, App\Vault\MealUsage says
@@ -34,6 +35,9 @@ use Livewire\Component;
 #[Title('Recipes')]
 class Recipes extends Component
 {
+    /** Where the session keeps the filters this list last showed. */
+    private const LAST_FILTERS = 'recipes.filters';
+
     /**
      * What the last action did, in a sentence. Replaced by each action, and
      * seeded from the flash a redirect from the editor leaves behind.
@@ -128,8 +132,26 @@ class Recipes extends Component
         });
     }
 
+    /**
+     * The list as it was last left, for the way back from a recipe (MM-41). The
+     * address keeps the filters for the browser's Back; this keeps them for the
+     * card's own link, which has to work after an edit too, when Back would only
+     * lead into the editor again.
+     */
+    public static function lastAddress(): string
+    {
+        return route('recipes', (array) session(self::LAST_FILTERS, []));
+    }
+
     public function render(): View
     {
+        session([self::LAST_FILTERS => array_filter([
+            'q' => $this->search,
+            'cook' => $this->cook,
+            'quick' => (int) $this->quick,
+            'splits' => (int) $this->splits,
+        ])]);
+
         $vault = $this->recipes(retired: false);
         $waiting = $vault->filter(fn (Recipe $recipe): bool => $recipe->isWaitingToBeChecked())->count();
         $filter = VaultFilter::from($this->search, $this->cook, $this->quick, $this->splits);

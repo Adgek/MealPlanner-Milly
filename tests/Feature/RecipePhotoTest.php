@@ -60,7 +60,7 @@ it('saves a photo uploaded from a phone, at the two sizes the design uses', func
         ->assertSee('New photo picked.')
         ->call('save')
         ->assertHasNoErrors()
-        ->assertRedirect(route('recipes'));
+        ->assertRedirect(route('recipes.show', $this->recipe));
 
     $recipe = $this->recipe->fresh();
     $disk = Storage::disk(PhotoStore::DISK);

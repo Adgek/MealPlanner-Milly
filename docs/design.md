@@ -267,9 +267,10 @@ night's cook their role colour. An unknown tone shows as `plain` grey, not an er
 | `x-form.*` | `input`, `select`, `textarea`, `checkbox`, `error`, `notices`, restyled; contracts unchanged. `input` and `select` take `bare` (the control alone, for `x-settings-row`), `select` takes `chip="<tone>"` (a 16 px round tinted chip: the week on `/settings`) (MM-38) | as before (MM-4) |
 | `x-recipe-photo` | A dish's photo (MM-35): a circle (`size` 36 / 40 / 48 / 56, the small square file) or `size="card"` (4:3, the large file). No photo: an `x-icon-dot` in dinner for a circle, a dinner-tinted 4:3 tile with the fork and knife for the card. `url` is `Recipe::photoUrl()` / `photoUrl('large')`, null when there is none | `<x-recipe-photo :url="$recipe->photoUrl()" :alt="$recipe->name" />`, `<x-recipe-photo size="card" :url="$recipe->photoUrl('large')" :alt="$recipe->name" />` |
 | `x-navigation` | The tab bar on a phone, the row in the app bar from `sm` | in `layouts/app.blade.php` |
-| `x-list-row` | A list row (MM-38): photo or icon circle, title, `meta` line, chevron; the whole row is one link (`href`) or one button. With `expanded` it opens in place to its editor (the default slot) under it; `trailing` sits beside it, outside the link ("Bring back"); `wire:key`/`id` go on the row | `<x-list-row :href="route('recipes.edit', $r)" wire:navigate :title="$r->name"><x-slot:media>…</x-slot:media><x-slot:meta>…</x-slot:meta></x-list-row>` |
+| `x-list-row` | A list row (MM-38): photo or icon circle, title, `meta` line, chevron; the whole row is one link (`href`) or one button. With `expanded` it opens in place to its editor (the default slot) under it; `trailing` sits beside it, outside the link ("Bring back"); `wire:key`/`id` go on the row | `<x-list-row :href="route('recipes.show', $r)" wire:navigate :title="$r->name"><x-slot:media>…</x-slot:media><x-slot:meta>…</x-slot:meta></x-list-row>` |
 | `x-row-group` | A section title with its icon, a line on what it is for, and one card of rows divided by lines (MM-38). Slots: `before` (a summary, an error), `empty` (no rows), `footer` (the group's "Add") | `<x-row-group title="In the vault" icon="book-open-variant" :description="…">…rows…</x-row-group>` |
 | `x-settings-row` | A settings row (MM-38): icon circle, label, the control at the end (`width`, `w-36`) or under it (`stacked`); its hint and error across the row. Give the control `bare` | `<x-settings-row field="dinnerTime" label="Dinner" icon="silverware-fork-knife" tone="dinner"><x-form.input bare field="dinnerTime" type="time" :value="$dinnerTime" /></x-settings-row>` |
+| `x-fold` | A card that folds (MM-41): icon circle, title, `count`, chevron, and one `peek` line of what is inside while it is shut. `open` is how the page opens. `tone="shop"` has the blue border and top; `quiet` is grey, on the page's own colour. The browser's own `<details>`, 56 px tall, no script | `<x-fold title="To buy" :count="16" tone="shop" :peek="$names" open>…rows…</x-fold>` |
 | `x-segmented` | The segmented control (MM-37): two or three round options in a card-coloured pill, the current one basil. `label`; `as="nav"` when the options switch what the page shows (the current one gets `aria-current`), otherwise a labelled `role="group"` whose options each say `aria-pressed` true or false; `columns` 2 / 3. Options are `x-segmented.option`: `current`, a `detail` slot for a smaller second line, at least 44 px | `<x-segmented label="Shopping window" as="nav"><x-segmented.option :current="$open" wire:click="show('…')">Next shop<x-slot:detail>Mon 12 Jan to Wed 14 Jan</x-slot:detail></x-segmented.option>…</x-segmented>` |
 
 Notes from building them:
@@ -454,11 +455,57 @@ added"). Where it settled what the plan above left open:
   grocery list keeps its sticky bar.
 - **`/recipes`:** an "Add" button in the app bar, a search field, filter chips (who can
   cook it, 15 min, splits a bulk pack), and the vault as list rows with photos. Tap a
-  row to edit. Built in MM-38; the recipe-file upload (MM-29) stays above the search.
+  row to open the recipe's card (MM-41, below); it opened the editor until then. Built in MM-38; the recipe-file upload (MM-29) stays above the search.
 - **`/settings`:** grouped cards of settings rows. The week is a row per night with
   the cook as a chip in their colour and the time as a second chip. Save stays a sticky
   bar.
 - `/kitchen`, `/kid-foods` and the editors follow the same parts.
+
+## The recipe card
+
+What tapping a recipe opens (`/recipes/{recipe}`, MM-41), on `/recipes` and on `/plan`. To
+read, with nothing to fill in; the editor is behind **Edit** in the app bar. The mockup is
+[`design/mockups/recipe-card.html`](design/mockups/recipe-card.html), and **round 2 at the
+top of it is the pick**.
+
+| Day | Evening |
+| --- | --- |
+| ![](design/screenshots/recipe-card-round-2-day.jpg) | ![](design/screenshots/recipe-card-round-2-eve.jpg) |
+
+What the household said, in order:
+
+| Asked | Answer |
+| --- | --- |
+| Which of three layouts? | **3, "By the clock"**, with its rows, over 1 ("Tonight's card") and 2 ("Big photo") |
+| What would you change? | **The bigger photo** from layout 2 |
+| Cooking instructions? | **Yes, store them, even as a vague reminder.** Their own ticket, MM-50. They go under "Cook": folded, with the first step peeking, or one plain line for a reminder. Seen in the preview and approved |
+| Long recipes? | **Let parts fold**: the cooking steps, and the ingredients. Tried with a curry of 30 ingredients, split into spices, produce, meat |
+| Anything unclear? | **"To buy" and "Check you have" need to be plainly apart** |
+| Does a dish on `/plan` open it too? | **Yes** |
+
+From the top:
+
+1. **The photo**, 4:3 and edge to edge on a phone, with the name card over its bottom edge.
+   No photo: no empty box, just the fork and knife circle beside the name.
+2. **The facts as chips**: who can cook it, the time. **The health rating (MM-46) goes last
+   in this row.** What a recipe file left to check says "to check" instead of a guess.
+3. **How it goes**, a line of stops in the order they happen: what to start ahead, longest
+   lead first (`water`, prep); Cook, with what is done while cooking under it (`knife`);
+   For the kids. With nothing filled in there are still two stops, so it never looks broken.
+4. **The ingredients as two `x-fold` cards.** *To buy* is the shop blue; *Check you have* is
+   grey and quiet. To buy opens unfolded unless it is longer than 8; Check you have opens
+   folded, with the names showing. A list longer than 8 is split by store section, in the
+   household's walk. A bulk pack is marked on its own ingredient.
+5. **Where it is from**, a link when it is a web address.
+
+A recipe waiting to be checked has a prep-orange notice with the page's one primary button,
+"Edit and check it". A retired one has a grey notice.
+
+**The rows on `/recipes` that go with it are layout 3's, and MM-42 builds them:** a 56 px
+photo circle, the name, the rating under it with small icons for prep and bulk packs, and
+the time over the cook in a column down the right. **No photo is the dish's initials** on the
+dinner tint ("QP"), not the same fork and knife on every row. That changes principle 5's
+"tinted icon" for these rows only.
 
 ## The tickets that build it
 

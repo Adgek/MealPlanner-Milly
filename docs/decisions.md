@@ -654,6 +654,7 @@ convenience rather than the only way in. The screens are:
 | Page | What it edits |
 |---|---|
 | `/recipes` | the vault: the list, and the only way out of it |
+| `/recipes/{recipe}` | nothing: the recipe to read, with the editor behind Edit (MM-41) |
 | `/recipes/{recipe}/edit` | every recipe field, its ingredients, its prep steps, its bulk-pack tags |
 | `/recipes/bulk-ingredients` | the shared packs and each one's fridge life |
 | `/kitchen` | the recurring projects, and the freezer stash counts |
@@ -4101,3 +4102,30 @@ with. The full record, with a worked example, is
   says, and the agent's "do not scale" rule stands.
 - **Milly won't work out a weight-loss plan.** A free NIH tool already helps with that, and
   body weights don't belong in an app with no login.
+
+## What MM-41 added (a recipe opens on a card to read)
+
+Tapping a recipe used to open its editor. It now opens a read-only card, and the editor is
+behind Edit. The look, and what the household said while picking it, is in
+[`docs/design.md`](design.md), "The recipe card".
+
+- **`/recipes/{recipe}` takes numbers only** (`whereNumber`). So `/recipes/new`,
+  `/recipes/bulk-ingredients` and `/recipes/file-format` win wherever they are declared, and
+  so will the next fixed page.
+- **An edit comes back to the card; a new recipe still goes to the vault**, where the next
+  one is added. Removing a recipe goes to the vault, as before (MM-38).
+- **The way back keeps the search and filters.** The browser's Back does it through the
+  address (MM-38). After an edit, Back would lead into the editor again, so the card has its
+  own "Back to the recipes", and `/recipes` keeps its last filters in the session for it.
+- **The card never states a recipe file's stand-in as a fact.** A file that doesn't know who
+  cooks a dish is stored with a placeholder (MM-29), so the chip says "Who cooks: to check".
+- **"To buy" and "Check you have" are the grocery list's own split** (`pantry_basic`), and a
+  long list's sections are the recipe's own store sections in `store_section_order`. Nothing
+  new is stored. For spices to have their own heading, give them the section "Spices".
+- **8 ingredients is where a list folds and splits** (`IngredientCard::LONG`). It is how a
+  page is laid out, not a household value, so it is a constant.
+- **The card says "the night before", never a time.** It is about the recipe, not a night.
+  `AheadOfDinner` works out the time once there is a date.
+- **Only http and https sources are links**, so nothing typed there can run as a script.
+- **Cooking instructions will be stored after all: MM-50.** The household asked for them
+  here, even as a vague reminder. Until then the card shows prep steps and the source.

@@ -31,6 +31,22 @@ enum EffortTier: string
     }
 
     /**
+     * The tier as a chip has room for it: "30 min", "60+ min".
+     */
+    public function shortLabel(): string
+    {
+        return $this === self::Project60 ? '60+ min' : $this->minutes().' min';
+    }
+
+    /**
+     * How long that is, in words: "30 minutes", "60 minutes or more".
+     */
+    public function duration(): string
+    {
+        return $this->minutes().' minutes'.($this === self::Project60 ? ' or more' : '');
+    }
+
+    /**
      * The least time this tier needs, in minutes. Project60 has no upper bound.
      */
     public function minutes(): int

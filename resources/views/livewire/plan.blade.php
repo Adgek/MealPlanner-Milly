@@ -114,7 +114,16 @@
                         'bg-page dark:bg-night-page' => $readOnly,
                     ])
                 >
-                    <div class="flex gap-3 p-3">
+                    {{-- The dish opens its recipe's card (MM-41): the whole top of the night, not only the words. --}}
+                    @php($recipe = $recipes[$card->id] ?? null)
+                    <{{ $recipe === null ? 'div' : 'a' }}
+                        @if ($recipe !== null) href="{{ route('recipes.show', $recipe) }}" wire:navigate @endif
+                        @class([
+                            'flex min-h-11 gap-3 p-3',
+                            'transition hover:bg-ink/[0.03] active:bg-ink/5 dark:hover:bg-night-ink/5 dark:active:bg-night-ink/10' => $recipe !== null,
+                            'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40' => $recipe !== null,
+                        ])
+                    >
                         {{--
                             The dish's photo (MM-35), or its tinted icon. Decorative: the
                             dish's name is printed beside it, so the photo has no alt.
@@ -148,7 +157,11 @@
                                 @endforeach
                             </p>
                         </div>
-                    </div>
+
+                        @if ($recipe !== null)
+                            <x-icon name="chevron-right" class="self-center text-2xl text-ink-soft dark:text-night-soft" />
+                        @endif
+                    </{{ $recipe === null ? 'div' : 'a' }}>
 
                     <div class="space-y-2 px-3 pb-3 text-sm text-ink dark:text-night-ink">
                         {{-- What to start ahead (a soak, a marinade) and the raw split: tinted prep lines. --}}

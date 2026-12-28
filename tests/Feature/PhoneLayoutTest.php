@@ -46,7 +46,7 @@ function controlsOn(string $html): array
 function theScreenAt(string $name): string
 {
     return match ($name) {
-        'recipes.edit' => route($name, Recipe::query()->firstOrFail()),
+        'recipes.edit', 'recipes.show' => route($name, Recipe::query()->firstOrFail()),
         'kitchen.projects.edit' => route($name, KitchenProject::query()->firstOrFail()),
         default => route($name),
     };
@@ -106,6 +106,35 @@ it('opens the hidden photo input from a thumb-sized button', function () {
         ->and(array_values(array_filter(controlsOn($html), fn (string $tag) => str_contains($tag, '$refs.photoInput.click()'))))
         ->toHaveCount(1)
         ->each->toContain('min-h-11');
+});
+
+it('gives everything on the recipe card a thumb-sized tap target, and nothing to fill in', function () {
+    // The card is links and folds, no buttons (MM-41), so the screens above don't cover it.
+    $recipe = Recipe::query()->firstOrFail();
+    $recipe->ingredients()->create(['name' => 'Salt', 'pantry_basic' => true]);
+    $recipe->update(['source' => 'https://www.example.com/a', 'to_check' => ['kid_off_ramp']]);
+
+    $html = $this->get(theScreenAt('recipes.show'))->assertOk()->getContent();
+    $page = substr($html, (int) strpos($html, '<main'));
+
+    preg_match_all('/<(?:a|summary)\b[^>]*>/', $page, $targets);
+
+    // Edit and check it, the two folds, the source, the way back.
+    expect($targets[0])->toHaveCount(5)
+        ->each->toMatch('/\bmin-h-1[14]\b/')
+        ->and(controlsOn($page))->toBeEmpty()
+        ->and($html)->not->toContain('sticky bottom-tab-bar');
+
+    // Edit itself is in the app bar.
+    preg_match('/<a\b[^>]*\/recipes\/\d+\/edit"[^>]*>/', substr($html, 0, (int) strpos($html, '<main')), $edit);
+
+    expect($edit[0] ?? '')->toContain('min-h-11');
+});
+
+it('makes the whole top of a night on the plan the way to its recipe', function () {
+    preg_match('/<a\b[^>]*href="[^"]*\/recipes\/\d+"[^>]*>/', theFirstNightCardOn(thePlanPage(withANightOpen: false)), $link);
+
+    expect($link[0] ?? '')->toContain('min-h-11')->toContain('wire:navigate');
 });
 
 it('keeps a checkbox’s label as the tap target', function () {
@@ -230,6 +259,12 @@ it('keeps the dashboard out of the phone’s tab bar', function () {
     preg_match('/<a\s[^>]*href="[^"]*\/dashboard"[^>]*>/', $nav, $dashboard);
 
     expect($dashboard[0])->toContain('hidden sm:flex')->not->toContain('wire:navigate');
+});
+
+it('makes the logo in the app bar a thumb-sized way home', function () {
+    preg_match('/<header[\s\S]*?<a\b[\s\S]*?class="([^"]*)"/', $this->get('/recipes')->getContent(), $logo);
+
+    expect($logo[1] ?? '')->toContain('min-h-11');
 });
 
 it('leaves room under every page for the tab bar', function () {

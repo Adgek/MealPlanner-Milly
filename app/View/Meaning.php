@@ -4,6 +4,7 @@ namespace App\View;
 
 use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
+use App\Enums\EffortTier;
 
 /**
  * What a colour means, and the icon that goes with it (docs/design.md, "Theme
@@ -71,6 +72,23 @@ enum Meaning: string
             CookableBy::Partner => self::Partner,
             CookableBy::Both => self::Together,
         };
+    }
+
+    /**
+     * The time is quiet grey, except a project, which is the dinner colour
+     * (docs/design.md, "Icons").
+     */
+    public static function forEffort(?EffortTier $effort): self
+    {
+        return $effort === EffortTier::Project60 ? self::Dinner : self::Plain;
+    }
+
+    /**
+     * A lightning bolt for the 15-minute chaos, a timer for the rest.
+     */
+    public static function effortIcon(?EffortTier $effort): string
+    {
+        return $effort === EffortTier::Chaos15 ? 'lightning-bolt' : 'timer-outline';
     }
 
     /**

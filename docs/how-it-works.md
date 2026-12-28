@@ -344,7 +344,7 @@ sequenceDiagram
         Ed->>DB: recipe_prep_steps. Delete, then insert in the order shown
     end
     Ed->>Ph: after the commit, delete the replaced photo's files (or, on a failed save, the new ones)
-    Ed-->>Cook: Back to /recipes with "Beef Bulgogi is saved."
+    Ed-->>Cook: Back to the recipe's card with "Beef Bulgogi is saved." (MM-41; a new recipe goes to /recipes)
 ```
 
 **A photo file is never rewritten** (MM-35): a new photo gets a new key, so the nightly

@@ -124,6 +124,7 @@ erDiagram
         string name UK
         string cookable_by "me, partner, both"
         string effort_tier "15, 30 or 60+ min"
+        string healthiness "healthy, medium, unhealthy; null when not rated, MM-46"
         text kid_off_ramp
         string source "URL or YouTube, MM-29"
         json to_check "a recipe file left these; null when checked"

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Models\Concerns\Retirable;
 use App\Photos\PhotoStore;
 use Carbon\CarbonImmutable;
@@ -25,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
  * @property string $name
  * @property CookableBy $cookable_by
  * @property EffortTier $effort_tier
+ * @property Healthiness|null $healthiness
  * @property string|null $kid_off_ramp
  * @property string|null $source
  * @property array<int, string>|null $to_check
@@ -45,6 +47,7 @@ class Recipe extends Model
         'name',
         'cookable_by',
         'effort_tier',
+        'healthiness',
         'kid_off_ramp',
         'source',
         'to_check',
@@ -57,6 +60,8 @@ class Recipe extends Model
         return [
             'cookable_by' => CookableBy::class,
             'effort_tier' => EffortTier::class,
+            // Null until the household rates it (MM-46).
+            'healthiness' => Healthiness::class,
             // An instant: when somebody pressed "remove". Stored UTC.
             'retired_at' => 'immutable_datetime',
         ];

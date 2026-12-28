@@ -4129,3 +4129,23 @@ behind Edit. The look, and what the household said while picking it, is in
 - **Only http and https sources are links**, so nothing typed there can run as a script.
 - **Cooking instructions will be stored after all: MM-50.** The household asked for them
   here, even as a vague reminder. Until then the card shows prep steps and the source.
+
+## What MM-46 added (a recipe has a health rating)
+
+The first piece of what MM-43 decided. The household rates a recipe under "How healthy" in
+its editor, and the rating shows on its card and its row on `/recipes`.
+
+- **It is `recipes.healthiness`, cast to `App\Enums\Healthiness`**: `healthy`, `medium` or
+  `unhealthy`. The name is the recipe file's `"healthiness"` (MM-47), so there is one word
+  for it.
+- **Not rated is null, never "medium".** Every recipe saved before this starts there, and
+  "Not rated yet" in the editor sets it back. MM-48 counts null as medium when it plans.
+  `Healthiness::labelFor()` has the words for null too, so every page says the same.
+- **The rating is quiet grey with an icon and the word**, also for unhealthy. No red or
+  green: a colour means one thing in this app, and a rating is a fact, not a warning.
+- **A recipe file doesn't touch it.** Replacing a recipe leaves its rating as it was, and a
+  new recipe from a file starts not rated, until MM-47.
+- **The example recipes are rated**, with made-up ratings: Chili healthy, Beef Bulgogi and
+  Quick Pasta medium, Pupusas and White Boy Tacos unhealthy. Quick Pasta is medium so that
+  the demo has something to change; the worked example in `kickoff/portions.md` has it
+  unhealthy. Seeding again doesn't rate a recipe that is already there.

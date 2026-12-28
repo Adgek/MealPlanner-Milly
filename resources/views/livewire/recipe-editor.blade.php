@@ -217,6 +217,14 @@
                 </div>
             </div>
 
+            <x-form.select
+                field="healthiness"
+                label="How healthy"
+                :options="$this->healthinessOptions()"
+                :selected="$healthiness"
+                hint="Your own call. It shows on the recipe and in the list."
+            />
+
             <div>
                 <x-form.textarea
                     field="kidOffRamp"

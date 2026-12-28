@@ -21,6 +21,8 @@ class RecipeFactory extends Factory
             'name' => ucfirst(fake()->unique()->words(2, true)),
             'cookable_by' => fake()->randomElement(CookableBy::cases()),
             'effort_tier' => fake()->randomElement(EffortTier::cases()),
+            // Not rated, as every recipe starts (MM-46).
+            'healthiness' => null,
             'kid_off_ramp' => fake()->sentence(),
             'retired_at' => null,
         ];

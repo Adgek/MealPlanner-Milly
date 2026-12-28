@@ -189,6 +189,7 @@ their opacity over the surface they sit on.
 | Kids | `human-child` | kids |
 | Cook | `account` (one), `account-multiple` (together) | me / partner / together |
 | Time | `timer-outline`; 15-min chaos `lightning-bolt` | ink-soft, or dinner for a project |
+| Health rating (MM-46) | `leaf` healthy, `scale-balance` medium, `hamburger` unhealthy, `help-circle-outline` not rated yet; always with the word | ink-soft |
 | Lock / change / re-roll | `lock`, `swap-horizontal`, `dice-5-outline` | ink-soft; done when locked |
 | Done | `check` | done |
 
@@ -489,8 +490,9 @@ From the top:
 
 1. **The photo**, 4:3 and edge to edge on a phone, with the name card over its bottom edge.
    No photo: no empty box, just the fork and knife circle beside the name.
-2. **The facts as chips**: who can cook it, the time. **The health rating (MM-46) goes last
-   in this row.** What a recipe file left to check says "to check" instead of a guess.
+2. **The facts as chips**: who can cook it, the time, and last **the health rating**
+   (MM-46): a plain chip with its icon and the word, or "Not rated yet". What a recipe
+   file left to check says "to check" instead of a guess.
 3. **How it goes**, a line of stops in the order they happen: what to start ahead, longest
    lead first (`water`, prep); Cook, with what is done while cooking under it (`knife`);
    For the kids. With nothing filled in there are still two stops, so it never looks broken.

@@ -2,6 +2,7 @@
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Livewire\RecipeEditor;
 use App\Livewire\Recipes;
 use App\Livewire\RecipeUpload;
@@ -394,6 +395,15 @@ it('keeps the household\'s own answers when a replacing file leaves them open', 
         ->and($existing->kid_off_ramp)->toBe('Plain patty.')
         ->and($existing->to_check)->toBe(['amounts']);
 });
+
+it('leaves the health rating alone when a file replaces the recipe', function (?Healthiness $rating) {
+    $existing = Recipe::factory()->create(['name' => 'Chicken Fajitas', 'healthiness' => $rating]);
+
+    uploading(exampleFile())->call('replace')->assertRedirect(route('recipes'));
+
+    expect($existing->fresh()->ingredients()->count())->toBe(10)
+        ->and($existing->fresh()->healthiness)->toBe($rating);
+})->with([[Healthiness::Unhealthy], [null]]);
 
 it('saves a different recipe under another name', function () {
     $existing = Recipe::factory()->create(['name' => 'Chicken Fajitas']);

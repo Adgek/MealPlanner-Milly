@@ -5,6 +5,7 @@ namespace App\View;
 use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 
 /**
  * What a colour means, and the icon that goes with it (docs/design.md, "Theme
@@ -89,6 +90,20 @@ enum Meaning: string
     public static function effortIcon(?EffortTier $effort): string
     {
         return $effort === EffortTier::Chaos15 ? 'lightning-bolt' : 'timer-outline';
+    }
+
+    /**
+     * The health rating's icon (MM-46). Always quiet ink with the word beside it, as
+     * the household picked in MM-41: a rating is a fact, not a telling-off.
+     */
+    public static function healthIcon(?Healthiness $rating): string
+    {
+        return match ($rating) {
+            Healthiness::Healthy => 'leaf',
+            Healthiness::Medium => 'scale-balance',
+            Healthiness::Unhealthy => 'hamburger',
+            null => 'help-circle-outline',
+        };
     }
 
     /**

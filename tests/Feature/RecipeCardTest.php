@@ -2,6 +2,7 @@
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Livewire\Plan;
 use App\Livewire\RecipeCard;
 use App\Livewire\RecipeEditor;
@@ -81,6 +82,18 @@ it('calls the cook by the household’s own name', function () {
 
     $this->get(route('recipes.show', theChili()))->assertSee('Adrian can cook')->assertDontSee('Me can cook');
 });
+
+it('says how healthy it is, last in the row of facts, and says so when nobody has rated it', function (?Healthiness $rating, string $says) {
+    $chili = theChili();
+    $chili->update(['healthiness' => $rating]);
+
+    $this->get(route('recipes.show', $chili))->assertSeeInOrder(['Me can cook', '60+ min', 'Health rating:', $says, 'How it goes']);
+})->with([
+    [Healthiness::Healthy, 'Healthy'],
+    [Healthiness::Medium, 'Medium'],
+    [Healthiness::Unhealthy, 'Unhealthy'],
+    [null, 'Not rated yet'],
+]);
 
 it('puts the prep in the order it happens, whatever order it was typed in', function () {
     $recipe = Recipe::factory()->create();

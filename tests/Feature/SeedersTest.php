@@ -97,6 +97,13 @@ it('gives the example recipes everything the picker needs', function () {
     }
 });
 
+it('rates every example recipe, with each rating used', function () {
+    $this->seed(ExampleDataSeeder::class);
+
+    expect(Recipe::query()->whereNull('healthiness')->count())->toBe(0)
+        ->and(Recipe::query()->distinct()->pluck('healthiness')->map->value->sort()->values()->all())->toBe(['healthy', 'medium', 'unhealthy']);
+});
+
 it('gives my partner something to cook on a solo night', function () {
     $this->seed(ExampleDataSeeder::class);
 

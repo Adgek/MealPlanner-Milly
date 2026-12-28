@@ -3,6 +3,7 @@
 use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Enums\NightSelection;
 use App\Enums\Weekday;
 use Illuminate\Support\Carbon;
@@ -47,6 +48,17 @@ it('labels an effort tier the way the plan reads', function () {
     expect(EffortTier::Chaos15->label())->toBe('15-min chaos')
         ->and(EffortTier::Workhorse30->label())->toBe('30-min workhorse')
         ->and(EffortTier::Project60->label())->toBe('60-min+ project');
+});
+
+it('names the three health ratings, in words the household reads', function () {
+    expect(array_map(fn ($case) => $case->value, Healthiness::cases()))
+        ->toBe(['healthy', 'medium', 'unhealthy'])
+        ->and(array_map(Healthiness::labelFor(...), Healthiness::cases()))
+        ->toBe(['Healthy', 'Medium', 'Unhealthy']);
+});
+
+it('says so when nobody has rated a recipe, rather than calling it medium', function () {
+    expect(Healthiness::labelFor(null))->toBe('Not rated yet');
 });
 
 it('names what can be chosen for a night', function () {

@@ -52,6 +52,9 @@ Working today:
   what to keep back for the kids, then **To buy** and **Check you have** as two cards you
   can fold. A long list folds itself and is split by store section. **Edit** opens the
   editor, and saving brings you back. How to cook it isn't stored yet (MM-50).
+- **Rating a recipe healthy, medium or unhealthy** (MM-46): in a recipe's editor, under
+  **How healthy**. The rating shows on the recipe and on its row on **Recipes**. A recipe
+  nobody has rated says **Not rated yet**. Milly doesn't plan with it yet (MM-48).
 - **Marking a bulk pack while writing a recipe** (MM-28): every ingredient row in the
   recipe editor has a **Bulk pack** box. Tick it on "Ground beef" and saving makes the
   Ground beef pack (or reuses the one you have, whatever its capitals), tags the recipe

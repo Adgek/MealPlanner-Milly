@@ -2,6 +2,7 @@
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Grocery\GroceryListBuilder;
 use App\Livewire\RecipeEditor;
 use App\Models\BulkIngredient;
@@ -548,6 +549,78 @@ it('writes nothing at all when one row is wrong', function () {
         ->and($recipe->ingredients->pluck('name')->all())->toBe(['Dried kidney beans'])
         ->and($recipe->prepSteps->pluck('description')->all())->toBe(['Soak the beans']);
 });
+
+/*
+|--------------------------------------------------------------------------
+| How healthy it is (MM-46)
+|--------------------------------------------------------------------------
+*/
+
+it('rates a recipe, changes the rating, and sets it back to not rated', function () {
+    $recipe = Recipe::factory()->withIngredients(1)->create();
+
+    foreach (['unhealthy', 'healthy', 'medium', ''] as $rating) {
+        Livewire::test(RecipeEditor::class, ['recipe' => $recipe->fresh()])
+            ->set('healthiness', $rating)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        expect($recipe->fresh()->healthiness)->toBe(Healthiness::tryFrom($rating));
+    }
+
+    // Not rated is stored as nothing at all, never as "medium" or "".
+    $this->assertDatabaseHas('recipes', ['id' => $recipe->id, 'healthiness' => null]);
+});
+
+it('rates a new recipe, and leaves it not rated when nobody chose', function () {
+    aRecipeForm(['name' => 'Chili', 'healthiness' => 'healthy'])->call('save')->assertHasNoErrors();
+    aRecipeForm(['name' => 'Tacos'])->assertSet('healthiness', '')->call('save')->assertHasNoErrors();
+
+    expect(Recipe::query()->firstWhere('name', 'Chili')->healthiness)->toBe(Healthiness::Healthy)
+        ->and(Recipe::query()->firstWhere('name', 'Tacos')->healthiness)->toBeNull();
+});
+
+it('offers the ratings and not rated, with the recipe’s own chosen on the first paint', function (?Healthiness $rating, string $chosen) {
+    $html = $this->get(route('recipes.edit', Recipe::factory()->create(['healthiness' => $rating])))->assertOk()->getContent();
+
+    preg_match('/<label for="healthiness"[^>]*>\s*How healthy\s*<\/label>/', $html, $label);
+    preg_match('/<select[^>]*id="healthiness"[\s\S]*?<\/select>/', $html, $select);
+    preg_match_all('/<option value="([^"]*)"\s*(selected)?\s*>([^<]+)</', $select[0] ?? '', $options);
+
+    expect($label)->not->toBeEmpty()
+        ->and(array_combine($options[1], $options[3]))->toBe(['' => 'Not rated yet', 'healthy' => 'Healthy', 'medium' => 'Medium', 'unhealthy' => 'Unhealthy'])
+        ->and(array_values(array_filter($options[3], fn (int $i): bool => $options[2][$i] === 'selected', ARRAY_FILTER_USE_KEY)))->toBe([$chosen]);
+})->with([
+    'rated' => [Healthiness::Unhealthy, 'Unhealthy'],
+    'not rated' => [null, 'Not rated yet'],
+]);
+
+it('leaves the rating alone when something else is edited', function (?Healthiness $rating) {
+    $recipe = Recipe::factory()->withIngredients(1)->create(['healthiness' => $rating]);
+
+    Livewire::test(RecipeEditor::class, ['recipe' => $recipe])
+        ->set('name', 'Another name')
+        ->set('effortTier', EffortTier::Project60->value)
+        ->call('addPrepStep')
+        ->set('prepSteps.0.description', 'Soak the beans')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($recipe->fresh()->name)->toBe('Another name')
+        ->and($recipe->fresh()->healthiness)->toBe($rating);
+})->with([[Healthiness::Unhealthy], [Healthiness::Medium], [null]]);
+
+it('refuses a rating it does not know, and keeps the one there was', function (string $rating) {
+    $recipe = Recipe::factory()->withIngredients(1)->create(['healthiness' => Healthiness::Healthy]);
+
+    Livewire::test(RecipeEditor::class, ['recipe' => $recipe])
+        ->set('healthiness', $rating)
+        ->call('save')
+        ->assertHasErrors('healthiness')
+        ->assertSee('Choose healthy, medium, unhealthy, or not rated yet.');
+
+    expect($recipe->fresh()->healthiness)->toBe(Healthiness::Healthy);
+})->with(['terrible', 'Healthy', '0']);
 
 /*
 |--------------------------------------------------------------------------

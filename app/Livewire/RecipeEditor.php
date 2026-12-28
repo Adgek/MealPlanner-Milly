@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Livewire\Concerns\EditsIngredients;
 use App\Livewire\Concerns\EditsPhoto;
 use App\Models\BulkIngredient;
@@ -80,6 +81,11 @@ class RecipeEditor extends Component
     public string $cookableBy = '';
 
     public string $effortTier = '';
+
+    /**
+     * How healthy the household says it is (MM-46), or "" when nobody has rated it.
+     */
+    public string $healthiness = '';
 
     public string $kidOffRamp = '';
 
@@ -168,6 +174,7 @@ class RecipeEditor extends Component
         $this->savedName = $recipe->name;
         $this->cookableBy = $recipe->cookable_by->value;
         $this->effortTier = $recipe->effort_tier->value;
+        $this->healthiness = (string) $recipe->healthiness?->value;
         $this->kidOffRamp = (string) $recipe->kid_off_ramp;
         $this->source = (string) $recipe->source;
         $this->toCheck = $recipe->to_check ?? [];
@@ -207,6 +214,7 @@ class RecipeEditor extends Component
 
             'cookableBy' => ['required', Rule::in(array_column(CookableBy::cases(), 'value'))],
             'effortTier' => ['required', Rule::in(array_column(EffortTier::cases(), 'value'))],
+            'healthiness' => ['nullable', Rule::in(array_column(Healthiness::cases(), 'value'))],
             'kidOffRamp' => ['nullable', 'string', 'max:'.RecipeRules::KID_OFF_RAMP_MAX],
             'source' => ['nullable', 'string', 'max:'.RecipeRules::SOURCE_MAX],
 
@@ -255,6 +263,7 @@ class RecipeEditor extends Component
 
             'cookableBy.*' => 'Say who is willing to cook it.',
             'effortTier.*' => 'Say how much cooking it is.',
+            'healthiness.*' => 'Choose healthy, medium, unhealthy, or not rated yet.',
             'kidOffRamp.max' => 'Keep the kid off-ramp to 1000 characters or fewer.',
             'source.max' => 'Keep where it is from to '.RecipeRules::SOURCE_MAX.' characters or fewer.',
 
@@ -333,6 +342,7 @@ class RecipeEditor extends Component
                 'name' => $this->name,
                 'cookable_by' => $this->cookableBy,
                 'effort_tier' => $this->effortTier,
+                'healthiness' => $this->healthiness === '' ? null : $this->healthiness,
                 'kid_off_ramp' => $this->kidOffRamp === '' ? null : $this->kidOffRamp,
                 'source' => $this->source === '' ? null : $this->source,
                 // Saving here is the household's check of anything a recipe
@@ -542,6 +552,22 @@ class RecipeEditor extends Component
 
         foreach (EffortTier::cases() as $case) {
             $options[$case->value] = $case->label();
+        }
+
+        return $options;
+    }
+
+    /**
+     * The ratings, after "Not rated yet": where a recipe starts, and a way back to it.
+     *
+     * @return array<string, string>
+     */
+    public function healthinessOptions(): array
+    {
+        $options = ['' => Healthiness::labelFor(null)];
+
+        foreach (Healthiness::cases() as $case) {
+            $options[$case->value] = Healthiness::labelFor($case);
         }
 
         return $options;

@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Models\BulkIngredient;
 use App\Models\FreezerItem;
 use App\Models\KidBackupFood;
@@ -27,6 +28,8 @@ use Illuminate\Database\Seeder;
  *   - Pasta and pupusas are 15-minute and tagged for my partner, so her solo
  *     nights have something to draw from.
  *   - Chili has prep that happens the night before, for the upstream nudge in MM-13.
+ *   - Every recipe is rated, and each rating is used (MM-46). The ratings are made up,
+ *     like the amounts.
  *   - The soup is in the freezer and has a project that restocks it, which is the
  *     loop MM-12 closes.
  *
@@ -62,6 +65,7 @@ class ExampleDataSeeder extends Seeder
             name: 'Beef Bulgogi',
             cookableBy: CookableBy::Both,
             effort: EffortTier::Workhorse30,
+            healthiness: Healthiness::Medium,
             kidOffRamp: 'Pull some plain beef and rice out before the sauce goes on.',
         );
 
@@ -88,6 +92,7 @@ class ExampleDataSeeder extends Seeder
             name: 'White Boy Tacos',
             cookableBy: CookableBy::Both,
             effort: EffortTier::Workhorse30,
+            healthiness: Healthiness::Unhealthy,
             kidOffRamp: 'Deconstructed: plain beef, cheese and a tortilla, nothing touching.',
         );
 
@@ -109,6 +114,7 @@ class ExampleDataSeeder extends Seeder
             name: 'Chili',
             cookableBy: CookableBy::Me,
             effort: EffortTier::Project60,
+            healthiness: Healthiness::Healthy,
             kidOffRamp: 'Keep a bowl back before the chili powder; serve with cheese on top.',
         );
 
@@ -136,6 +142,7 @@ class ExampleDataSeeder extends Seeder
             name: 'Quick Pasta',
             cookableBy: CookableBy::Partner,
             effort: EffortTier::Chaos15,
+            healthiness: Healthiness::Medium,
             kidOffRamp: 'Plain buttered noodles set aside before the sauce.',
         );
 
@@ -154,6 +161,7 @@ class ExampleDataSeeder extends Seeder
             name: 'Pupusas',
             cookableBy: CookableBy::Partner,
             effort: EffortTier::Chaos15,
+            healthiness: Healthiness::Unhealthy,
             kidOffRamp: 'Cheese only, no beans, cut into strips.',
         );
 
@@ -238,6 +246,7 @@ class ExampleDataSeeder extends Seeder
         string $name,
         CookableBy $cookableBy,
         EffortTier $effort,
+        Healthiness $healthiness,
         string $kidOffRamp,
     ): Recipe {
         return Recipe::query()->firstOrCreate(
@@ -245,6 +254,7 @@ class ExampleDataSeeder extends Seeder
             [
                 'cookable_by' => $cookableBy,
                 'effort_tier' => $effort,
+                'healthiness' => $healthiness,
                 'kid_off_ramp' => $kidOffRamp,
             ],
         );

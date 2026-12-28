@@ -2,6 +2,7 @@
 
 use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
+use App\Enums\Healthiness;
 use App\View\Meaning;
 
 /*
@@ -21,6 +22,13 @@ it('gives each kind of thing the icon from the design', function () {
         ->and(Meaning::Me->icon())->toBe('account')
         ->and(Meaning::Partner->icon())->toBe('account')
         ->and(Meaning::Together->icon())->toBe('account-multiple');
+});
+
+it('gives each health rating its own icon, not rated included', function () {
+    expect(Meaning::healthIcon(Healthiness::Healthy))->toBe('leaf')
+        ->and(Meaning::healthIcon(Healthiness::Medium))->toBe('scale-balance')
+        ->and(Meaning::healthIcon(Healthiness::Unhealthy))->toBe('hamburger')
+        ->and(Meaning::healthIcon(null))->toBe('help-circle-outline');
 });
 
 it('uses the theme’s own colour names, never a palette colour', function (Meaning $meaning) {

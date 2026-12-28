@@ -7,8 +7,8 @@
     that fold. No field and no Save here: Edit is in the app bar, and is the page's one
     primary button while a recipe file has left something to check.
 
-    MM-46's health rating goes last in the row of chips. MM-50's cooking steps go under
-    "Cook", after what is done while cooking.
+    The health rating (MM-46) is last in the row of chips. MM-50's cooking steps go
+    under "Cook", after what is done while cooking.
 --}}
 @php
     $hasNotice = filled($status) || $toCheck !== [] || $recipe->isRetired();
@@ -70,6 +70,8 @@
                 @else
                     <x-chip :tone="\App\View\Meaning::forEffort($effort)" :icon="\App\View\Meaning::effortIcon($effort)" size="sm">{{ $effort->shortLabel() }}</x-chip>
                 @endif
+
+                <x-chip :icon="\App\View\Meaning::healthIcon($recipe->healthiness)" size="sm"><span class="sr-only">Health rating:</span> {{ \App\Enums\Healthiness::labelFor($recipe->healthiness) }}</x-chip>
             </p>
         </x-card>
     </div>

@@ -2,6 +2,7 @@
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Livewire\RecipeEditor;
 use App\Livewire\Recipes;
 use App\Models\BulkIngredient;
@@ -55,6 +56,26 @@ it('shows the vault with what the picker matches on', function () {
         ->assertSee('splits Ground beef')
         // No photo yet: the row says where to add one (MM-38).
         ->assertSee('Add a photo');
+});
+
+it('says each recipe’s health rating in words, in the vault and out of it', function () {
+    Recipe::factory()->create(['name' => 'Beef Bulgogi', 'healthiness' => Healthiness::Medium]);
+    Recipe::factory()->create(['name' => 'Chili', 'healthiness' => Healthiness::Healthy]);
+    Recipe::factory()->create(['name' => 'Pupusas', 'healthiness' => Healthiness::Unhealthy]);
+    // Saved before there was a rating: nothing rates it by itself.
+    Recipe::factory()->create(['name' => 'Quick Pasta']);
+    Recipe::factory()->retired()->create(['name' => 'Tacos', 'healthiness' => Healthiness::Unhealthy]);
+    Recipe::factory()->retired()->create(['name' => 'Toast']);
+
+    Livewire::test(Recipes::class)->assertSeeInOrder([
+        'Beef Bulgogi', 'Medium',
+        'Chili', 'Healthy',
+        'Pupusas', 'Unhealthy',
+        'Quick Pasta', 'Not rated yet',
+        'Out of the vault',
+        'Tacos', 'Unhealthy',
+        'Toast', 'Not rated yet',
+    ]);
 });
 
 it('offers the way in: add, each recipe’s card and the bulk ingredients', function () {

@@ -4,7 +4,8 @@
     "Add" in the app bar; the recipe-file upload (MM-29) where it always was; a
     search field and filter chips that narrow the vault on the page
     (App\Vault\VaultFilter); then one list row per recipe: its photo or the dinner
-    icon, its name, a meta line (the cook's dot, the time, prep and bulk packs), and
+    icon, its name, a meta line (the cook's dot, the time, the health rating of MM-46,
+    prep and bulk packs), and
     the whole row the way to its card (MM-41), with the editor behind it. Removing a recipe is in the editor now,
     behind the confirm panel; only "Bring back" stays on a row, beside it.
 --}}
@@ -96,6 +97,11 @@
                         <x-icon :name="$recipe->effort_tier === \App\Enums\EffortTier::Chaos15 ? 'lightning-bolt' : 'timer-outline'" />
                         {{ $recipe->effort_tier->label() }}
                     </span>
+                    <span class="inline-flex items-center gap-1">
+                        <x-icon :name="\App\View\Meaning::healthIcon($recipe->healthiness)" />
+                        <span class="sr-only">Health rating:</span>
+                        {{ \App\Enums\Healthiness::labelFor($recipe->healthiness) }}
+                    </span>
                     @if ($recipe->prep_steps_count > 0)
                             <span class="inline-flex items-center gap-1">
                             <x-icon name="water" class="text-prep" />
@@ -174,7 +180,7 @@
                     </x-slot:media>
 
                     <x-slot:meta>
-                        <span>{{ $cookLabels[$recipe->cookable_by->value] }} &middot; {{ $recipe->effort_tier->label() }}</span>
+                        <span>{{ $cookLabels[$recipe->cookable_by->value] }} &middot; {{ $recipe->effort_tier->label() }} &middot; <span class="sr-only">Health rating:</span> {{ \App\Enums\Healthiness::labelFor($recipe->healthiness) }}</span>
                     </x-slot:meta>
 
                     <x-slot:trailing>

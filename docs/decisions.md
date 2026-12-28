@@ -641,6 +641,9 @@ database.
 - "Did the kids eat it?" feedback, to improve the kid off-ramps.
 - Import recipes from links.
 - Cooking stats, for example "we haven't made chili in 6 weeks".
+- Portions (MM-43): servings on a recipe and a grocery list scaled to the household, then
+  planned leftovers, then how much to put on each adult's plate from a daily calorie goal.
+  See [`docs/kickoff/portions.md`](kickoff/portions.md).
 
 ## What MM-15 added (the edit screens)
 
@@ -4071,3 +4074,30 @@ never knows it exists. Demo: [`docs/demos/MM-32.md`](demos/MM-32.md). How to ins
     until the merge, so the contract held from one side only until now. That file
     also marked "Pork loin" (not a kept pack) and wrote "Green onions" and "Chili
     flakes" (other names on the shared list): the checker now warns on all three.
+
+## What MM-43 decided (portion control, for now, is a health rating)
+
+The household asked for portion control. In the kickoff that turned out to mean calories,
+plate sizes and leftovers, and the household then chose something much smaller to start
+with. The full record, with a worked example, is
+[`docs/kickoff/portions.md`](kickoff/portions.md). **Nothing is built in MM-43.** In short:
+
+- **Each recipe is rated healthy, medium or unhealthy** (MM-46). A recipe nobody has rated
+  counts as medium and says so. Nothing rates the existing recipes by itself.
+- **The recipe agent rates what it writes** (MM-47), as an optional `"healthiness"` in
+  `milly-recipe/1`. The rating doesn't put the recipe on hold, and replacing a recipe
+  keeps a rating it already has.
+- **Milly avoids unhealthy dinners in a row** (MM-48), across a shopping day too. It is a
+  strong preference: if nothing else fits the night, she plans the unhealthy one. Healthy
+  and medium are treated the same.
+- **A new setting, "Unhealthy dinners in a row"** (MM-48), starts at 1. 0 turns it off.
+- **A pick by hand always stands, with a warning** (MM-49).
+- **Freezer meals and nights off never count as unhealthy.** Milly may therefore use a
+  freezer meal to avoid a second unhealthy night, which moves MM-18's balance a little.
+  The household was told.
+- **The health rule goes before the raw split** (MM-11). A second half past its fridge life
+  can be frozen, so a split is the easier one to give up.
+- **No servings, no scaling, no calories.** The grocery list keeps buying what each recipe
+  says, and the agent's "do not scale" rule stands.
+- **Milly won't work out a weight-loss plan.** A free NIH tool already helps with that, and
+  body weights don't belong in an app with no login.

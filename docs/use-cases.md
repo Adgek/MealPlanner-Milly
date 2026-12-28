@@ -211,6 +211,8 @@ flowchart LR
         links(["Turn a recipe page or video<br/>into a recipe file<br/>built · MM-32"])
         photo(["Give a recipe a photo of the dish<br/>built · MM-35"])
         find(["Find a recipe by searching<br/>or filtering the vault<br/>built · MM-38"])
+        rate(["Rate a recipe healthy,<br/>medium or unhealthy<br/>planned · MM-46"])
+        agentrate(["Have a new recipe<br/>arrive already rated<br/>planned · MM-47"])
     end
 
     cooks --> see
@@ -224,6 +226,8 @@ flowchart LR
     cooks --> links
     cooks --> photo
     cooks --> find
+    cooks --> rate
+    cooks --> agentrate
 
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
     classDef built fill:#dcfce7,stroke:#15803d,color:#14532d
@@ -232,7 +236,7 @@ flowchart LR
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks actor
     class see,edit,packs,mark,retire,delete,kidfoods,import,photo,links built
-    class find planned
+    class find,rate,agentrate planned
 ```
 
 | Use case | State | Where it lives |
@@ -248,6 +252,8 @@ flowchart LR
 | Give a recipe a photo of the dish | built · MM-35 ([demo](demos/MM-35.md)) | `/recipes/{recipe}/edit` and `/recipes/new` → "Photo": take or choose one on a phone, or paste a link to a picture or to a recipe page (its `og:image`), downloaded once on save. Resized to `<key>-large.jpg` (1600 px) and `<key>-small.jpg` (320 px square) in `storage/app/photos`, served from `/photos/…`; replace and remove on save. JPEG, PNG, WebP or GIF up to 20 MB, refused in a sentence otherwise. In the nightly backup as `milly-….photos.tar`, put back by `make restore`, proved by `make restore-check`. No photo is the dinner `x-icon-dot` with a fork and knife (`x-recipe-photo`, in `design.md`'s components, for MM-36 to MM-38 to use). Walked at 390 px with headless Chrome, not yet with a real phone's camera. The editor, `/plan`'s night cards (MM-37) and the vault's rows (MM-38; a row without one says "Add a photo") show them; the dashboard (MM-36) is next |
 | Find a recipe by searching or filtering the vault | built · MM-38 ([demo](demos/MM-38.md)) | `/recipes`: a search field (every word typed, in the name or a bulk pack's name, case and accents aside) and filter chips — "Me can cook" / "Partner can cook" under the household's names (a recipe for both counts for either), "15 min", "Splits a bulk pack" — narrowing the vault together, with "All N" to clear them and "Showing 2 of 5." while any is on. Kept in the address, so Back from a recipe returns to the same list. Rules in `App\Vault\VaultFilter` (unit-tested). Only the in-vault list is filtered |
 | Import a recipe from a link or a YouTube video | built · MM-32 ([demo](demos/MM-32.md)) | The household's own Claude, with the recipe agent skill in [`tools/recipe-agent/`](../tools/recipe-agent/) installed: a web page, a YouTube link (description and transcript, fetched with `yt-dlp`; a written recipe the description links to is read too), pasted text or a recipe-card photo becomes one `milly-recipe/1` file per dinner, checked by the skill's `check_recipe.py` before it is handed over, then uploaded on `/recipes`. Guessed amounts are marked, the cook and the kid off-ramp are always left to the household, the effort tier too when the times are unclear, and ingredient names come from a shared list (`reference/ingredient-names.md`) so the grocery list adds them up. A bulk pack only when it is one the household keeps (`bulk-packs.md`). The app never calls it; `RecipeAgentContractTest` keeps its schema, rules and checker in step with the app. Without the skill, the same rules pasted into a Claude project ([`recipe-file-format.md`](recipe-file-format.md)) |
+| Rate a recipe healthy, medium or unhealthy | planned · MM-46 | Nothing yet. On the recipe's edit page and its row on `/recipes`; an unrated recipe counts as medium. Decided in MM-43, [`kickoff/portions.md`](kickoff/portions.md) |
+| Have a new recipe arrive already rated | planned · MM-47 | Nothing yet. The recipe agent rates what it writes, from a page or a video, and the upload keeps the rating |
 
 ---
 
@@ -272,6 +278,8 @@ flowchart LR
         override(["Say one date is different:<br/>eating out, travel, leftovers<br/>built · MM-8"])
         pair(["Pair two meals that split a bulk pack<br/>built · MM-11"])
         refuse(["Be told why a hand-pick is refused<br/>built · MM-19"])
+        healthy(["Not get unhealthy dinners<br/>night after night<br/>planned · MM-48"])
+        warn(["Be warned when unhealthy dinners<br/>land in a row<br/>planned · MM-49"])
     end
 
     me --> plan
@@ -282,6 +290,8 @@ flowchart LR
     cooks --> override
     cooks --> pair
     cooks --> refuse
+    cooks --> healthy
+    cooks --> warn
 
     classDef actor fill:#ffffff,stroke:#44403c,color:#1c1917
     classDef built fill:#dcfce7,stroke:#15803d,color:#14532d
@@ -289,6 +299,7 @@ flowchart LR
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class me,cooks actor
     class plan,why,preview,review,reroll,override,refuse,pair built
+    class healthy,warn planned
 ```
 
 | Use case | State | Where it lives |
@@ -306,6 +317,9 @@ flowchart LR
 | Be refused a hand-pick in words, not a 500 | built · MM-19 | `App\Planning\HandPick` (the rules and their sentences), `MealPlanner::handPickChoicesFor()` (asked before the tap), `chooseMeal()` (the check that counts). The Choose list on `/plan` leaves out a meal that would be refused, and says "There are no portions of Frozen minestrone left in the freezer, so it can't go on Tue 13 Jan." when it is refused anyway. [demo](demos/MM-19.md), `docs/decisions.md` "What MM-19 added" |
 | Put the same meal on two nights of one window by hand | built · MM-19 | A hand-pick may repeat a meal (the draw still never does). The Choose list marks the repeat: "Chili — 30-min workhorse (already on Mon 12 Jan)". `tests/Feature/Planning/HandPickChoosingTest.php` |
 | The plan the picker made is the one night per date, across every plan | built · MM-6 | `planWindow()` claims nights from an older plan; `tests/Feature/Planning/OneDinnerPerNightTest.php` |
+| Not get unhealthy dinners night after night | planned · MM-48 | Nothing yet. The draw will avoid a second unhealthy dinner in a row while anything else fits, with a setting for how many are allowed. This is what "portion control" became in MM-43, [`kickoff/portions.md`](kickoff/portions.md) |
+| Be warned when unhealthy dinners land in a row | planned · MM-49 | Nothing yet. On `/plan`, for a pick by hand and for a night where nothing else fitted. Never a refusal |
+| Have the shopping, the plates and the leftovers sized for the household | idea | Parking lot (MM-43). No recipe says how many it feeds, so the list buys each recipe as written |
 
 ---
 

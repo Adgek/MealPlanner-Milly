@@ -19,7 +19,7 @@
 <div class="mx-auto max-w-2xl space-y-5">
     {{-- The name is on the card, so the bar says what the page is and a long name is never cut. --}}
     @section('app-bar-title', 'Recipe')
-    @section('app-bar-action')<x-button icon="pencil-outline" as="a" href="{{ route('recipes.edit', $recipe) }}" wire:navigate :block="false">Edit<span class="sr-only"> {{ $recipe->name }}</span></x-button>@endsection
+    @section('app-bar-action')<x-button icon="pencil-outline" as="a" href="{{ $edit }}" wire:navigate :block="false">Edit<span class="sr-only"> {{ $recipe->name }}</span></x-button>@endsection
 
     @if (filled($status))
         <x-notice tone="done" role="status">{{ $status }}</x-notice>
@@ -31,7 +31,7 @@
                 <span class="font-semibold">Not planned until you check it.</span>
                 The recipe file left you {{ \App\Vault\RecipeFile\RecipeFileSaved::fieldList($toCheck) }}.
             </p>
-            <x-button tone="primary" icon="pencil-outline" as="a" href="{{ route('recipes.edit', $recipe) }}" wire:navigate class="mt-3">Edit and check it</x-button>
+            <x-button tone="primary" icon="pencil-outline" as="a" href="{{ $edit }}" wire:navigate class="mt-3">Edit and check it</x-button>
         </x-notice>
     @endif
 
@@ -205,5 +205,5 @@
         </x-tile>
     @endif
 
-    <x-button tone="plain" icon="arrow-left" as="a" href="{{ $back }}" wire:navigate data-back>Back to the recipes</x-button>
+    <x-button tone="plain" icon="arrow-left" as="a" href="{{ $back }}" wire:navigate data-back>{{ $fromPlan === null ? 'Back to the recipes' : 'Back to the plan' }}</x-button>
 </div>

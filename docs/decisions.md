@@ -4149,3 +4149,21 @@ its editor, and the rating shows on its card and its row on `/recipes`.
   Quick Pasta medium, Pupusas and White Boy Tacos unhealthy. Quick Pasta is medium so that
   the demo has something to change; the worked example in `kickoff/portions.md` has it
   unhealthy. Seeding again doesn't rate a recipe that is already there.
+
+## What MM-42 added (recipe rows with the dish first, and the way back to the plan)
+
+The rows on `/recipes` are layout 3 of the MM-41 mockup. The look is in
+[`docs/design.md`](design.md), "The recipe card"; the row is `x-recipe-row`.
+
+- **A card knows it came from the plan by its address**: `/recipes/{recipe}?plan=<shopping
+  date>`, handed on by Edit and by the save (`App\Livewire\Concerns\ComesFromThePlan`). Not by
+  the session, which is right for the list's filters but would be wrong here: with the plan in
+  a second tab, or brought up by the browser's Back, the session would say the list.
+- **It leads back to the same shop**: `/plan?shop=<shopping date>`. A date the plan no longer
+  offers is ignored, so an old link opens the plan as usual.
+- **Removing a recipe still goes to the vault**, also when it was opened from the plan: that is
+  where "Bring back" is.
+- **Initials are the first two words that say something**: "Mac and Cheese" is MC
+  (`RecipeGlance::initials()`). A name with no letters keeps the fork and knife.
+- **"No kid off-ramp yet" and "Add a photo" left the rows**, because the household's pick has
+  neither. The first is on the recipe's card, and a photo is added in its editor.

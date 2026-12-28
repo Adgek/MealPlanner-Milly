@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Grocery\GrocerySectionOrder;
+use App\Livewire\Concerns\ComesFromThePlan;
 use App\Models\BulkIngredient;
 use App\Models\Recipe;
 use App\Models\RecipePrepStep;
@@ -24,6 +25,8 @@ use Livewire\Component;
  */
 class RecipeCard extends Component
 {
+    use ComesFromThePlan;
+
     #[Locked]
     public Recipe $recipe;
 
@@ -66,7 +69,10 @@ class RecipeCard extends Component
             'otherPacks' => IngredientCard::otherPacks($recipe->ingredients->pluck('name')->all(), $packs),
             'site' => RecipeGlance::site($recipe->source),
             'photo' => $recipe->photoUrl('large'),
-            'back' => Recipes::lastAddress(),
+            'edit' => $this->recipeAddress('recipes.edit', $recipe),
+            // Back to where it was opened from: the plan, on the same shop (MM-42), or the
+            // vault's list with its search and filters.
+            'back' => $this->fromPlan === null ? Recipes::lastAddress() : route('plan', ['shop' => $this->fromPlan]),
         ])->title($recipe->name);
     }
 }

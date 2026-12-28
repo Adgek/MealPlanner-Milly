@@ -7,6 +7,7 @@ use App\Vault\RecipeGlance;
 /*
  * What the recipe card says (MM-41): the words for a prep step's lead time, whether
  * the source is a link, and the two ingredient cards, "To buy" and "Check you have".
+ * And the initials that stand in for a photo on the rows of /recipes (MM-42).
  */
 
 /**
@@ -52,6 +53,27 @@ it('links a source only when it is a web address', function (?string $source, ?s
     'half an address' => ['https://', null],
     'nothing' => [null, null],
     'blank' => ['', null],
+]);
+
+it('stands a dish’s initials in for its photo', function (string $name, string $initials) {
+    expect(RecipeGlance::initials($name))->toBe($initials);
+})->with([
+    'two words' => ['Quick Pasta', 'QP'],
+    'one word' => ['Pupusas', 'P'],
+    'more words than fit' => ['White Boy Tacos', 'WB'],
+    'lower case' => ['quick pasta', 'QP'],
+    'a small word between' => ['Mac and Cheese', 'MC'],
+    'a sign between' => ['Mac & Cheese', 'MC'],
+    'only small words' => ['The', 'T'],
+    'an accent' => ['crème brûlée', 'CB'],
+    'an accent first' => ['Éclairs', 'É'],
+    'brackets and quotes' => ['(Mom’s) “best” chili', 'MB'],
+    'a number' => ['15-minute pasta', '1P'],
+    'a letter that has no single capital' => ['ßa', 'ß'],
+    'another alphabet' => ['麻婆豆腐', '麻'],
+    'extra spaces' => ["  Quick \t\n Pasta ", 'QP'],
+    'nothing to take a letter from' => ['🍕 !!', ''],
+    'blank' => ['', ''],
 ]);
 
 it('keeps what to buy apart from what to check for', function () {

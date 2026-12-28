@@ -114,10 +114,11 @@
                         'bg-page dark:bg-night-page' => $readOnly,
                     ])
                 >
-                    {{-- The dish opens its recipe's card (MM-41): the whole top of the night, not only the words. --}}
+                    {{-- The dish opens its recipe's card (MM-41): the whole top of the night, not only
+                         the words. The card leads back here, to this shop (MM-42). --}}
                     @php($recipe = $recipes[$card->id] ?? null)
                     <{{ $recipe === null ? 'div' : 'a' }}
-                        @if ($recipe !== null) href="{{ route('recipes.show', $recipe) }}" wire:navigate @endif
+                        @if ($recipe !== null) href="{{ route('recipes.show', [$recipe, 'plan' => $shoppingDate]) }}" wire:navigate @endif
                         @class([
                             'flex min-h-11 gap-3 p-3',
                             'transition hover:bg-ink/[0.03] active:bg-ink/5 dark:hover:bg-night-ink/5 dark:active:bg-night-ink/10' => $recipe !== null,

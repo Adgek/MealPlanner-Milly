@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
 use App\Enums\Healthiness;
+use App\Livewire\Concerns\ComesFromThePlan;
 use App\Livewire\Concerns\EditsIngredients;
 use App\Livewire\Concerns\EditsPhoto;
 use App\Models\BulkIngredient;
@@ -68,6 +69,7 @@ use Throwable;
 #[Title('Recipe')]
 class RecipeEditor extends Component
 {
+    use ComesFromThePlan;
     use EditsIngredients;
     use EditsPhoto;
 
@@ -320,7 +322,7 @@ class RecipeEditor extends Component
         });
 
         // An edit goes back to the recipe it changed (MM-41); a new one to the vault.
-        $this->redirect($this->recipeId === null ? route('recipes') : route('recipes.show', $recipe), navigate: true);
+        $this->redirect($this->recipeId === null ? route('recipes') : $this->recipeAddress('recipes.show', $recipe), navigate: true);
     }
 
     /**

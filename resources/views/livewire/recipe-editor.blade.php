@@ -356,7 +356,7 @@
             :note="$recipeId === null ? 'Saving takes you back to the vault.' : 'Saving takes you back to the recipe.'"
         />
 
-        <x-button tone="plain" icon="arrow-left" as="a" href="{{ $recipeId === null ? route('recipes') : route('recipes.show', $recipeId) }}" wire:navigate>
+        <x-button tone="plain" icon="arrow-left" as="a" href="{{ $recipeId === null ? route('recipes') : $this->recipeAddress('recipes.show', $recipeId) }}" wire:navigate>
             {{ $recipeId === null ? 'Back to the recipes without saving' : 'Back to the recipe without saving' }}
         </x-button>
     </form>

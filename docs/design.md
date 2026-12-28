@@ -189,7 +189,7 @@ their opacity over the surface they sit on.
 | Kids | `human-child` | kids |
 | Cook | `account` (one), `account-multiple` (together) | me / partner / together |
 | Time | `timer-outline`; 15-min chaos `lightning-bolt` | ink-soft, or dinner for a project |
-| Health rating (MM-46) | `leaf` healthy, `scale-balance` medium, `hamburger` unhealthy, `help-circle-outline` not rated yet; always with the word | ink-soft |
+| Health rating (MM-46) | `leaf` healthy, `scale-balance` medium, `hamburger` unhealthy, `help-circle-outline` not rated yet; always with the word. A row on `/recipes` has the word alone (MM-42) | ink-soft |
 | Lock / change / re-roll | `lock`, `swap-horizontal`, `dice-5-outline` | ink-soft; done when locked |
 | Done | `check` | done |
 
@@ -266,9 +266,10 @@ night's cook their role colour. An unknown tone shows as `plain` grey, not an er
 | `x-page-heading` | The page's title and what it is for; hands the title to the app bar | `<x-page-heading title="Plan" description="…" />` |
 | `x-settings-section` | A grouped card with a title; optional `icon` and `tone` beside it | `<x-settings-section title="The week" icon="calendar-week">` |
 | `x-form.*` | `input`, `select`, `textarea`, `checkbox`, `error`, `notices`, restyled; contracts unchanged. `input` and `select` take `bare` (the control alone, for `x-settings-row`), `select` takes `chip="<tone>"` (a 16 px round tinted chip: the week on `/settings`) (MM-38) | as before (MM-4) |
-| `x-recipe-photo` | A dish's photo (MM-35): a circle (`size` 36 / 40 / 48 / 56, the small square file) or `size="card"` (4:3, the large file). No photo: an `x-icon-dot` in dinner for a circle, a dinner-tinted 4:3 tile with the fork and knife for the card. `url` is `Recipe::photoUrl()` / `photoUrl('large')`, null when there is none | `<x-recipe-photo :url="$recipe->photoUrl()" :alt="$recipe->name" />`, `<x-recipe-photo size="card" :url="$recipe->photoUrl('large')" :alt="$recipe->name" />` |
+| `x-recipe-photo` | A dish's photo (MM-35): a circle (`size` 36 / 40 / 48 / 56, the small square file) or `size="card"` (4:3, the large file). No photo: an `x-icon-dot` in dinner for a circle, a dinner-tinted 4:3 tile with the fork and knife for the card. `initials` puts the dish's letters in the circle instead of the icon, for a list where every row would have the same one (MM-42). `url` is `Recipe::photoUrl()` / `photoUrl('large')`, null when there is none | `<x-recipe-photo :url="$recipe->photoUrl()" :alt="$recipe->name" />`, `<x-recipe-photo size="card" :url="$recipe->photoUrl('large')" :alt="$recipe->name" />` |
 | `x-navigation` | The tab bar on a phone, the row in the app bar from `sm` | in `layouts/app.blade.php` |
-| `x-list-row` | A list row (MM-38): photo or icon circle, title, `meta` line, chevron; the whole row is one link (`href`) or one button. With `expanded` it opens in place to its editor (the default slot) under it; `trailing` sits beside it, outside the link ("Bring back"); `wire:key`/`id` go on the row | `<x-list-row :href="route('recipes.show', $r)" wire:navigate :title="$r->name"><x-slot:media>…</x-slot:media><x-slot:meta>…</x-slot:meta></x-list-row>` |
+| `x-list-row` | A list row (MM-38): photo or icon circle, title, `meta` line, chevron; the whole row is one link (`href`) or one button. With `expanded` it opens in place to its editor (the default slot) under it; `trailing` sits beside it, outside the link ("Bring back"), or under it on a phone with `trailing-below`; `aside` is a column before the chevron; `dense` is 8 px less tall (these three MM-42); `wire:key`/`id` go on the row | `<x-list-row :href="route('recipes.show', $r)" wire:navigate :title="$r->name"><x-slot:media>…</x-slot:media><x-slot:meta>…</x-slot:meta></x-list-row>` |
+| `x-recipe-row` | A recipe's row on `/recipes`, in the vault and out of it (MM-42, "The recipe card" below): an `x-list-row` with the photo or initials, the name, the rating with the prep and bulk pack icons, and the time over the cook. `cook` is the household's name for who can cook it | `<x-recipe-row :recipe="$recipe" :cook="$cookLabels[$recipe->cookable_by->value]" wire:key="recipe-{{ $recipe->id }}" />` |
 | `x-row-group` | A section title with its icon, a line on what it is for, and one card of rows divided by lines (MM-38). Slots: `before` (a summary, an error), `empty` (no rows), `footer` (the group's "Add") | `<x-row-group title="In the vault" icon="book-open-variant" :description="…">…rows…</x-row-group>` |
 | `x-settings-row` | A settings row (MM-38): icon circle, label, the control at the end (`width`, `w-36`) or under it (`stacked`); its hint and error across the row. Give the control `bare` | `<x-settings-row field="dinnerTime" label="Dinner" icon="silverware-fork-knife" tone="dinner"><x-form.input bare field="dinnerTime" type="time" :value="$dinnerTime" /></x-settings-row>` |
 | `x-fold` | A card that folds (MM-41): icon circle, title, `count`, chevron, and one `peek` line of what is inside while it is shut. `open` is how the page opens. `tone="shop"` has the blue border and top; `quiet` is grey, on the page's own colour. The browser's own `<details>`, 56 px tall, no script | `<x-fold title="To buy" :count="16" tone="shop" :peek="$names" open>…rows…</x-fold>` |
@@ -383,8 +384,7 @@ All additive: without the new props each draws exactly what it did.
   with a line border, on is basil with white bold words (4.54:1, as the primary button).
   The cooks' chips carry the cook's dot; "15 min" the lightning bolt in dinner, "Splits
   a bulk pack" the split icon in prep.
-- **Words in colour stay three:** "Add a photo" on a row is a link's word
-  (`primary-deep` / `night-primary`); Remove is `warn-deep` / `night-warn` through
+- **Words in colour stay three:** a link's word is `primary-deep` / `night-primary`; Remove is `warn-deep` / `night-warn` through
   `x-button tone="danger"`; everything else on a row is ink or soft ink.
 
 ## Photos
@@ -396,8 +396,8 @@ All additive: without the new props each draws exactly what it did.
   MM-10's nightly backup is the database alone, so the photos ticket adds the files.
 - Frozen stash meals and kitchen projects can have one too, later; until then they use
   their icon.
-- **No photo:** a tinted icon circle in the dish's place (dinner colour), and on
-  `/recipes` an "Add a photo" link in the row.
+- **No photo:** a tinted icon circle in the dish's place (dinner colour); on the rows of
+  `/recipes`, the dish's initials in it (MM-42). A photo is added in the recipe's editor.
 - **Built in MM-35:** the photo card on the recipe's edit page, and `x-recipe-photo` (in the
   components table above), which MM-36 to MM-38 use wherever a dish appears.
   `/plan` uses it at 56 px on every night with a recipe (MM-37); a freezer meal, a night
@@ -505,11 +505,22 @@ From the top:
 A recipe waiting to be checked has a prep-orange notice with the page's one primary button,
 "Edit and check it". A retired one has a grey notice.
 
-**The rows on `/recipes` that go with it are layout 3's, and MM-42 builds them:** a 56 px
-photo circle, the name, the rating under it with small icons for prep and bulk packs, and
-the time over the cook in a column down the right. **No photo is the dish's initials** on the
-dinner tint ("QP"), not the same fork and knife on every row. That changes principle 5's
+**The rows on `/recipes` that go with it are layout 3's** (`x-recipe-row`, built in MM-42): a
+56 px photo circle, the name, the rating under it with small icons for prep and bulk packs,
+and the time over the cook in a column down the right. **No photo is the dish's initials** on
+the dinner tint ("QP"), not the same fork and knife on every row. That changes principle 5's
 "tinted icon" for these rows only.
+
+- **The rating is the word alone**, as in the mockup, so the only icons on the line are the
+  two that mean something to do. Those two have no words, so each is labelled for a screen
+  reader ("2 prep steps", "Splits a bulk pack: Ground beef").
+- **To check** is a prep-orange line under the rating. A phone shows the two words; from
+  `sm` there is room for what to check. What the file didn't know says "Time?" or "Cook?"
+  in the column, never the stand-in.
+- **Out of the vault** is the same row. "Bring back" is under it on a phone and beside it
+  from `sm`.
+- **Not on the row, because the pick leaves them out:** "no kid off-ramp yet" and "Add a
+  photo". The card says the first; a photo is added in the editor.
 
 ## The tickets that build it
 

@@ -21,7 +21,11 @@
     - `media` replaces the icon circle; `meta` is the soft line under the title, its
       items laid out in a row that wraps; `trailing` sits beside the row, outside the
       link, for a control of its own ("Bring back"): a link cannot hold another
-      control.
+      control. With `trailing-below` it goes under the row on a phone, lined up with the
+      title, for a row that has no width to give up (MM-42).
+    - `aside` is a short column of its own between the words and the chevron, in the same
+      place on every row (MM-42: the time over the cook on /recipes). `dense` takes 8 px
+      off the row's height.
     - The default slot is the row's editor, under it. It is rendered, hidden, while
       the row is closed, so a Livewire field keeps its place in the form.
     - `wire:key` and `id` go on the row; every other attribute goes on the link or
@@ -33,6 +37,8 @@
     'tone' => 'plain',
     'icon' => null,
     'expanded' => null,
+    'dense' => false,
+    'trailingBelow' => false,
 ])
 
 @php
@@ -50,13 +56,13 @@
 @endphp
 
 <div {{ $rowAttributes->merge(['data-list-row' => true]) }}>
-    <div class="flex items-center">
+    <div class="{{ $trailingBelow ? 'sm:flex sm:items-center' : 'flex items-center' }}">
         <{{ $tag }}
             @if ($href) href="{{ $href }}" @elseif ($clickable) type="button" @endif
             @if ($clickable && ! $href && $expanded !== null) aria-expanded="{{ $expanded ? 'true' : 'false' }}" @endif
             @if ($clickable && ! $href && $hasEditor) aria-controls="{{ $panelId }}" @endif
             {{ $controlAttributes->class([
-                'flex min-h-11 min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left transition',
+                'flex min-h-11 min-w-0 flex-1 items-center gap-3 px-3 '.($dense ? 'py-2' : 'py-3').' text-left transition',
                 'hover:bg-ink/[0.03] active:bg-ink/5 dark:hover:bg-night-ink/5 dark:active:bg-night-ink/10' => $tag !== 'div',
                 'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40' => $tag !== 'div',
             ]) }}
@@ -75,13 +81,17 @@
                 @endisset
             </span>
 
+            @isset($aside)
+                {{ $aside }}
+            @endisset
+
             @if ($chevron)
                 <x-icon :name="$chevron" class="text-2xl text-ink-soft dark:text-night-soft" />
             @endif
         </{{ $tag }}>
 
         @isset($trailing)
-            <div class="shrink-0 pr-3">{{ $trailing }}</div>
+            <div class="{{ $trailingBelow ? 'pb-3 pl-20 sm:shrink-0 sm:pr-3 sm:pb-0 sm:pl-0' : 'shrink-0 pr-3' }}">{{ $trailing }}</div>
         @endisset
     </div>
 

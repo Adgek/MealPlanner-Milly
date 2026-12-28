@@ -10,9 +10,12 @@ use App\Models\MealHistoryEntry;
 use App\Models\Plan;
 use App\Models\PlanNight;
 use App\Models\Recipe;
+use App\Photos\PhotoImage;
+use App\Photos\PhotoStore;
 use App\Planning\MealPlanner;
 use App\Settings\HouseholdSettings;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -40,22 +43,114 @@ function aVaultNight(int $daysFromToday): string
 |--------------------------------------------------------------------------
 */
 
+/**
+ * One recipe's row on /recipes, as HTML.
+ */
+function theVaultRowOf(Recipe $recipe): string
+{
+    $html = Livewire::test(Recipes::class)->html();
+    $start = strpos($html, 'wire:key="'.($recipe->isRetired() ? 'retired' : 'recipe').'-'.$recipe->id.'"');
+
+    expect($start)->not->toBeFalse();
+
+    // To the next row, or to the end of the page.
+    $end = strpos($html, 'data-list-row', (int) strpos($html, '>', $start));
+
+    return substr($html, $start, $end === false ? null : $end - $start);
+}
+
 it('shows the vault with what the picker matches on', function () {
     $chili = Recipe::factory()->withIngredients(2)->withPrepStep()->create([
         'name' => 'Chili',
         'cookable_by' => CookableBy::Me,
         'effort_tier' => EffortTier::Project60,
+        'healthiness' => Healthiness::Healthy,
     ]);
     $chili->bulkIngredients()->attach(BulkIngredient::factory()->create(['name' => 'Ground beef']));
 
+    // The name, the rating with the two icons, then the time over the cook (MM-42).
     $this->get(route('recipes'))
         ->assertOk()
-        ->assertSee('Chili')
-        ->assertSee('60-min+ project')
-        ->assertSee('1 prep step')
-        ->assertSee('splits Ground beef')
-        // No photo yet: the row says where to add one (MM-38).
-        ->assertSee('Add a photo');
+        ->assertSeeInOrder(['Chili', 'Healthy', '1 prep step', 'Splits a bulk pack: Ground beef', '60+ min', 'Me']);
+});
+
+it('gives the icons for prep and bulk packs a name, and leaves them off a recipe with neither', function () {
+    $chili = Recipe::factory()->create(['name' => 'Chili']);
+    $chili->prepSteps()->createMany([
+        ['description' => 'Soak the beans', 'lead_time_hours' => 24, 'position' => 1],
+        ['description' => 'Dice the onions', 'lead_time_hours' => 0, 'position' => 2],
+    ]);
+    $chili->bulkIngredients()->attach([
+        BulkIngredient::factory()->create(['name' => 'Ground beef'])->id,
+        BulkIngredient::factory()->create(['name' => 'Tortillas'])->id,
+    ]);
+
+    // An icon with no words beside it is an image with a label, not decoration.
+    expect(theVaultRowOf($chili))
+        ->toMatch('/mdi-water[^>]*role="img"[^>]*aria-label="2 prep steps"/')
+        ->toMatch('/mdi-call-split[^>]*role="img"[^>]*aria-label="Splits a bulk pack: Ground beef, Tortillas"/')
+        ->and(theVaultRowOf(Recipe::factory()->create(['name' => 'Toast'])))
+        ->not->toContain('mdi-water')
+        ->not->toContain('mdi-call-split');
+});
+
+it('shows a dish’s photo, or its initials when it has none', function () {
+    Storage::fake(PhotoStore::DISK);
+    $chili = Recipe::factory()->create(['name' => 'Chili', 'photo' => PhotoStore::put(PhotoImage::resize(aPhoto(400, 300)))]);
+    $pasta = Recipe::factory()->create(['name' => 'Quick Pasta']);
+
+    expect(theVaultRowOf($chili))
+        ->toContain('src="'.$chili->photoUrl().'"')
+        ->not->toContain('data-photo-placeholder')
+        // The name is right beside the letters, so they are not read out.
+        ->and(theVaultRowOf($pasta))->toMatch('/<span[^>]*aria-hidden="true"[^>]*data-photo-placeholder[^>]*>\s*QP\s*</')
+        ->not->toContain('silverware-fork-knife')
+        ->not->toContain('Add a photo');
+});
+
+it('keeps the fork and knife for a dish whose name has no letters in it', function () {
+    expect(theVaultRowOf(Recipe::factory()->create(['name' => '🍕'])))->toContain('silverware-fork-knife');
+});
+
+it('keeps saying what is left to check, and doesn’t state what the file didn’t know', function () {
+    $row = theVaultRowOf(Recipe::factory()
+        ->toCheck(['cookable_by', 'effort_tier'])
+        ->cookableBy(CookableBy::Both)
+        ->create(['name' => 'Chicken Fajitas']));
+
+    expect($row)
+        ->toContain('To check')
+        ->toContain('who can cook it and how much cooking it is')
+        ->toContain('Not planned until you save it.')
+        ->toContain('Time?')
+        ->toContain('Cook?')
+        ->not->toContain('Both')
+        ->not->toContain('30 min');
+
+    // What the file did know is stated, and a checked recipe has no warning.
+    expect(theVaultRowOf(Recipe::factory()->toCheck(['kid_off_ramp'])->cookableBy(CookableBy::Both)->create(['name' => 'Curry'])))
+        ->toContain('To check')->toContain('Both')->not->toContain('Cook?');
+    expect(theVaultRowOf(Recipe::factory()->create(['name' => 'Toast'])))->not->toContain('To check');
+});
+
+it('gives a recipe out of the vault the same row, with the way back in', function () {
+    $tacos = Recipe::factory()->retired()->withPrepStep()->create([
+        'name' => 'White Boy Tacos',
+        'cookable_by' => CookableBy::Partner,
+        'effort_tier' => EffortTier::Chaos15,
+        'healthiness' => Healthiness::Unhealthy,
+    ]);
+
+    expect(theVaultRowOf($tacos))
+        ->toContain('WB')->toContain('Unhealthy')->toContain('1 prep step')
+        ->toContain('15 min')->toContain('Partner')
+        ->toContain('Bring back');
+});
+
+it('escapes a name on its row', function () {
+    expect(theVaultRowOf(Recipe::factory()->create(['name' => '<b>Chili</b>'])))
+        ->toContain('&lt;b&gt;Chili&lt;/b&gt;')
+        ->not->toContain('<b>Chili');
 });
 
 it('says each recipe’s health rating in words, in the vault and out of it', function () {

@@ -12,6 +12,7 @@ use App\Models\FreezerItem;
 use App\Models\Recipe;
 use App\Photos\PhotoImage;
 use App\Photos\PhotoStore;
+use App\Planning\MealPlanner;
 use App\Settings\HouseholdSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -277,13 +278,83 @@ it('goes back to the whole list once the filters are cleared, or when it was nev
     expect($back())->toContain('href="'.route('recipes').'"');
 });
 
-it('opens from a dish on the plan', function () {
+/**
+ * The way back at the bottom of a card opened at this address.
+ */
+function theWayBackAt(string $address): string
+{
+    preg_match('/<a\b[^>]*data-back[^>]*>.*?<\/a>/s', test()->get($address)->assertOk()->getContent(), $link);
+
+    return $link[0] ?? '';
+}
+
+it('opens from a dish on the plan, which it remembers', function () {
     theWeekIs();
     $chili = theChili();
-    aPlannedWindowOf($chili);
+    $shop = aPlannedWindowOf($chili)->shopping_date->toDateString();
 
     // One night of Chili, and the nights off beside it lead nowhere.
-    expect(substr_count(Livewire::test(Plan::class)->html(), 'href="'.route('recipes.show', $chili).'"'))->toBe(1);
+    expect(substr_count(Livewire::test(Plan::class)->html(), 'href="'.route('recipes.show', [$chili, 'plan' => $shop]).'"'))->toBe(1);
+});
+
+it('leads back to the plan when it was opened from there, whatever the list last showed', function () {
+    $chili = theChili();
+    Livewire::test(Recipes::class)->set('search', 'chi');
+
+    expect(theWayBackAt(route('recipes.show', [$chili, 'plan' => '2026-12-30'])))
+        ->toContain('href="'.route('plan', ['shop' => '2026-12-30']).'"')
+        ->toContain('Back to the plan')
+        // The same recipe opened from the list still leads back to the list.
+        ->and(theWayBackAt(route('recipes.show', $chili)))
+        ->toContain('href="'.route('recipes', ['q' => 'chi']).'"')
+        ->toContain('Back to the recipes');
+});
+
+it('still leads back to the plan after an edit, saved or not', function () {
+    $chili = theChili();
+    $card = route('recipes.show', [$chili, 'plan' => '2026-12-30']);
+    $editor = route('recipes.edit', [$chili, 'plan' => '2026-12-30']);
+
+    $this->get($card)->assertSee('href="'.$editor.'"', escape: false);
+    $this->get($editor)->assertSee('href="'.$card.'"', escape: false);
+
+    Livewire::withQueryParams(['plan' => '2026-12-30'])
+        ->test(RecipeEditor::class, ['recipe' => $chili])
+        // A save that is refused first doesn't forget it.
+        ->set('name', '')->call('save')->assertHasErrors('name')
+        ->set('name', 'Chili')->call('save')
+        ->assertRedirect($card);
+
+    expect(theWayBackAt($card))->toContain('Back to the plan');
+});
+
+it('keeps the way back on both Edit buttons of a recipe to check', function () {
+    $recipe = Recipe::factory()->toCheck()->create();
+
+    expect(substr_count(
+        $this->get(route('recipes.show', [$recipe, 'plan' => '2026-12-30']))->getContent(),
+        'href="'.route('recipes.edit', [$recipe, 'plan' => '2026-12-30']).'"',
+    ))->toBe(2);
+});
+
+it('ignores a plan in the address that is no date', function (string $query) {
+    expect(theWayBackAt(route('recipes.show', theChili()).$query))
+        ->toContain('Back to the recipes')
+        ->not->toContain('script');
+})->with(['?plan=', '?plan=soon', '?plan[]=2026-12-30', '?plan=2026-12-300', '?plan=%22%3E%3Cscript%3E']);
+
+it('opens the plan on the shop the dish was tapped on, while the plan still offers it', function () {
+    theWeekIs();
+    aPlannedWindowOf(theChili());
+
+    // The next shop is planned, so the page opens on it by itself.
+    $current = (new MealPlanner)->currentWindow()->shoppingDate->toDateString();
+    $next = (new MealPlanner)->nextWindow()->shoppingDate->toDateString();
+
+    Livewire::test(Plan::class)->assertSet('shoppingDate', $next);
+    Livewire::withQueryParams(['shop' => $current])->test(Plan::class)->assertSet('shoppingDate', $current);
+    Livewire::withQueryParams(['shop' => '2020-01-01'])->test(Plan::class)->assertSet('shoppingDate', $next);
+    Livewire::withQueryParams(['shop' => ['x']])->test(Plan::class)->assertSet('shoppingDate', $next);
 });
 
 it('leads nowhere from a freezer meal on the plan, which is not a recipe', function () {

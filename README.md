@@ -51,7 +51,11 @@ Working today:
   it opens to read: the photo, who can cook it, how long it takes, what to start ahead,
   what to keep back for the kids, then **To buy** and **Check you have** as two cards you
   can fold. A long list folds itself and is split by store section. **Edit** opens the
-  editor, and saving brings you back. How to cook it isn't stored yet (MM-50).
+  editor, and saving brings you back. How to cook it isn't stored yet (MM-50). The last
+  link leads back to the list or the plan, whichever you came from (MM-42).
+- **Recipe rows you can scan** (MM-42): on **Recipes**, each row has the dish's photo or its
+  initials, the name, the health rating, and the time over who can cook it, always in the
+  same place. A water drop means something to prepare ahead, a split arrow a bulk pack.
 - **Rating a recipe healthy, medium or unhealthy** (MM-46): in a recipe's editor, under
   **How healthy**. The rating shows on the recipe and on its row on **Recipes**. A recipe
   nobody has rated says **Not rated yet**. Milly doesn't plan with it yet (MM-48).
@@ -88,8 +92,8 @@ Working today:
   or link it can't use (a HEIC, a PDF, an icon, over 20 MB, a site that turns Milly away)
   is refused in a sentence. The photos are in the nightly backup and come back with a
   restore. The edit page, the kitchen dashboard (MM-36), `/plan` (MM-37) and the vault's
-  rows (MM-38; a row without one says "Add a photo") show them. Not yet tried with a
-  real phone's camera.
+  rows (MM-38; a row without one shows the dish's initials, MM-42) show them. Not yet
+  tried with a real phone's camera.
 - **Planning a window**, from a terminal: `php artisan milly:plan` picks each night's
   dinner for the next shopping window — matching who is cooking and how much time
   they have, narrowing a solo night (and printing the time it narrowed it to), holding

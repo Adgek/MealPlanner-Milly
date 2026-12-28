@@ -210,7 +210,7 @@ it('marks a recipe with something to check on the list', function () {
     uploading(exampleFile('recipe-from-a-video.json'));
 
     Livewire::test(Recipes::class)
-        ->assertSee('To check: who can cook it, the kid off-ramp and the guessed amounts. Not planned until you save it.');
+        ->assertSeeInOrder(['To check', ': who can cook it, the kid off-ramp and the guessed amounts. Not planned until you save it.']);
 });
 
 /*

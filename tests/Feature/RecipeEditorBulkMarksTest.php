@@ -63,7 +63,7 @@ it('makes a pack from a marked row, with the Settings default for its fridge lif
         ->and(packsOf('Beef Bulgogi'))->toBe(['Ground beef']);
 
     // The vault says so, and so does the bulk ingredients page.
-    $this->get(route('recipes'))->assertSee('splits Ground beef');
+    $this->get(route('recipes'))->assertSee('Splits a bulk pack: Ground beef');
     $this->get(route('recipes.bulk-ingredients'))->assertSee('Ground beef');
 });
 

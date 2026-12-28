@@ -117,7 +117,13 @@ class Plan extends Component
 
     public function mount(): void
     {
-        $this->shoppingDate = $this->windowToOpenOn()->shoppingDate->toDateString();
+        // The way back from a recipe names the shop its dish was tapped on (MM-42). One
+        // that is no longer one of the two is an old link: open as usual.
+        $shop = request()->query('shop');
+
+        $this->shoppingDate = is_string($shop) && isset($this->windows()[$shop])
+            ? $shop
+            : $this->windowToOpenOn()->shoppingDate->toDateString();
     }
 
     // -----------------------------------------------------------------

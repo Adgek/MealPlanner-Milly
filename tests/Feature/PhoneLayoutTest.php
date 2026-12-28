@@ -132,7 +132,7 @@ it('gives everything on the recipe card a thumb-sized tap target, and nothing to
 });
 
 it('makes the whole top of a night on the plan the way to its recipe', function () {
-    preg_match('/<a\b[^>]*href="[^"]*\/recipes\/\d+"[^>]*>/', theFirstNightCardOn(thePlanPage(withANightOpen: false)), $link);
+    preg_match('/<a\b[^>]*href="[^"]*\/recipes\/\d+\?plan=[^"]*"[^>]*>/', theFirstNightCardOn(thePlanPage(withANightOpen: false)), $link);
 
     expect($link[0] ?? '')->toContain('min-h-11')->toContain('wire:navigate');
 });

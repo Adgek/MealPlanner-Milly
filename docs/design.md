@@ -424,7 +424,9 @@ What it puts first, and where, at 1280×800, light by day, dark by the tablet's 
    circle, the dish, the day and the cook's dot, with a blue shop tile where the next
    shop falls.
 
-Still nothing to tap, still one screen, still the same words as `/plan` and Slack
+Still nothing to tap (bar one small Settings button at the end of Today's heading,
+added later so the tablet has a way back to Settings; not in the header, whose badges
+use all of its width), still one screen, still the same words as `/plan` and Slack
 (MM-14's rules hold); only how it looks changes.
 
 **Built in MM-36** ([demo](demos/MM-36.md), the details in `decisions.md`, "What MM-36

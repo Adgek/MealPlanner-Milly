@@ -4,7 +4,7 @@
     with the details for whoever walks up.
 
     Laid out for the tablet MM-1 chose — landscape, about 1280×800, full screen —
-    with nothing to tap:
+    with nothing to tap but a small Settings button at the end of Today's heading:
 
       - the top bar: the date, the badges (the next shop, counting down on the day;
         the next prep block; the freezer), the clock;
@@ -159,8 +159,25 @@
 
         {{-- Right: what needs doing, today then tomorrow, one tile per job in time order. --}}
         <div class="col-span-5 flex min-h-0 flex-col overflow-hidden">
-            <section aria-labelledby="today">
+            <section aria-labelledby="today" class="relative">
                 <x-section-title id="today" icon="calendar-check" tone="primary" size="lg">Today</x-section-title>
+
+                {{--
+                    The one thing to tap: a small way back to Settings for whoever walks up,
+                    since the kiosk layout has no navigation. At the end of Today's heading row,
+                    which always has room (the header's badges use every pixel of theirs), and
+                    no taller than the heading and its margin, so the board still fits one
+                    screen. A plain link, not wire:navigate, so the kiosk's recovery script
+                    stays on this page (layouts/kiosk.blade.php).
+                --}}
+                <a
+                    href="{{ route('settings') }}"
+                    class="absolute top-0 right-0 flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-base font-semibold text-ink-soft transition hover:bg-ink/5 active:bg-ink/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 dark:border-night-line dark:text-night-soft dark:hover:bg-night-ink/10"
+                    data-settings-link
+                >
+                    <x-icon name="cog-outline" class="text-xl" />
+                    Settings
+                </a>
 
                 @include('dashboard.jobs', [
                     'jobs' => $board->todayJobs,

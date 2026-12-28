@@ -92,9 +92,12 @@ function aKitchenRecipe(string $name, ?string $kidOffRamp = null, array $prep = 
  * The page's text with the markup taken out, so a sentence split over tags reads
  * as it does on the screen.
  */
-function theDashboardReads(): string
+function theDashboardReads(?string $html = null): string
 {
-    $html = Livewire::test(KitchenDashboard::class)->html();
+    $html ??= Livewire::test(KitchenDashboard::class)->html();
+
+    // The Settings link is a way off the board, not something it says.
+    $html = preg_replace('/<a\s[^>]*data-settings-link[^>]*>.*?<\/a>/s', '', $html);
 
     return trim(preg_replace('/\s+/', ' ', strip_tags($html)));
 }
@@ -119,6 +122,16 @@ it('is in the navigation, as a full page load into its own layout', function () 
     preg_match('/<a\s[^>]*href="[^"]*\/dashboard"[^>]*>/', $html, $link);
 
     expect($link)->not->toBeEmpty()
+        ->and($link[0])->not->toContain('wire:navigate');
+});
+
+it('has a small way back to Settings, as a full page load out of the kiosk', function () {
+    $html = $this->get('/dashboard')->getContent();
+
+    preg_match('/<a\s[^>]*href="[^"]*\/settings"[^>]*>/', $html, $link);
+
+    expect($link)->not->toBeEmpty()
+        ->and($link[0])->toContain('data-settings-link')
         ->and($link[0])->not->toContain('wire:navigate');
 });
 
@@ -405,7 +418,7 @@ it('moves tonight on at midnight in the kitchen, with nobody touching it', funct
     $page->assertSeeInOrder(['Monday 12 January', 'Tonight', 'Beef Bulgogi', 'This week', 'White Boy Tacos']);
 
     // The same component, redrawn by the poll: what it now reads, as on the screen.
-    $reads = fn () => trim(preg_replace('/\s+/', ' ', strip_tags($page->html())));
+    $reads = fn () => theDashboardReads($page->html());
 
     theKitchenClockSays('2026-01-12 23:59:30');
     $page->call('$refresh');

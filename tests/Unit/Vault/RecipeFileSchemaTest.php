@@ -208,6 +208,14 @@ it('agrees with the reader on what is refused', function (callable $change) {
 
         return $f;
     }],
+    // Added in MM-50: how to cook it.
+    'cooking steps as one text' => [fn ($f) => [...$f, 'cook_steps' => 'Fry it.']],
+    'null cook_steps' => [fn ($f) => [...$f, 'cook_steps' => null]],
+    'a blank cooking step' => [fn ($f) => [...$f, 'cook_steps' => ['Fry it.', ' ']]],
+    'a cooking step over two lines' => [fn ($f) => [...$f, 'cook_steps' => ["Fry it.\nEat it."]]],
+    'a cooking step of 501' => [fn ($f) => [...$f, 'cook_steps' => [str_repeat('a', 501)]]],
+    'a cooking step like a prep step' => [fn ($f) => [...$f, 'cook_steps' => [['description' => 'Fry it']]]],
+    '41 cooking steps' => [fn ($f) => [...$f, 'cook_steps' => array_fill(0, 41, 'Stir.')]],
 ]);
 
 /**
@@ -296,6 +304,16 @@ it('accepts what the schema accepts', function (callable $change) {
 
         return $f;
     }],
+    // Added in MM-50: how to cook it.
+    'no cook_steps' => [function ($f) {
+        unset($f['cook_steps']);
+
+        return $f;
+    }],
+    'empty cook_steps' => [fn ($f) => [...$f, 'cook_steps' => []]],
+    'one cooking step, a reminder' => [fn ($f) => [...$f, 'cook_steps' => ['Fry it, wrap it.']]],
+    '40 cooking steps of 500' => [fn ($f) => [...$f, 'cook_steps' => array_fill(0, 40, str_repeat('é', 500))]],
+    'a cooking step that is only a number' => [fn ($f) => [...$f, 'cook_steps' => ['1.', 'Fry it.']]],
     '80 ingredients, 20 steps, 60 packs' => [fn ($f) => [...$f, 'ingredients' => manyRows(80), 'prep_steps' => array_map(fn ($i) => ['description' => 'Step '.$i, 'hours_ahead' => 0], range(1, 20)), 'bulk_packs' => array_map(fn ($i) => 'Pack '.$i, range(1, 60))]],
 ]);
 

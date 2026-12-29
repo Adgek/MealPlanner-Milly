@@ -18,3 +18,7 @@ on 12 Dec 2026 (MM-32).
 | `nanas-shepherds-pie.json` | Pasted text: [`inputs/nanas-shepherds-pie.txt`](inputs/nanas-shepherds-pie.txt), a typical family recipe in UK wording | Beef mince is "Ground beef", and its row is marked `"bulk_pack": true` because the household keeps that pack (`bulk-packs.md`), tomato purée "Tomato paste", plain flour "All-purpose flour", Worcester sauce "Worcestershire sauce". "A handful", "a knob", "a splash" are guessed amounts, marked. "Can be made the day before" is optional, so no prep step. |
 
 Every file leaves `cookable_by` and `kid_off_ramp` to the household (rule 4).
+
+`cook_steps` (rule 9) were added on 28 Dec 2026 (MM-50) from the same sources, in short
+words. The tikka masala's written recipe stops at blending the sauce, so its last two steps
+are from the video's transcript.

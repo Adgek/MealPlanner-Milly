@@ -27,13 +27,6 @@
 
 <x-form.error field="ingredients" />
 
-{{-- The sections already in use, so a typo cannot split one in two. --}}
-<datalist id="store-sections">
-    @foreach ($sections as $section)
-        <option value="{{ $section }}"></option>
-    @endforeach
-</datalist>
-
 @forelse ($ingredients as $index => $ingredient)
     <div wire:key="ingredient-{{ $index }}" class="rounded-tile bg-page p-3 dark:bg-night-page">
         <x-form.input
@@ -72,13 +65,13 @@
         @endif
 
         <div class="mt-3">
-            <x-form.input
+            {{-- The sections already in use, so a typo cannot split one in two. --}}
+            <x-form.suggest
                 field="ingredients.{{ $index }}.store_section"
                 label="Store section"
                 :value="$ingredient['store_section'] ?? ''"
-                autocomplete="off"
+                :options="$sections"
                 maxlength="60"
-                list="store-sections"
                 placeholder="Produce, Meat, Dairy…"
             />
         </div>

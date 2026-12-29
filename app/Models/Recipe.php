@@ -28,6 +28,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
  * @property EffortTier $effort_tier
  * @property Healthiness|null $healthiness
  * @property string|null $kid_off_ramp
+ * @property array<int, string>|null $cook_steps
  * @property string|null $source
  * @property array<int, string>|null $to_check
  * @property string|null $photo
@@ -49,6 +50,7 @@ class Recipe extends Model
         'effort_tier',
         'healthiness',
         'kid_off_ramp',
+        'cook_steps',
         'source',
         'to_check',
         'photo',
@@ -62,6 +64,8 @@ class Recipe extends Model
             'effort_tier' => EffortTier::class,
             // Null until the household rates it (MM-46).
             'healthiness' => Healthiness::class,
+            // How to cook it, a line each; one line is a reminder, null is none (MM-50).
+            'cook_steps' => 'array',
             // An instant: when somebody pressed "remove". Stored UTC.
             'retired_at' => 'immutable_datetime',
         ];

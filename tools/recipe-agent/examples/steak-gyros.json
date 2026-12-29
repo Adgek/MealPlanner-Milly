@@ -27,5 +27,14 @@
         { "name": "Cumin", "amount": 0.5, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
         { "name": "Cooking spray", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true }
     ],
-    "prep_steps": []
+    "prep_steps": [],
+    "cook_steps": [
+        "Blend the feta, garlic, yogurt and a splash of water, then the oil, until smooth. Strain, salt to taste and chill.",
+        "Toss the cucumber, onion, jalapeño, herbs and vinegar together with a little salt.",
+        "Mix the dry spices with the salt and pepper. Pat the steak dry, halve it crosswise and rub it all over.",
+        "Sear one piece at a time in a greased, medium-high grill pan or cast iron: 3 minutes, flip, 2 to 3 more for medium rare.",
+        "Rest the steak 2 to 3 minutes, then slice it thin against the grain.",
+        "Char the pitas over a flame, about 15 seconds a side.",
+        "Fill them with steak, a drizzle of sauce and the salad."
+    ]
 }

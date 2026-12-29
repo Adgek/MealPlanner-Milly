@@ -30,6 +30,8 @@ use Illuminate\Database\Seeder;
  *   - Chili has prep that happens the night before, for the upstream nudge in MM-13.
  *   - Every recipe is rated, and each rating is used (MM-46). The ratings are made up,
  *     like the amounts.
+ *   - Chili says how to cook it in steps, the tacos in one line as a reminder, and the
+ *     rest say nothing, so the recipe card shows all three (MM-50).
  *   - The soup is in the freezer and has a project that restocks it, which is the
  *     loop MM-12 closes.
  *
@@ -94,6 +96,7 @@ class ExampleDataSeeder extends Seeder
             effort: EffortTier::Workhorse30,
             healthiness: Healthiness::Unhealthy,
             kidOffRamp: 'Deconstructed: plain beef, cheese and a tortilla, nothing touching.',
+            cookSteps: ['Brown the beef, then the seasoning and a splash of water. Warm the tortillas last.'],
         );
 
         $recipe->bulkIngredients()->syncWithoutDetaching([$groundBeef->id, $tortillas->id]);
@@ -116,6 +119,12 @@ class ExampleDataSeeder extends Seeder
             effort: EffortTier::Project60,
             healthiness: Healthiness::Healthy,
             kidOffRamp: 'Keep a bowl back before the chili powder; serve with cheese on top.',
+            cookSteps: [
+                'Brown the beef with the onions.',
+                'Add the spices and stir for a minute.',
+                'Tip in the tomatoes and the soaked beans.',
+                'Lid on, low heat, until the beans are soft.',
+            ],
         );
 
         $recipe->bulkIngredients()->syncWithoutDetaching($groundBeef);
@@ -242,12 +251,16 @@ class ExampleDataSeeder extends Seeder
         }
     }
 
+    /**
+     * @param  array<int, string>|null  $cookSteps
+     */
     private function recipe(
         string $name,
         CookableBy $cookableBy,
         EffortTier $effort,
         Healthiness $healthiness,
         string $kidOffRamp,
+        ?array $cookSteps = null,
     ): Recipe {
         return Recipe::query()->firstOrCreate(
             ['name' => $name],
@@ -256,6 +269,7 @@ class ExampleDataSeeder extends Seeder
                 'effort_tier' => $effort,
                 'healthiness' => $healthiness,
                 'kid_off_ramp' => $kidOffRamp,
+                'cook_steps' => $cookSteps,
             ],
         );
     }

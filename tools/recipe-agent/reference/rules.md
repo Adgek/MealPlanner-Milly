@@ -88,9 +88,18 @@ bulk-packs.md lists the bulk packs we keep. Rules:
    marinating for more than 30 minutes, thawing, an overnight rise. "description"
    says what to do ("Soak the beans"); "hours_ahead" is a whole number of hours
    before dinner it starts (24 = the night before, at most 168). A step the recipe
-   calls optional ("marinate overnight if you have time") is not a prep step. Do not
-   copy the method; we keep the source for that. Most recipes have [].
-9. No other fields than the schema's. Before answering, check each file against the
+   calls optional ("marinate overnight if you have time") is not a prep step. Most
+   recipes have [].
+9. "cook_steps": how to cook it on the night, a list with one string per step, in
+   order. We read it at the stove, so keep it short and in your own words: usually 4
+   to 12 steps of a sentence or two, each on one line, with no numbers in front. Keep
+   the heats, times and signs that matter ("until the onions are soft"). Leave out
+   the amounts, which are in "ingredients", and anything in "prep_steps". When the
+   source has no method (a photo of an ingredient list, a video nobody describes),
+   write one string as a short reminder of how the dish goes, without times or
+   temperatures nobody gave ("Brown the beef, then the seasoning. Warm the tortillas
+   last."), and say afterwards that it is yours.
+10. No other fields than the schema's. Before answering, check each file against the
    schema and these rules. If the recipe is missing or unreadable, say so instead of
    making one up. After the files, say in a line or two what you guessed and what
    is left for us to answer.

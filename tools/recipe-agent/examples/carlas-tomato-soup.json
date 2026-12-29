@@ -21,5 +21,13 @@
         { "name": "Black pepper", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true },
         { "name": "Flaky sea salt", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true }
     ],
-    "prep_steps": []
+    "prep_steps": [],
+    "cook_steps": [
+        "Slice the shallots and fennel. Cook them in a third of the oil in a heavy pot over medium-low, salted, for 20 minutes, until very soft.",
+        "Stir in the fennel seeds, paprika and cayenne for 1 minute.",
+        "Crush in the tomatoes by hand, season and simmer 25 to 35 minutes, until they fall apart.",
+        "Blend with the butter and 1 1/2 cups of water until smooth, with more water if it is too thick. Keep warm on low.",
+        "Fry the bread in the rest of the oil, two slices at a time, about 2 minutes a side, until deep golden.",
+        "Sprinkle the toast with sea salt, halve it and serve with the soup."
+    ]
 }

@@ -23,5 +23,14 @@
         { "name": "Salt", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true },
         { "name": "Black pepper", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true }
     ],
-    "prep_steps": []
+    "prep_steps": [],
+    "cook_steps": [
+        "Brown the beef in a big pan and drain off most of the fat.",
+        "Add the onion and carrot and soften for 10 minutes.",
+        "Stir in the flour and tomato paste, then the Worcestershire sauce and the stock. Simmer 20 minutes, until thick.",
+        "Meanwhile boil the potatoes until soft and mash them with the butter and milk. Season.",
+        "Stir the peas into the beef, season, and tip it into a dish.",
+        "Spread the mash on top, rough it up with a fork and scatter the cheese over.",
+        "Bake at 200°C (400°F) for 25 to 30 minutes, until golden and bubbling."
+    ]
 }

@@ -28,5 +28,15 @@
         { "name": "Black pepper", "amount": 1, "unit": "tsp", "store_section": "Pantry", "pantry_basic": true },
         { "name": "Cooking spray", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true }
     ],
-    "prep_steps": []
+    "prep_steps": [],
+    "cook_steps": [
+        "Whisk the yogurt with half the garlic and ginger, the garam masala, turmeric, paprika, most of the cumin, the salt and pepper. Cube the chicken and coat it.",
+        "Start the rice.",
+        "Sear the chicken in a greased pan over medium-high, 2 minutes, then 1 more on the other side. Take it out; it is still raw inside.",
+        "Turn down to medium and cook the sliced onion with the rest of the garlic and ginger, about 3 minutes, until soft.",
+        "Stir in the coriander, the rest of the cumin and the cayenne for 30 seconds.",
+        "Add the stock, tomatoes and a splash of water. Bring to a boil, then blend until smooth.",
+        "Back in the pan on low, add the chicken and simmer 10 minutes, until it is cooked through.",
+        "Stir in the half-and-half and simmer 3 more minutes. Serve on the rice with cilantro."
+    ]
 }

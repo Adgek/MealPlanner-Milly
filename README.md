@@ -51,11 +51,16 @@ Working today:
   it opens to read: the photo, who can cook it, how long it takes, what to start ahead,
   what to keep back for the kids, then **To buy** and **Check you have** as two cards you
   can fold. A long list folds itself and is split by store section. **Edit** opens the
-  editor, and saving brings you back. How to cook it isn't stored yet (MM-50). The last
-  link leads back to the list or the plan, whichever you came from (MM-42).
+  editor, and saving brings you back. The last link leads back to the list or the plan,
+  whichever you came from (MM-42).
 - **Recipe rows you can scan** (MM-42): on **Recipes**, each row has the dish's photo or its
   initials, the name, the health rating, and the time over who can cook it, always in the
   same place. A water drop means something to prepare ahead, a split arrow a bulk pack.
+- **How to cook it** (MM-50): in a recipe's editor, write the steps, one per line. The recipe
+  shows them numbered under **Cook**, folded until you tap. A single line shows as a plain
+  reminder. Recipe files and the recipe agent carry the steps too. They are to read while
+  you cook: only the steps under **Upstream prep** become Slack reminders. The editor's
+  cards open and close (MM-50), and a shut one says in a line what is in it.
 - **Rating a recipe healthy, medium or unhealthy** (MM-46): in a recipe's editor, under
   **How healthy**. The rating shows on the recipe and on its row on **Recipes**. A recipe
   nobody has rated says **Not rated yet**.

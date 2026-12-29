@@ -37,6 +37,7 @@ no-break space, or that holds a tab or a newline, is refused.
 | `bulk_packs` | no | A list of bulk-pack names this recipe draws on that no ingredient row is named like, e.g. `["Ground beef"]` for a recipe whose row is "Lean ground beef". Usually `[]`: mark the row with `"bulk_pack": true` instead (below). |
 | `ingredients` | yes, at least one | A list of ingredient objects (below), at most 80. |
 | `prep_steps` | no | A list of prep-step objects (below), at most 20, in order. |
+| `cook_steps` | no | How to cook it on the night: a list of text, one step each, at most 40 steps of 500 characters. One entry is a short reminder. Left out or `[]`, a recipe being replaced keeps the steps it has. |
 
 **An ingredient** has these keys. All but the two marked optional must be present;
 `amount`, `unit` and `store_section` may be `null`.
@@ -52,13 +53,18 @@ no-break space, or that holds a tab or a newline, is refused.
 | `bulk_pack` | Optional. `true` when this row is a bulk pack: bought in a family pack and split between two dinners. The pack is named like the row. `false` or left out otherwise. |
 
 **A prep step** is something that has to happen *before* the night's cooking: soaking,
-marinating, thawing, an overnight dough. The app keeps no cooking method, so don't
-write the recipe's ordinary steps here.
+marinating, thawing, an overnight dough. Prep steps become reminders. The recipe's
+ordinary steps go in `cook_steps`, which never do.
 
 | Key | What it holds |
 |---|---|
 | `description` | What to do, e.g. `"Soak the beans"`. At most 255 characters. |
 | `hours_ahead` | A whole number of hours before dinner that it starts: 0 for the night of, 24 for the night before, at most 168 (a week). |
+
+**A cooking step** (`cook_steps`) is plain text on one line, like a name: no tabs or
+newlines inside it. Two or more show numbered and folded on the recipe, so leave the
+numbers off. When all there is is a vague idea, write one line, and it shows as a
+reminder: `["Brown the beef, then the seasoning. Warm the tortillas last."]`.
 
 ## Allowed values
 
@@ -156,8 +162,8 @@ On `/recipes`, under **Upload a recipe file**, choose the `.json` file and press
     change. Its fields, ingredients, prep steps and bulk packs come from the file,
     and a night it is planned on buys the new ingredients. A field the file leaves
     to the household keeps your answer if you have saved the recipe since it was
-    last asked. One you never got to is asked again. A file with no `source` keeps
-    the recipe's. If the recipe has been renamed or deleted since you were asked,
+    last asked. One you never got to is asked again. A file with no `source` or no
+    `cook_steps` keeps the recipe's. If the recipe has been renamed or deleted since you were asked,
     nothing is replaced: upload the file again.
   - **Save as a different recipe** under another name.
   - **Cancel.**
@@ -192,6 +198,13 @@ This is [`docs/examples/recipe.json`](examples/recipe.json), and it uploads as i
     ],
     "prep_steps": [
         { "description": "Marinate the chicken in lime, oil and spices", "hours_ahead": 4 }
+    ],
+    "cook_steps": [
+        "Slice the peppers and the onion.",
+        "Fry the chicken in a hot pan until browned and cooked through, then set it aside.",
+        "Fry the peppers and onion in the same pan until soft.",
+        "Slice the chicken and toss it back in with the juice of the second lime.",
+        "Warm the tortillas and serve with sour cream."
     ]
 }
 ```
@@ -300,9 +313,18 @@ bulk-packs.md lists the bulk packs we keep. Rules:
    marinating for more than 30 minutes, thawing, an overnight rise. "description"
    says what to do ("Soak the beans"); "hours_ahead" is a whole number of hours
    before dinner it starts (24 = the night before, at most 168). A step the recipe
-   calls optional ("marinate overnight if you have time") is not a prep step. Do not
-   copy the method; we keep the source for that. Most recipes have [].
-9. No other fields than the schema's. Before answering, check each file against the
+   calls optional ("marinate overnight if you have time") is not a prep step. Most
+   recipes have [].
+9. "cook_steps": how to cook it on the night, a list with one string per step, in
+   order. We read it at the stove, so keep it short and in your own words: usually 4
+   to 12 steps of a sentence or two, each on one line, with no numbers in front. Keep
+   the heats, times and signs that matter ("until the onions are soft"). Leave out
+   the amounts, which are in "ingredients", and anything in "prep_steps". When the
+   source has no method (a photo of an ingredient list, a video nobody describes),
+   write one string as a short reminder of how the dish goes, without times or
+   temperatures nobody gave ("Brown the beef, then the seasoning. Warm the tortillas
+   last."), and say afterwards that it is yours.
+10. No other fields than the schema's. Before answering, check each file against the
    schema and these rules. If the recipe is missing or unreadable, say so instead of
    making one up. After the files, say in a line or two what you guessed and what
    is left for us to answer.
@@ -333,4 +355,4 @@ bulk-packs.md lists the bulk packs we keep. Rules:
   optional `"bulk_pack": true` on an ingredient object, meaning "this row is a bulk
   pack named like the row". `bulk_packs` at recipe level stays valid, and the
   recipe's packs are the two together. The format stayed `milly-recipe/1`. See
-  `docs/decisions.md`, "What MM-28 added".
+  `docs/decisions.md`, "What MM-28 added". **`cook_steps` (MM-50)** was the second.

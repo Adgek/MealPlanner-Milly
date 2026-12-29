@@ -21,5 +21,14 @@
         { "name": "Black pepper", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true },
         { "name": "Cooking spray", "amount": null, "unit": null, "store_section": "Pantry", "pantry_basic": true }
     ],
-    "prep_steps": []
+    "prep_steps": [],
+    "cook_steps": [
+        "Boil two big pans of salted water. Halve the chicken into thin cutlets, pat dry and season.",
+        "Cook the pasta in one pan until al dente and the cauliflower florets in the other until very tender, about 9 minutes each. Drain both.",
+        "Sear the chicken in a greased skillet over high heat, about 3 minutes a side, until golden and cooked through (165°F). Rest 5 minutes, then slice.",
+        "Blend the cauliflower with the garlic, both cheeses, the milk and the butter until very smooth. Season.",
+        "Stir the sauce through the pasta.",
+        "Dice the zucchini and fry it over medium heat for 5 minutes, until tender and browned.",
+        "Top the pasta with the zucchini, chicken and more Parmesan."
+    ]
 }

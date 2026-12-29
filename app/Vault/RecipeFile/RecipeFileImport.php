@@ -39,6 +39,8 @@ use Illuminate\Support\Facades\DB;
  *     recipe is not planned until it is saved in the editor (`to_check`). When
  *     replacing, a field the household already answered keeps their answer and
  *     is not asked again: the agent cannot know better than they do.
+ *   - **A file that doesn't say how to cook it doesn't wipe the steps the recipe
+ *     has** (MM-50). A file that does replaces them, like its other fields.
  *   - **Bulk packs and store sections match what the household already has**,
  *     whether a pack is listed in `bulk_packs` or marked on its row (MM-28),
  *     ignoring case and accents (ListedOnce, the columns' own comparison). A pack
@@ -210,6 +212,13 @@ final class RecipeFileImport
             $toCheck[] = RecipeFileFormat::GUESSED_AMOUNTS;
         }
 
+        $cookSteps = $draft->cookSteps;
+
+        if ($replacing && $cookSteps === [] && filled($recipe->cook_steps)) {
+            $cookSteps = $recipe->cook_steps;
+            $kept[] = 'cook_steps';
+        }
+
         $recipe->fill([
             // Replacing keeps the household's spelling: "chili" in a file
             // replaces "Chili" and it is still "Chili" on the plan.
@@ -219,6 +228,7 @@ final class RecipeFileImport
             'cookable_by' => $cookableBy ?? CookableBy::Both,
             'effort_tier' => $effortTier ?? EffortTier::Workhorse30,
             'kid_off_ramp' => $kidOffRamp,
+            'cook_steps' => $cookSteps === [] ? null : $cookSteps,
             // A file with no source does not wipe the one the recipe has.
             'source' => $draft->source ?? ($replacing ? $recipe->source : null),
             'to_check' => $toCheck === [] ? null : $toCheck,

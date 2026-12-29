@@ -552,6 +552,125 @@ it('writes nothing at all when one row is wrong', function () {
 
 /*
 |--------------------------------------------------------------------------
+| How to cook it (MM-50)
+|--------------------------------------------------------------------------
+*/
+
+it('saves how to cook it as a step per line, and opens with it again', function () {
+    aRecipeForm(['cookSteps' => "1. Brown the beef.\n\n2. Add the sauce.\n"])->call('save')->assertHasNoErrors();
+
+    $recipe = Recipe::query()->sole();
+    expect($recipe->cook_steps)->toBe(['Brown the beef.', 'Add the sauce.']);
+
+    Livewire::test(RecipeEditor::class, ['recipe' => $recipe])->assertSet('cookSteps', "Brown the beef.\nAdd the sauce.");
+    $this->get(route('recipes.edit', $recipe))->assertSee('How to cook it')->assertSee("Brown the beef.\nAdd the sauce.</textarea>", escape: false);
+});
+
+it('turns steps into a reminder, and into nothing, as the household edits them', function () {
+    $recipe = Recipe::factory()->withIngredients(1)->create(['cook_steps' => ['Brown the beef.', 'Add the sauce.']]);
+
+    Livewire::test(RecipeEditor::class, ['recipe' => $recipe])->set('cookSteps', 'Brown it, then the sauce.')->call('save')->assertHasNoErrors();
+    expect($recipe->fresh()->cook_steps)->toBe(['Brown it, then the sauce.']);
+
+    Livewire::test(RecipeEditor::class, ['recipe' => $recipe->fresh()])->set('cookSteps', " \n ")->call('save')->assertHasNoErrors();
+    // Nothing written is stored as nothing, never as an empty list.
+    $this->assertDatabaseHas('recipes', ['id' => $recipe->id, 'cook_steps' => null]);
+});
+
+it('keeps cooking steps and prep steps apart', function () {
+    aRecipeForm(['cookSteps' => "Soak it in the sauce.\nFry it."])->call('save')->assertHasNoErrors();
+
+    $recipe = Recipe::query()->sole();
+
+    expect($recipe->prepSteps->pluck('description')->all())->toBe(['Marinate the beef'])
+        ->and($recipe->cook_steps)->toBe(['Soak it in the sauce.', 'Fry it.']);
+});
+
+it('refuses too many cooking steps, or one too long, and says which', function (string $text, string $says) {
+    aRecipeForm(['cookSteps' => $text])->call('save')->assertHasErrors('cookSteps')->assertSee($says);
+
+    expect(Recipe::query()->count())->toBe(0);
+})->with([
+    'too long' => ["Fry it.\n\n".str_repeat('a', 501), 'Step 2 is longer than 500 characters.'],
+    'too many' => [implode("\n", array_fill(0, 41, 'Stir.')), 'That is 41 steps, and a recipe holds 40.'],
+]);
+
+/*
+|--------------------------------------------------------------------------
+| Cards that open and close, and the store section's list (MM-50)
+|--------------------------------------------------------------------------
+|
+| Opening and closing themselves happen in the browser; docs/demos/MM-50.md walks them.
+|
+*/
+
+/**
+ * The editor's folding cards: title => whether the page opens it.
+ *
+ * @return array<string, bool>
+ */
+function theEditorCards(string $html): array
+{
+    preg_match_all('/<details\b([^>]*)>[\s\S]*?data-fold-title>\s*([^<]+?)\s*</', $html, $cards);
+
+    return array_combine($cards[2], array_map(fn (string $tag): bool => str_contains($tag, 'open="open"'), $cards[1]));
+}
+
+it('opens a recipe with only its first card open, and says what is in the shut ones', function () {
+    $recipe = Recipe::factory()->withPrepStep('Soak the beans')->create(['name' => 'Chili']);
+    $recipe->ingredients()->createMany([['name' => 'Ground beef', 'pantry_basic' => false], ['name' => 'Onion', 'pantry_basic' => false]]);
+
+    $html = $this->get(route('recipes.edit', $recipe))->assertOk()
+        ->assertSeeInOrder(['No photo yet', 'How to cook it', 'Kid off-ramp', '2: Ground beef, Onion', 'None', 'Soak the beans'])
+        ->getContent();
+
+    expect(theEditorCards($html))->toBe([
+        'Photo' => false, 'The recipe' => true, 'Ingredients' => false, 'Other bulk packs it splits' => false, 'Upstream prep' => false,
+    ]);
+});
+
+it('opens the ingredients too for a new recipe, and for one with a guessed amount to check', function () {
+    $guessed = Recipe::factory()->withIngredients(1)->toCheck(['amounts'])->create();
+
+    foreach ([route('recipes.new'), route('recipes.edit', $guessed)] as $page) {
+        expect(theEditorCards($this->get($page)->assertOk()->getContent())['Ingredients'])->toBeTrue();
+    }
+});
+
+it('opens the card a refused save has its problem in, and no other', function (array $wrong, string $card) {
+    $html = aRecipeForm($wrong)->call('save')->assertHasErrors()->html();
+
+    preg_match_all('/data-fold-title>\s*([^<]+?)\s*<|closest\(\'details\'\)/', $html, $found);
+    $opener = array_search("closest('details')", $found[0], true);
+
+    expect(array_keys($found[0], "closest('details')", true))->toHaveCount(1)
+        ->and($found[1][$opener - 1])->toBe($card);
+})->with([
+    'no name' => [['name' => ''], 'The recipe'],
+    'a cooking step too long' => [['cookSteps' => str_repeat('a', 501)], 'The recipe'],
+    'an amount that is not one' => [['ingredients.0.quantity' => 'lots'], 'Ingredients'],
+    'no ingredients' => [['ingredients' => []], 'Ingredients'],
+    'a prep step with no words' => [['prepSteps' => [['description' => '', 'lead_time_hours' => '4']]], 'Upstream prep'],
+]);
+
+it('offers every store section in use, also in a box that is already filled', function () {
+    $recipe = Recipe::factory()->create();
+    $recipe->ingredients()->createMany([
+        ['name' => 'Beef', 'store_section' => 'Meat', 'pantry_basic' => false],
+        ['name' => 'Onion', 'store_section' => 'Produce', 'pantry_basic' => false],
+    ]);
+
+    $html = $this->get(route('recipes.edit', $recipe))->assertOk()->getContent();
+
+    // Not a <datalist>: a browser offers only what matches the words already there.
+    expect($html)->not->toContain('<datalist')
+        ->and(substr_count($html, 'x-data="suggest('))->toBe(2)
+        ->and(html_entity_decode($html))->toMatch('/x-data="suggest\(JSON\.parse\(.*Meat.*Produce/')
+        ->toContain('Show the list: Store section');
+});
+
+/*
+|--------------------------------------------------------------------------
 | How healthy it is (MM-46)
 |--------------------------------------------------------------------------
 */

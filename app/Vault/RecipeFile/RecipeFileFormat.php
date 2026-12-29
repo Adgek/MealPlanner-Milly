@@ -26,7 +26,7 @@ use App\Vault\RecipeRules;
  * pack twice.
  *
  * **Adding to it.** A new optional field (MM-28's `bulk_pack` on an ingredient
- * row, the first) keeps the format at `/1`: every file written before still reads. Only a
+ * row, then MM-50's `cook_steps`) keeps the format at `/1`: every file written before still reads. Only a
  * change that makes an old file wrong — a field renamed, removed or newly
  * required, a value no longer allowed — moves it to `/2`. See docs/decisions.md.
  */
@@ -67,7 +67,7 @@ final class RecipeFileFormat
     /**
      * The pattern a name matches in the schema: one line (no control
      * characters) with at least one character that shows (not space, a no-break
-     * space or a zero-width one). The reader's own rule is RecipeRules::tidyText()
+     * space or a zero-width one). A cooking step is one line too. The reader's own rule is RecipeRules::tidyText()
      * and hasControlCharacter(); RecipeFileSchemaTest keeps them agreeing.
      * The characters are in the pattern themselves, written in the JSON file as
      * \u escapes of the JSON string, not of the regex: regex `\uXXXX` is
@@ -86,6 +86,7 @@ final class RecipeFileFormat
     public const FIELDS = [
         'format', 'name', 'source', 'cookable_by', 'effort_tier', 'kid_off_ramp',
         'waiting_on_household', 'bulk_packs', 'ingredients', 'prep_steps',
+        'cook_steps',
     ];
 
     /**
@@ -199,6 +200,19 @@ final class RecipeFileFormat
                     'type' => 'array',
                     'maxItems' => RecipeRules::PREP_STEPS_MAX,
                     'items' => ['$ref' => '#/$defs/prep_step'],
+                ],
+                'cook_steps' => [
+                    'description' => 'How to cook it on the night, one string per step, in order. A single string is a short reminder. '
+                        .'Read at the stove, never sent as a reminder: what starts ahead goes in prep_steps. '
+                        .'Left out or [], a recipe being replaced keeps the steps it has.',
+                    'type' => 'array',
+                    'maxItems' => RecipeRules::COOK_STEPS_MAX,
+                    'items' => [
+                        'type' => 'string',
+                        'minLength' => 1,
+                        'maxLength' => RecipeRules::COOK_STEP_MAX,
+                        'pattern' => self::NAME_PATTERN,
+                    ],
                 ],
             ],
             'allOf' => [

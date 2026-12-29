@@ -7,8 +7,9 @@
     that fold. No field and no Save here: Edit is in the app bar, and is the page's one
     primary button while a recipe file has left something to check.
 
-    The health rating (MM-46) is last in the row of chips. MM-50's cooking steps go
-    under "Cook", after what is done while cooking.
+    The health rating (MM-46) is last in the row of chips. How to cook it (MM-50) is
+    under "Cook", after what is done while cooking: steps fold, shut when the card
+    opens, and a single line is a reminder that always shows.
 --}}
 @php
     $hasNotice = filled($status) || $toCheck !== [] || $recipe->isRetired();
@@ -108,6 +109,29 @@
                                 <span class="min-w-0 break-words">{{ $step->description }}</span>
                             </p>
                         @endforeach
+
+                        @if (count($cookSteps) > 1)
+                            {{-- x-fold's small sibling: inside a stop, so no border and no icon circle. --}}
+                            <details class="group mt-2 rounded-xl bg-page dark:bg-night-page">
+                                <summary class="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 [&::-webkit-details-marker]:hidden">
+                                    <span class="min-w-0 flex-1">
+                                        <span class="font-semibold" data-fold-title>{{ count($cookSteps) }} steps</span>
+                                        <span class="block truncate text-sm text-ink-soft group-open:hidden dark:text-night-soft">{{ $cookSteps[0] }}</span>
+                                    </span>
+                                    <x-icon name="chevron-down" class="text-2xl text-ink-soft transition group-open:rotate-180 dark:text-night-soft" />
+                                </summary>
+                                <ol class="space-y-2.5 px-3 pb-3 pt-1" data-cook-steps>
+                                    @foreach ($cookSteps as $step)
+                                        <li class="flex gap-2.5">
+                                            <span class="w-5 shrink-0 text-right font-bold tabular-nums">{{ $loop->iteration }}</span>
+                                            <span class="min-w-0 leading-snug break-words">{{ $step }}</span>
+                                        </li>
+                                    @endforeach
+                                </ol>
+                            </details>
+                        @elseif ($cookSteps !== [])
+                            <p class="mt-1 leading-snug break-words" data-cook-reminder>{{ $cookSteps[0] }}</p>
+                        @endif
                     </div>
                 </li>
 

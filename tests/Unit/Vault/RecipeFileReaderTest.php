@@ -295,7 +295,7 @@ it('refuses text that is too long or not text', function () {
 
 it('refuses a field the format does not have, so a typo is not thrown away', function () {
     expect(problemsIn(aRecipeFile(['serves' => 4])))
-        ->toBe(['serves: not a field a recipe file has. The fields are: format, name, source, cookable_by, effort_tier, kid_off_ramp, waiting_on_household, bulk_packs, ingredients, prep_steps.']);
+        ->toBe(['serves: not a field a recipe file has. The fields are: format, name, source, cookable_by, effort_tier, kid_off_ramp, waiting_on_household, bulk_packs, ingredients, prep_steps, cook_steps.']);
 
     expect(problemsIn(withIngredient(0, ['ammount' => 2])))
         ->toBe(['ingredients[0].ammount (Chicken thighs): not a field an ingredient has. The fields are: name, amount, unit, store_section, pantry_basic, amount_guessed, bulk_pack.']);
@@ -488,6 +488,33 @@ it('refuses more prep steps than the editor allows', function () {
 
     expect(problemsIn(aRecipeFile(['prep_steps' => $steps])))
         ->toBe(['prep_steps: 21 steps is more than one recipe needs (20 at most).']);
+});
+
+it('reads how to cook it, one step or many, and none when the file does not say', function () {
+    $read = fn (array $file): array => (new RecipeFileReader)->read(json_encode($file))->cookSteps;
+
+    expect($read(aRecipeFile()))->toBe([])
+        ->and($read(aRecipeFile(['cook_steps' => []])))->toBe([])
+        ->and($read(aRecipeFile(['cook_steps' => ['Fry it, wrap it.']])))->toBe(['Fry it, wrap it.'])
+        ->and($read(aRecipeFile(['cook_steps' => ['1. Fry it. ', '2. Wrap it.']])))->toBe(['Fry it.', 'Wrap it.']);
+});
+
+it('keeps the cooking steps apart from the prep steps', function () {
+    $recipe = (new RecipeFileReader)->read(json_encode(aRecipeFile(['cook_steps' => ['Fry it.', 'Wrap it.']])));
+
+    expect($recipe->prepSteps)->toHaveCount(1)
+        ->and($recipe->named('Other')->cookSteps)->toBe(['Fry it.', 'Wrap it.']);
+});
+
+it('refuses cooking steps the editor would refuse', function () {
+    expect(problemsIn(aRecipeFile(['cook_steps' => 'Fry it.'])))->toBe(['cook_steps: should be a list of steps, like ["Brown the beef.", "Add the beans."].'])
+        ->and(problemsIn(aRecipeFile(['cook_steps' => ['Fry it.', '  ', 3, "Two\nlines", str_repeat('a', 501)]])))->toBe([
+            'cook_steps[1]: missing. Write the step, or leave it out.',
+            'cook_steps[2]: should be text, like "Brown the beef."',
+            'cook_steps[3]: has a control character in it. Use plain text.',
+            'cook_steps[4]: keep it to 500 characters or fewer.',
+        ])
+        ->and(problemsIn(aRecipeFile(['cook_steps' => array_fill(0, 41, 'Stir.')])))->toBe(['cook_steps: 41 steps is more than one recipe holds (40 at most). Join some of them.']);
 });
 
 it('refuses a bulk pack named twice, however it is spelled', function () {

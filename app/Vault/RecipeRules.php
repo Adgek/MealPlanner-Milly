@@ -55,6 +55,12 @@ final class RecipeRules
 
     public const PREP_STEP_MAX = 255;
 
+    /** Steps of how to cook it, one line each (MM-50). A real recipe has 5 to 15. */
+    public const COOK_STEPS_MAX = 40;
+
+    /** One cooking step: a few sentences, still readable at the stove. */
+    public const COOK_STEP_MAX = 500;
+
     /** A week: further ahead is a typo, not a reminder (MM-15, MM-14). */
     public const LEAD_TIME_HOURS_MAX = AheadOfDinner::LONGEST_LEAD_HOURS;
 

@@ -94,6 +94,17 @@
             "items": {
                 "$ref": "#/$defs/prep_step"
             }
+        },
+        "cook_steps": {
+            "description": "How to cook it on the night, one string per step, in order. A single string is a short reminder. Read at the stove, never sent as a reminder: what starts ahead goes in prep_steps. Left out or [], a recipe being replaced keeps the steps it has.",
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "^[^\u0000-\u001f\u007f]*[^\\s\u0000-\u001f\u007f\u200b-\u200d\u2060\ufeff][^\u0000-\u001f\u007f]*$"
+            }
         }
     },
     "allOf": [

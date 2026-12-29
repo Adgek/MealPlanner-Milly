@@ -3373,6 +3373,7 @@ publishes the format and accepts files written to it, and never calls the agent.
 - **Known and accepted:**
   - One file per upload.
   - No cooking method is stored: the vault never had one, and `source` points at it.
+    *(Changed in MM-50: `cook_steps` stores it.)*
   - Names in a file are whatever the agent writes, so "Diced tomatoes" in one recipe
     and "Chopped tomatoes" in another are two grocery lines. The agent block asks for
     plain North American names, and MM-32 can pin a vocabulary if this bites.
@@ -4128,8 +4129,8 @@ behind Edit. The look, and what the household said while picking it, is in
 - **The card says "the night before", never a time.** It is about the recipe, not a night.
   `AheadOfDinner` works out the time once there is a date.
 - **Only http and https sources are links**, so nothing typed there can run as a script.
-- **Cooking instructions will be stored after all: MM-50.** The household asked for them
-  here, even as a vague reminder. Until then the card shows prep steps and the source.
+- **Cooking instructions are stored after all, since MM-50.** The household asked for them
+  here, even as a vague reminder. See "What MM-50 added".
 
 ## What MM-46 added (a recipe has a health rating)
 
@@ -4197,3 +4198,40 @@ What MM-43 decided, in the draw. Demo: [`docs/demos/MM-48.md`](demos/MM-48.md).
   the limit across several shops. Only 0 switches the preference off.
 - **At 0 every seed draws what it drew before.** `UnhealthyDinnersPickerTest` compares 60
   windows with ones recorded on the code before this ticket.
+
+## What MM-50 added (how to cook it, kept with the recipe)
+
+The household writes how to cook a recipe in its editor, a line per step, and reads it on
+the recipe card under "Cook". This replaces MM-29's "no cooking method is stored".
+
+- **It is `recipes.cook_steps`, a JSON list of lines.** Null means nobody has written any.
+  Not a table, because nothing points at a step or asks about one on its own.
+- **Two or more lines are steps, one line is a reminder.** Nothing else says which it is.
+  Steps are numbered and fold, shut when the card opens. A reminder always shows.
+- **Prep steps stay separate and are the only ones that remind.** `PrepReminders` reads
+  `recipe_prep_steps` and never `cook_steps`.
+- **A pasted recipe's own numbers and bullets come off** (`App\Vault\CookingSteps`), because
+  the card numbers the steps. "1.5 cups" stays whole.
+- **At most 40 steps of 500 characters** (`RecipeRules`), the same in the editor and a file.
+- **The recipe file takes an optional `"cook_steps"`**, a list of strings, and stays
+  `milly-recipe/1`: every older file still uploads.
+- **Replacing a recipe from a file without steps keeps the recipe's**, and the page says so.
+  A file that has some, even a single line, replaces them, as its other fields do. The
+  question before replacing says this.
+- **The recipe agent writes 4 to 12 short steps in its own words**, or one line as a
+  reminder when the source has no method. It says which reminders are its own, and never
+  makes up a time or a temperature.
+- **Not in Slack or on the kitchen dashboard.** The ticket left both out.
+
+The household tried it and asked for three changes to the editor, made here too:
+
+- **"How to cook it" is a box in "The recipe"**, above the kid off-ramp, not a card of its own.
+- **The editor's cards open and close.** A recipe opens with only "The recipe" open; a new
+  one, or one with a guessed amount to check, has "Ingredients" open too. A shut card shows
+  one line of what is in it. A save that is refused opens the card with the problem. Which
+  cards are open isn't remembered. "Remove it" and the kitchen project editor don't fold.
+- **The store section has its own list** (`x-form.suggest`), on recipes and kitchen projects.
+  The browser's `<datalist>` offers only what matches the words in the box, so a filled box
+  offered nothing. Tapping now shows every section in use; any other word can still be
+  typed, so sections stay free text (MM-3). "Your walk round the store" in Settings still
+  has the browser's list: it has "Add" buttons for the sections left off.

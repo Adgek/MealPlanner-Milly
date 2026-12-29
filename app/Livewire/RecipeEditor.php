@@ -17,6 +17,7 @@ use App\Support\DatabaseErrors;
 use App\Support\ListedOnce;
 use App\Vault\BulkMarks;
 use App\Vault\BulkPackShelf;
+use App\Vault\CookingSteps;
 use App\Vault\MealUsage;
 use App\Vault\RecipeRules;
 use App\Vault\Retirement;
@@ -90,6 +91,12 @@ class RecipeEditor extends Component
     public string $healthiness = '';
 
     public string $kidOffRamp = '';
+
+    /**
+     * How to cook it, one line per step (MM-50). One line on its own is a reminder.
+     * Apart from the prep steps below, which are what the reminders read.
+     */
+    public string $cookSteps = '';
 
     /**
      * Where the recipe came from: a web address, "YouTube: …", a cookbook.
@@ -178,6 +185,7 @@ class RecipeEditor extends Component
         $this->effortTier = $recipe->effort_tier->value;
         $this->healthiness = (string) $recipe->healthiness?->value;
         $this->kidOffRamp = (string) $recipe->kid_off_ramp;
+        $this->cookSteps = CookingSteps::toText($recipe->cook_steps);
         $this->source = (string) $recipe->source;
         $this->toCheck = $recipe->to_check ?? [];
         $this->retired = $recipe->isRetired();
@@ -218,6 +226,13 @@ class RecipeEditor extends Component
             'effortTier' => ['required', Rule::in(array_column(EffortTier::cases(), 'value'))],
             'healthiness' => ['nullable', Rule::in(array_column(Healthiness::cases(), 'value'))],
             'kidOffRamp' => ['nullable', 'string', 'max:'.RecipeRules::KID_OFF_RAMP_MAX],
+            'cookSteps' => ['nullable', 'string', function (string $attribute, mixed $value, Closure $fail): void {
+                $problem = CookingSteps::problem(CookingSteps::fromText((string) $value));
+
+                if ($problem !== null) {
+                    $fail($problem);
+                }
+            }],
             'source' => ['nullable', 'string', 'max:'.RecipeRules::SOURCE_MAX],
 
             'bulkIngredientIds' => ['array'],
@@ -335,7 +350,9 @@ class RecipeEditor extends Component
      */
     private function writeRecipe(?array $photo, ?string &$replaced): ?Recipe
     {
-        return $this->inOneGo(function () use ($photo, &$replaced): Recipe {
+        $cookSteps = CookingSteps::fromText($this->cookSteps);
+
+        return $this->inOneGo(function () use ($photo, $cookSteps, &$replaced): Recipe {
             // Locked, so two phones saving a photo at once cannot both read the
             // same old key and leave one of the new photos unreferenced.
             $recipe = Recipe::query()->lockForUpdate()->findOrNew($this->recipeId);
@@ -346,6 +363,7 @@ class RecipeEditor extends Component
                 'effort_tier' => $this->effortTier,
                 'healthiness' => $this->healthiness === '' ? null : $this->healthiness,
                 'kid_off_ramp' => $this->kidOffRamp === '' ? null : $this->kidOffRamp,
+                'cook_steps' => $cookSteps === [] ? null : $cookSteps,
                 'source' => $this->source === '' ? null : $this->source,
                 // Saving here is the household's check of anything a recipe
                 // file left to them (MM-29), so the picker may now choose it.
@@ -573,6 +591,48 @@ class RecipeEditor extends Component
         }
 
         return $options;
+    }
+
+    /*
+     * What each shut card says is inside it (MM-50, x-folding-section's `peek`).
+     */
+
+    public function photoPeek(): string
+    {
+        return match ($this->photoChange()) {
+            'upload', 'link' => 'New photo, kept when you save',
+            'remove' => 'Comes off when you save',
+            default => $this->photo === null ? 'No photo yet' : 'Has a photo',
+        };
+    }
+
+    public function ingredientsPeek(): string
+    {
+        $names = $this->filledIn($this->ingredients, 'name');
+
+        return $names === [] ? 'None yet' : count($names).': '.implode(', ', $names);
+    }
+
+    public function prepPeek(): string
+    {
+        return implode(', ', $this->filledIn($this->prepSteps, 'description')) ?: 'Nothing to do ahead';
+    }
+
+    /**
+     * @param  Collection<int, BulkIngredient>  $packs
+     */
+    public function otherPacksPeek(Collection $packs): string
+    {
+        return $packs->whereIn('id', array_map('intval', $this->bulkIngredientIds))->pluck('name')->implode(', ') ?: 'None';
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array<int, string>
+     */
+    private function filledIn(array $rows, string $field): array
+    {
+        return array_values(array_filter(array_map(fn (array $row): string => trim((string) ($row[$field] ?? '')), $rows), filled(...)));
     }
 
     public function render(): View
@@ -863,6 +923,8 @@ class RecipeEditor extends Component
         // empty rather than saved unreadable (MM-29 review).
         $this->name = RecipeRules::tidyText($this->name);
         $this->kidOffRamp = trim($this->kidOffRamp);
+        // As it will be stored, so "Step 3" in a refusal is the third line in the box.
+        $this->cookSteps = CookingSteps::toText(CookingSteps::fromText($this->cookSteps));
         $this->source = trim($this->source);
 
         $this->tidyIngredients();

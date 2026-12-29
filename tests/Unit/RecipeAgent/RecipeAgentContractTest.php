@@ -1,5 +1,6 @@
 <?php
 
+use App\Vault\CookingSteps;
 use App\Vault\RecipeFile\RecipeFileFormat;
 use App\Vault\RecipeFile\RecipeFileReader;
 use App\Vault\RecipeFile\RecipeFileRefused;
@@ -237,6 +238,13 @@ it('always fills in the source and leaves the cook to the household', function (
         ->and($file['waiting_on_household'] ?? [])->toContain('cookable_by', 'kid_off_ramp');
 })->with(fn () => array_combine(array_map('basename', agentExamples()), agentExamples()));
 
+it('says how to cook every sample, without numbering the steps itself', function (string $path) {
+    $steps = json_decode(readOrFail($path), true)['cook_steps'] ?? [];
+
+    expect($steps)->not->toBeEmpty()
+        ->and(CookingSteps::fromText(implode("\n", $steps)))->toBe($steps);
+})->with(fn () => array_combine(array_map('basename', agentExamples()), agentExamples()));
+
 it('uses the shared ingredient names in its samples', function (string $path) {
     $aliases = [];
     foreach (agentIngredientNames() as $row) {
@@ -358,6 +366,14 @@ it('refuses what the app refuses', function (callable $change) {
     'a prep step a week and an hour ahead' => [fn ($f) => [...$f, 'prep_steps' => [['description' => 'Marinate', 'hours_ahead' => 169]]]],
     'a prep step half an hour ahead' => [fn ($f) => [...$f, 'prep_steps' => [['description' => 'Marinate', 'hours_ahead' => 0.5]]]],
     '81 ingredients' => [fn ($f) => [...$f, 'ingredients' => array_map(fn ($i) => ['name' => 'Thing '.$i, 'amount' => null, 'unit' => null, 'store_section' => null, 'pantry_basic' => false], range(1, 81))]],
+    // Added in MM-50: how to cook it.
+    'cooking steps as one text' => [fn ($f) => [...$f, 'cook_steps' => 'Fry it.']],
+    'null cook_steps' => [fn ($f) => [...$f, 'cook_steps' => null]],
+    'a blank cooking step' => [fn ($f) => [...$f, 'cook_steps' => ['Fry it.', ' ']]],
+    'a cooking step over two lines' => [fn ($f) => [...$f, 'cook_steps' => ["Fry it.\nEat it."]]],
+    'a cooking step of 501' => [fn ($f) => [...$f, 'cook_steps' => [str_repeat('a', 501)]]],
+    'a cooking step like a prep step' => [fn ($f) => [...$f, 'cook_steps' => [['description' => 'Fry it']]]],
+    '41 cooking steps' => [fn ($f) => [...$f, 'cook_steps' => array_fill(0, 41, 'Stir.')]],
     // The three the schema can't say, which the checker has to know itself.
     'three decimal places' => [function ($f) {
         $f['ingredients'][0]['amount'] = 1.005;
@@ -406,6 +422,16 @@ it('accepts what the app accepts', function (callable $change) {
     }],
     'prep steps at 0 and 168 hours' => [fn ($f) => [...$f, 'prep_steps' => [['description' => 'A', 'hours_ahead' => 0], ['description' => 'B', 'hours_ahead' => 168]]]],
     'a kid off-ramp over two lines' => [fn ($f) => [...$f, 'kid_off_ramp' => "Plain steak.\nNo jalapeño."]],
+    // Added in MM-50: how to cook it.
+    'no cook_steps' => [function ($f) {
+        unset($f['cook_steps']);
+
+        return $f;
+    }],
+    'empty cook_steps' => [fn ($f) => [...$f, 'cook_steps' => []]],
+    'one cooking step, a reminder' => [fn ($f) => [...$f, 'cook_steps' => ['Fry it, wrap it.']]],
+    '40 cooking steps of 500' => [fn ($f) => [...$f, 'cook_steps' => array_fill(0, 40, str_repeat('é', 500))]],
+    'a cooking step that is only a number' => [fn ($f) => [...$f, 'cook_steps' => ['1.', 'Fry it.']]],
 ]);
 
 it('is stricter than the app about the source: the agent always fills it in', function (mixed $source) {

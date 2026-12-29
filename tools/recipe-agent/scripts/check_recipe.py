@@ -22,7 +22,8 @@ asked for:
   - a cook given without the household asking, a bulk pack (a row marked
     "bulk_pack": true, or a name in "bulk_packs") that isn't one the household
     keeps (bulk-packs.md), and a "bulk_packs" name with no ingredient row of the
-    same name (warnings).
+    same name (warnings);
+  - no "cook_steps" is pointed out: one line as a reminder is enough (a warning).
 
 Exit code 0: every file passes (warnings may be printed). 1: at least one file
 would be refused. 2: a file could not be read. 3: the schema uses something this
@@ -339,6 +340,8 @@ def agent_rules(recipe: dict) -> tuple[list[str], list[str]]:
             warnings.append(f'bulk_packs[{i}]: "{pack}" {not_kept}')
         if pack_key(tidy(pack)) not in names:
             warnings.append(f'bulk_packs[{i}]: "{pack}" has no ingredient row of the same name.')
+    if not recipe.get("cook_steps"):
+        warnings.append("cook_steps: none. Write the steps, or one line as a reminder when the source has no method.")
     return errors, warnings
 
 
@@ -355,6 +358,9 @@ def summary(recipe: dict) -> str:
     guessed = [row["name"] for row in rows if isinstance(row, dict) and row.get("amount_guessed") is True]
     waiting = recipe.get("waiting_on_household") or []
     parts = [f"{len(rows)} ingredients"]
+    steps = recipe.get("cook_steps") or []
+    if steps:
+        parts.append("a reminder of how to cook it" if len(steps) == 1 else f"{len(steps)} cooking steps")
     if recipe.get("effort_tier"):
         parts.append(str(recipe["effort_tier"]))
     if waiting:

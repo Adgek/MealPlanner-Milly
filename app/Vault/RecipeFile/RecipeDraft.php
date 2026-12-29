@@ -24,6 +24,7 @@ final readonly class RecipeDraft
      * @param  array<int, string>  $bulkPacks
      * @param  array<int, IngredientDraft>  $ingredients
      * @param  array<int, PrepStepDraft>  $prepSteps
+     * @param  array<int, string>  $cookSteps  how to cook it (MM-50); empty when the file doesn't say
      */
     public function __construct(
         public string $name,
@@ -35,6 +36,7 @@ final readonly class RecipeDraft
         public array $bulkPacks,
         public array $ingredients,
         public array $prepSteps,
+        public array $cookSteps = [],
     ) {}
 
     /**
@@ -101,6 +103,7 @@ final readonly class RecipeDraft
             $this->bulkPacks,
             $this->ingredients,
             $this->prepSteps,
+            $this->cookSteps,
         );
     }
 }

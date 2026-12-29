@@ -5,6 +5,7 @@ namespace App\Vault\RecipeFile;
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
 use App\Support\ListedOnce;
+use App\Vault\CookingSteps;
 use App\Vault\RecipeRules;
 use JsonException;
 use stdClass;
@@ -63,6 +64,7 @@ final class RecipeFileReader
         $bulkPacks = $this->bulkPacks($file);
         $ingredients = $this->ingredients($file);
         $prepSteps = $this->prepSteps($file);
+        $cookSteps = $this->cookSteps($file);
 
         foreach (array_keys($file) as $field) {
             if (! in_array($field, RecipeFileFormat::FIELDS, true)) {
@@ -88,6 +90,7 @@ final class RecipeFileReader
             bulkPacks: $bulkPacks,
             ingredients: $ingredients,
             prepSteps: $prepSteps,
+            cookSteps: $cookSteps,
         );
     }
 
@@ -613,6 +616,63 @@ final class RecipeFileReader
             if (count($this->problems) === $before && $description !== null && $hours !== null) {
                 $steps[] = new PrepStepDraft($description, $hours);
             }
+        }
+
+        return $steps;
+    }
+
+    /**
+     * How to cook it (MM-50): one line per step, or one line as a reminder. Optional,
+     * so every file written before it still reads.
+     *
+     * @param  array<string, mixed>  $file
+     * @return array<int, string>
+     */
+    private function cookSteps(array $file): array
+    {
+        if (! array_key_exists('cook_steps', $file)) {
+            return [];
+        }
+
+        $rows = $file['cook_steps'];
+
+        if ($rows === null) {
+            $this->problems[] = 'cook_steps: should be a list. Use [] for none.';
+
+            return [];
+        }
+
+        if (! is_array($rows)) {
+            $this->problems[] = 'cook_steps: should be a list of steps, like ["Brown the beef.", "Add the beans."].';
+
+            return [];
+        }
+
+        if (count($rows) > RecipeRules::COOK_STEPS_MAX) {
+            $this->problems[] = sprintf(
+                'cook_steps: %d steps is more than one recipe holds (%d at most). Join some of them.',
+                count($rows),
+                RecipeRules::COOK_STEPS_MAX,
+            );
+
+            return [];
+        }
+
+        $steps = [];
+
+        foreach ($rows as $index => $row) {
+            $step = $this->text(
+                ['step' => $row],
+                'step',
+                "cook_steps[{$index}]",
+                RecipeRules::COOK_STEP_MAX,
+                required: 'Write the step, or leave it out.',
+                type: 'should be text, like "Brown the beef."',
+                name: true,
+            );
+
+            // As the editor reads a line, so a "1. " in the file isn't numbered twice.
+            array_push($steps, ...CookingSteps::fromText((string) $step));
         }
 
         return $steps;

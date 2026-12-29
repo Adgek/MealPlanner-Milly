@@ -15,5 +15,6 @@
         { "name": "Mustard", "amount": 1, "unit": "tbsp", "store_section": "Pantry", "pantry_basic": true, "amount_guessed": true },
         { "name": "Salt", "amount": null, "unit": null, "store_section": null, "pantry_basic": true }
     ],
-    "prep_steps": []
+    "prep_steps": [],
+    "cook_steps": ["Get the pan very hot, smash the beef thin, flip once, and cheese on straight after."]
 }

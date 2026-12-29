@@ -212,7 +212,7 @@ flowchart LR
         links(["Turn a recipe page or video<br/>into a recipe file<br/>built · MM-32"])
         photo(["Give a recipe a photo of the dish<br/>built · MM-35"])
         glance(["Read a recipe at a glance<br/>built · MM-41"])
-        howto(["Keep how to cook it,<br/>even as a reminder<br/>planned · MM-50"])
+        howto(["Keep how to cook it,<br/>even as a reminder<br/>built · MM-50"])
         find(["Find a recipe by searching<br/>or filtering the vault<br/>built · MM-38"])
         rate(["Rate a recipe healthy,<br/>medium or unhealthy<br/>built · MM-46"])
         agentrate(["Have a new recipe<br/>arrive already rated<br/>planned · MM-47"])
@@ -240,16 +240,16 @@ flowchart LR
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks actor
-    class see,edit,packs,mark,retire,delete,kidfoods,import,photo,links,find,glance,rate built
-    class agentrate,howto planned
+    class see,edit,packs,mark,retire,delete,kidfoods,import,photo,links,find,glance,rate,howto built
+    class agentrate planned
 ```
 
 | Use case | State | Where it lives |
 | --- | --- | --- |
 | See every recipe, and what each one is missing | built · MM-15, MM-42 ([demo](demos/MM-42.md)) | `/recipes`. Opened: the five seeded recipes, each with its photo or initials, its rating, the time over who can cook it, and an icon for prep and for bulk packs. "To check" stands out. A missing kid off-ramp is on the recipe's card, not on its row |
 | Read a recipe at a glance | built · MM-41 ([demo](demos/MM-41.md)) | `/recipes/{recipe}`: tap a row on `/recipes`, or a dish on `/plan`, and its last link leads back to the one you came from (MM-42). The photo, who can cook it, the time, what happens in order (start ahead, cook, the kids), then "To buy" and "Check you have" as two cards that fold, a list longer than 8 split by store section, and where it is from. Nothing to fill in. Says when a recipe is waiting to be checked or out of the vault |
-| Keep how to cook it with the recipe, even as a reminder | planned · MM-50 | Nothing yet. A box in the editor, shown under "Cook" on the card; the recipe file and the agent carry the steps |
-| Add or edit a recipe | built · MM-15, MM-41 | `/recipes/new`, and Edit on a recipe's card (`/recipes/{recipe}/edit`), which a save comes back to. Opened: name, who can cook it, effort tier, how healthy it is (MM-46), kid off-ramp, where it is from (MM-29), the ingredient rows (amount, unit, store section, pantry basic, bulk pack since MM-28), the other bulk packs' checkboxes and the prep steps with hours ahead. One transaction per save. A recipe with no ingredients is refused (MM-5, the household's call); a cupboard-only meal ticks them as pantry basics |
+| Keep how to cook it with the recipe, even as a reminder | built · MM-50 ([demo](demos/MM-50.md)) | `/recipes/new` and `/recipes/{recipe}/edit` → "The recipe" → "How to cook it": a line per step. On the card, under "Cook": two or more are numbered and folded ("4 steps"), one line is a plain reminder, none adds nothing. A recipe file carries them as `"cook_steps"`, and one without them leaves the recipe's own alone. The recipe agent writes them, or one line when the source has no method. Never a Slack reminder: that is prep steps |
+| Add or edit a recipe | built · MM-15, MM-41 | `/recipes/new`, and Edit on a recipe's card (`/recipes/{recipe}/edit`), which a save comes back to. Opened: name, who can cook it, effort tier, how healthy it is (MM-46), kid off-ramp, where it is from (MM-29), the ingredient rows (amount, unit, store section, pantry basic, bulk pack since MM-28), the other bulk packs' checkboxes, the prep steps with hours ahead, and how to cook it (MM-50). One transaction per save. A recipe with no ingredients is refused (MM-5, the household's call); a cupboard-only meal ticks them as pantry basics |
 | Keep the bulk packs | built · MM-15 | `/recipes/bulk-ingredients`. Opened: `Ground beef` at 2 days, `Tortillas` blank — blank means the Settings default. 1–14 days, the same range as the Settings default, from one place (MM-25) |
 | Mark an ingredient as a bulk pack while writing a recipe | built · MM-28 ([demo](demos/MM-28.md)) | `/recipes/{recipe}/edit` → each ingredient row's "Bulk pack" box: makes the pack named like the row, or reuses the one already kept (case and accents ignored), with its fridge life on the row (blank is the Settings default). Unticking the last row of that name takes the pack off the recipe; the pack stays. Packs no row is named like are ticked under "Other bulk packs it splits", and a pack is only ever in one of the two places. A recipe file marks a row with `"bulk_pack": true` (still `milly-recipe/1`). Walked: Beef Bulgogi and White Boy Tacos marked on "Ground beef" from no packs, one pack between them, and `milly:plan --dry-run --seed=4` paired them. Renaming a pack does not rename the rows named like it (MM-33) |
 | Retire a recipe so the picker stops drawing it, or bring it back | built · MM-15, MM-38 | The recipe's editor → "Remove it" (MM-38: no longer on the vault's rows); "Bring back" on its row under "Out of the vault". `recipes.retired_at`, not a delete: `meal_history` and any plan night pointing at it stay true |

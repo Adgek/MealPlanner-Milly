@@ -265,6 +265,8 @@ night's cook their role colour. An unknown tone shows as `plain` grey, not an er
 | `x-empty-state` | One calm dashed line with an icon | `<x-empty-state>No recipes yet.</x-empty-state>` |
 | `x-page-heading` | The page's title and what it is for; hands the title to the app bar | `<x-page-heading title="Plan" description="…" />` |
 | `x-settings-section` | A grouped card with a title; optional `icon` and `tone` beside it | `<x-settings-section title="The week" icon="calendar-week">` |
+| `x-folding-section` | The same card, opening and closing from its top (MM-50), for the recipe editor: `open`, a `peek` line while it is shut, and `errors-in`, the fields that open it when a save is refused | `<x-folding-section title="Upstream prep" icon="water" tone="prep" :peek="$peek" :errors-in="['prepSteps.*']">` |
+| `x-form.suggest` | A text box with a list to pick from (MM-50): the store section of an ingredient. Tapped, it shows the whole list with the current one ticked; typing narrows it, and any word may be typed. Instead of a `<datalist>`, which offers nothing once the box is filled | `<x-form.suggest field="ingredients.0.store_section" label="Store section" :value="$section" :options="$sections" />` |
 | `x-form.*` | `input`, `select`, `textarea`, `checkbox`, `error`, `notices`, restyled; contracts unchanged. `input` and `select` take `bare` (the control alone, for `x-settings-row`), `select` takes `chip="<tone>"` (a 16 px round tinted chip: the week on `/settings`) (MM-38) | as before (MM-4) |
 | `x-recipe-photo` | A dish's photo (MM-35): a circle (`size` 36 / 40 / 48 / 56, the small square file) or `size="card"` (4:3, the large file). No photo: an `x-icon-dot` in dinner for a circle, a dinner-tinted 4:3 tile with the fork and knife for the card. `initials` puts the dish's letters in the circle instead of the icon, for a list where every row would have the same one (MM-42). `url` is `Recipe::photoUrl()` / `photoUrl('large')`, null when there is none | `<x-recipe-photo :url="$recipe->photoUrl()" :alt="$recipe->name" />`, `<x-recipe-photo size="card" :url="$recipe->photoUrl('large')" :alt="$recipe->name" />` |
 | `x-navigation` | The tab bar on a phone, the row in the app bar from `sm` | in `layouts/app.blade.php` |
@@ -272,7 +274,7 @@ night's cook their role colour. An unknown tone shows as `plain` grey, not an er
 | `x-recipe-row` | A recipe's row on `/recipes`, in the vault and out of it (MM-42, "The recipe card" below): an `x-list-row` with the photo or initials, the name, the rating with the prep and bulk pack icons, and the time over the cook. `cook` is the household's name for who can cook it | `<x-recipe-row :recipe="$recipe" :cook="$cookLabels[$recipe->cookable_by->value]" wire:key="recipe-{{ $recipe->id }}" />` |
 | `x-row-group` | A section title with its icon, a line on what it is for, and one card of rows divided by lines (MM-38). Slots: `before` (a summary, an error), `empty` (no rows), `footer` (the group's "Add") | `<x-row-group title="In the vault" icon="book-open-variant" :description="…">…rows…</x-row-group>` |
 | `x-settings-row` | A settings row (MM-38): icon circle, label, the control at the end (`width`, `w-36`) or under it (`stacked`); its hint and error across the row. Give the control `bare` | `<x-settings-row field="dinnerTime" label="Dinner" icon="silverware-fork-knife" tone="dinner"><x-form.input bare field="dinnerTime" type="time" :value="$dinnerTime" /></x-settings-row>` |
-| `x-fold` | A card that folds (MM-41): icon circle, title, `count`, chevron, and one `peek` line of what is inside while it is shut. `open` is how the page opens. `tone="shop"` has the blue border and top; `quiet` is grey, on the page's own colour. The browser's own `<details>`, 56 px tall, no script | `<x-fold title="To buy" :count="16" tone="shop" :peek="$names" open>…rows…</x-fold>` |
+| `x-fold` | A card that folds (MM-41): icon circle, title, `count`, chevron, and one `peek` line of what is inside while it is shut. `open` is how the page opens. `tone="shop"` has the blue border and top; `quiet` is grey, on the page's own colour. The browser's own `<details>`, 56 px tall, no script. The cooking steps on the recipe card (MM-50) are a smaller one written in place: no border, no icon circle, at least 48 px | `<x-fold title="To buy" :count="16" tone="shop" :peek="$names" open>…rows…</x-fold>` |
 | `x-segmented` | The segmented control (MM-37): two or three round options in a card-coloured pill, the current one basil. `label`; `as="nav"` when the options switch what the page shows (the current one gets `aria-current`), otherwise a labelled `role="group"` whose options each say `aria-pressed` true or false; `columns` 2 / 3. Options are `x-segmented.option`: `current`, a `detail` slot for a smaller second line, at least 44 px | `<x-segmented label="Shopping window" as="nav"><x-segmented.option :current="$open" wire:click="show('…')">Next shop<x-slot:detail>Mon 12 Jan to Wed 14 Jan</x-slot:detail></x-segmented.option>…</x-segmented>` |
 
 Notes from building them:
@@ -481,7 +483,7 @@ What the household said, in order:
 | --- | --- |
 | Which of three layouts? | **3, "By the clock"**, with its rows, over 1 ("Tonight's card") and 2 ("Big photo") |
 | What would you change? | **The bigger photo** from layout 2 |
-| Cooking instructions? | **Yes, store them, even as a vague reminder.** Their own ticket, MM-50. They go under "Cook": folded, with the first step peeking, or one plain line for a reminder. Seen in the preview and approved |
+| Cooking instructions? | **Yes, store them, even as a vague reminder.** Built in MM-50. They go under "Cook": folded, with the first step peeking, or one plain line for a reminder. Seen in the preview and approved |
 | Long recipes? | **Let parts fold**: the cooking steps, and the ingredients. Tried with a curry of 30 ingredients, split into spices, produce, meat |
 | Anything unclear? | **"To buy" and "Check you have" need to be plainly apart** |
 | Does a dish on `/plan` open it too? | **Yes** |
@@ -494,7 +496,9 @@ From the top:
    (MM-46): a plain chip with its icon and the word, or "Not rated yet". What a recipe
    file left to check says "to check" instead of a guess.
 3. **How it goes**, a line of stops in the order they happen: what to start ahead, longest
-   lead first (`water`, prep); Cook, with what is done while cooking under it (`knife`);
+   lead first (`water`, prep); Cook, with what is done while cooking under it (`knife`),
+   then how to cook it (MM-50): two or more steps are a grey fold, shut, with "8 steps" and
+   the first one peeking, and numbered once open; a single line is a plain reminder;
    For the kids. With nothing filled in there are still two stops, so it never looks broken.
 4. **The ingredients as two `x-fold` cards.** *To buy* is the shop blue; *Check you have* is
    grey and quiet. To buy opens unfolded unless it is longer than 8; Check you have opens

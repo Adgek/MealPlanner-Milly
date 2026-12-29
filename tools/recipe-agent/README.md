@@ -15,7 +15,7 @@ repository comes with it.
 | Path | What it is |
 |---|---|
 | `SKILL.md` | What Claude reads: how to fetch each kind of input, write the file and check it. |
-| `reference/rules.md` | The rules for a good file: names, units, guessed amounts, what is left to you. |
+| `reference/rules.md` | The rules for a good file: names, units, guessed amounts, how to cook it, what is left to you. |
 | `reference/recipe-file.schema.json` | The file format, a copy of the planner's own. |
 | `reference/ingredient-names.md` | One name per common ingredient ("Tomato paste", never "Tomato purée"), so the grocery list adds them up across recipes. |
 | `bulk-packs.md` | **Yours to edit.** The bulk packs you keep. The agent only tags a recipe with these. |

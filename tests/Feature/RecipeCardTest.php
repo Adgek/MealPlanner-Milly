@@ -112,6 +112,42 @@ it('puts the prep in the order it happens, whatever order it was typed in', func
     ]);
 });
 
+it('folds the cooking steps under Cook, numbered, with the first one peeking', function () {
+    $chili = theChili();
+    $chili->prepSteps()->create(['description' => 'Dice the onions', 'lead_time_hours' => 0, 'position' => 1]);
+    $chili->update(['cook_steps' => ['Brown the beef.', 'Add <b>the</b> spices.', 'Lid on, low heat.']]);
+
+    $html = $this->get(route('recipes.show', $chili))
+        ->assertSeeInOrder(['Cook', 'Dice the onions', '3 steps', 'Brown the beef.', '1', 'Brown the beef.', '2', 'Add <b>the</b> spices.', '3', 'Lid on, low heat.', 'For the kids'])
+        ->assertDontSee('data-cook-reminder', escape: false)
+        ->assertDontSee('<b>the</b>', escape: false)
+        ->getContent();
+
+    expect(theFoldsOn($html))->toHaveKeys(['3 steps', 'To buy', 'Check you have'])
+        ->and(theFoldsOn($html)['3 steps'])->not->toMatch('/\sopen\b/');
+});
+
+it('shows a single line on how to cook it as a plain reminder, never folded', function () {
+    $chili = theChili();
+    $chili->update(['cook_steps' => ['Brown the beef, then the seasoning.']]);
+
+    $html = $this->get(route('recipes.show', $chili))
+        ->assertSeeInOrder(['Cook', 'Brown the beef, then the seasoning.', 'For the kids'])
+        ->assertDontSee('1 step')
+        ->getContent();
+
+    expect(array_keys(theFoldsOn($html)))->toBe(['To buy', 'Check you have']);
+});
+
+it('adds nothing to a recipe with nothing written on how to cook it', function () {
+    $html = $this->get(route('recipes.show', theChili()))
+        ->assertDontSee('data-cook-reminder', escape: false)
+        ->assertDontSee('data-cook-steps', escape: false)
+        ->getContent();
+
+    expect(array_keys(theFoldsOn($html)))->toBe(['To buy', 'Check you have']);
+});
+
 it('folds what to check for and opens what to buy', function () {
     $folds = theFoldsOn($this->get(route('recipes.show', theChili()))->getContent());
 

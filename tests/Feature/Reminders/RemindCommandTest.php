@@ -509,6 +509,19 @@ it('lists the next 7 days of reminders, with the soak and the thaw, and sends no
         ->and(PlanNight::count())->toBe($nights);
 });
 
+it('says the same all week whether or not a recipe says how to cook it (MM-50)', function () {
+    theRemindersWeek();
+    theKitchenClockSays('2026-01-11 09:00');
+    Artisan::call('milly:reminders');
+    $before = Artisan::output();
+
+    Recipe::query()->where('name', 'Chili')->sole()->update(['cook_steps' => ['Simmer it overnight.', 'Thaw the stock 24 hours ahead.']]);
+    Artisan::call('milly:reminders');
+
+    expect($before)->toContain('Soak the beans')
+        ->and(Artisan::output())->toBe($before);
+});
+
 it('writes nothing at all while it lists the week', function () {
     theRemindersWeek();
     $writes = [];

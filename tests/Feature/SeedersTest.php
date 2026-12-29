@@ -104,6 +104,13 @@ it('rates every example recipe, with each rating used', function () {
         ->and(Recipe::query()->distinct()->pluck('healthiness')->map->value->sort()->values()->all())->toBe(['healthy', 'medium', 'unhealthy']);
 });
 
+it('shows every way to say how to cook it: steps, a reminder, and nothing', function () {
+    $this->seed(ExampleDataSeeder::class);
+
+    expect(Recipe::query()->pluck('cook_steps', 'name')->map(fn (?array $steps): int => count($steps ?? []))->sortKeys()->all())
+        ->toBe(['Beef Bulgogi' => 0, 'Chili' => 4, 'Pupusas' => 0, 'Quick Pasta' => 0, 'White Boy Tacos' => 1]);
+});
+
 it('gives my partner something to cook on a solo night', function () {
     $this->seed(ExampleDataSeeder::class);
 

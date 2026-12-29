@@ -24,6 +24,8 @@ class RecipeFactory extends Factory
             // Not rated, as every recipe starts (MM-46).
             'healthiness' => null,
             'kid_off_ramp' => fake()->sentence(),
+            // Nobody has written how to cook it, as every recipe starts (MM-50).
+            'cook_steps' => null,
             'retired_at' => null,
         ];
     }

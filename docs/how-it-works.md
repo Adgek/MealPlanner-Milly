@@ -126,6 +126,7 @@ erDiagram
         string effort_tier "15, 30 or 60+ min"
         string healthiness "healthy, medium, unhealthy; null when not rated, MM-46"
         text kid_off_ramp
+        json cook_steps "how to cook it, a line each; one line is a reminder; null when none, MM-50"
         string source "URL or YouTube, MM-29"
         json to_check "a recipe file left these; null when checked"
         timestamp retired_at "set instead of deleting"
@@ -339,7 +340,7 @@ sequenceDiagram
     end
     rect rgb(236, 253, 245)
         Note over Ed,DB: one transaction. All of it is saved, or none of it
-        Ed->>DB: recipes. Insert or update name, who can cook it, effort, kid off-ramp, photo key
+        Ed->>DB: recipes. Insert or update name, who can cook it, effort, kid off-ramp, how to cook it, photo key
         Ed->>DB: bulk_ingredient_recipe. Sync the bulk-pack tags
         Ed->>DB: ingredients. Delete this recipe's rows, insert the form's rows
         Ed->>DB: recipe_prep_steps. Delete, then insert in the order shown
@@ -382,7 +383,7 @@ sequenceDiagram
         Im->>DB: recipe_prep_steps
     end
     Up-->>Cook: /recipes, or the editor when something is left to check
-    Note over Cook,Up: Name taken: replace (same row, history kept) or save under another name
+    Note over Cook,Up: Name taken: replace (same row, history kept, and its cooking steps when the file has none) or save under another name
 ```
 
 The reader and the import share their bounds with the editor through

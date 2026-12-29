@@ -112,16 +112,16 @@ it('gives everything on the recipe card a thumb-sized tap target, and nothing to
     // The card is links and folds, no buttons (MM-41), so the screens above don't cover it.
     $recipe = Recipe::query()->firstOrFail();
     $recipe->ingredients()->create(['name' => 'Salt', 'pantry_basic' => true]);
-    $recipe->update(['source' => 'https://www.example.com/a', 'to_check' => ['kid_off_ramp']]);
+    $recipe->update(['source' => 'https://www.example.com/a', 'to_check' => ['kid_off_ramp'], 'cook_steps' => ['Brown it.', 'Eat it.']]);
 
     $html = $this->get(theScreenAt('recipes.show'))->assertOk()->getContent();
     $page = substr($html, (int) strpos($html, '<main'));
 
     preg_match_all('/<(?:a|summary)\b[^>]*>/', $page, $targets);
 
-    // Edit and check it, the two folds, the source, the way back.
-    expect($targets[0])->toHaveCount(5)
-        ->each->toMatch('/\bmin-h-1[14]\b/')
+    // Edit and check it, the cooking steps (MM-50), the two folds, the source, the way back.
+    expect($targets[0])->toHaveCount(6)
+        ->each->toMatch('/\bmin-h-1[124]\b/')
         ->and(controlsOn($page))->toBeEmpty()
         ->and($html)->not->toContain('sticky bottom-tab-bar');
 

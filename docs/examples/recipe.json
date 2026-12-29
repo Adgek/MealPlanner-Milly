@@ -21,5 +21,12 @@
     ],
     "prep_steps": [
         { "description": "Marinate the chicken in lime, oil and spices", "hours_ahead": 4 }
+    ],
+    "cook_steps": [
+        "Slice the peppers and the onion.",
+        "Fry the chicken in a hot pan until browned and cooked through, then set it aside.",
+        "Fry the peppers and onion in the same pan until soft.",
+        "Slice the chicken and toss it back in with the juice of the second lime.",
+        "Warm the tortillas and serve with sour cream."
     ]
 }

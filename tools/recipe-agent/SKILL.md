@@ -14,7 +14,8 @@ What is in this folder:
 
 - `reference/rules.md`: how to write a good file. **Read it every time, and follow
   it exactly.** It covers the name, `"source"`, which fields are left to the
-  household, units, guessed amounts, store sections, bulk packs and prep steps.
+  household, units, guessed amounts, store sections, bulk packs, prep steps
+  and how to cook it.
 - `reference/recipe-file.schema.json`: the JSON Schema every file must pass, a
   copy of the planner's own.
 - `reference/ingredient-names.md`: the names to give common ingredients, so the
@@ -49,7 +50,7 @@ transcript. Then, in this order:
    fetch that page too. Its amounts are the cook's, so they are not guesses. Check
    it is the same dish as the video.
 3. **Use the transcript** for whatever is still missing: amounts the cook says
-   aloud, times, what "a splash" really was. Automatic captions mishear words
+   aloud, the method, times, what "a splash" really was. Automatic captions mishear words
    ("coming" for "cumin", "Euro" for "gyro"), so read them for sense.
 4. Whatever nobody states, guess, and mark it `"amount_guessed": true`.
 
@@ -73,10 +74,12 @@ Follow `reference/rules.md`. The fields, in the order to write them:
 
 `"format"`, `"name"`, `"source"`, `"cookable_by"`, `"effort_tier"`,
 `"kid_off_ramp"`, `"waiting_on_household"`, `"bulk_packs"`, `"ingredients"`,
-`"prep_steps"`. Each ingredient is `"name"`, `"amount"`, `"unit"`,
+`"prep_steps"`, `"cook_steps"`. Each ingredient is `"name"`, `"amount"`, `"unit"`,
 `"store_section"`, `"pantry_basic"`, then `"amount_guessed": true` when it is a guess
 and `"bulk_pack": true` when it is one of the household's packs.
-Each prep step is `"description"` and `"hours_ahead"`.
+Each prep step is `"description"` and `"hours_ahead"`. `"cook_steps"` is a list of
+plain strings: the method in your own short words, or a single string as a reminder
+when the source has no method (rule 9).
 
 The household answers three things themselves, in the planner, after uploading:
 

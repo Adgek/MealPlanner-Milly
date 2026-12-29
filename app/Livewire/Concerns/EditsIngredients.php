@@ -53,7 +53,7 @@ trait EditsIngredients
     }
 
     /**
-     * The sections already in use, for the datalist.
+     * The sections already in use, for the list under the box (x-form.suggest).
      *
      * Store sections are free text by decision — they depend on the household's
      * store (MM-3) — so the app suggests rather than constrains. Suggesting

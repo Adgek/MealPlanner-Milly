@@ -4,7 +4,9 @@
     Phone first: a single column of cards, each with its icon circle, each
     ingredient and prep step its own tinted block with full-width controls, and the
     save button sticky at the bottom so a long recipe never has to be scrolled to be
-    saved. Removing the recipe is the last card (MM-38: it left the vault's rows),
+    saved. Each card opens and closes from its top (MM-50): an existing recipe opens with
+    only "The recipe" open, and a shut card shows one line of what is in it. Removing the
+    recipe is the last card (MM-38: it left the vault's rows),
     behind the same confirm panel.
 --}}
 <div>
@@ -44,12 +46,14 @@
             </x-notice>
         @endif
 
-        <x-settings-section
+        <x-folding-section
             title="Photo"
             description="A picture of the dish, for the dashboard and the lists. Yours, or one from the web."
             icon="camera-outline"
             tone="dinner"
             id="photo"
+            :peek="$this->photoPeek()"
+            :errors-in="['photoUpload', 'photoLink']"
         >
             @php($change = $this->photoChange())
             @php($dish = $name !== '' ? $name : 'The dish')
@@ -172,13 +176,16 @@
             @elseif ($photo !== null)
                 <x-button tone="danger" icon="image-remove-outline" wire:click="removePhoto" :block="false">Remove the photo</x-button>
             @endif
-        </x-settings-section>
+        </x-folding-section>
 
-        <x-settings-section
+        <x-folding-section
             title="The recipe"
-            description="The three things the picker needs to match a recipe to a night."
+            description="What it is, how to cook it, and what the picker needs to match it to a night."
             icon="silverware-fork-knife"
             tone="dinner"
+            open
+            :peek="$name"
+            :errors-in="['name', 'cookableBy', 'effortTier', 'healthiness', 'cookSteps', 'kidOffRamp', 'source']"
         >
             <x-form.input
                 field="name"
@@ -225,6 +232,14 @@
                 hint="Your own call. It shows on the recipe and in the list."
             />
 
+            <x-form.textarea
+                field="cookSteps"
+                label="How to cook it"
+                rows="6"
+                placeholder="Brown the beef, then the seasoning. Warm the tortillas last."
+                hint="One step per line, and a single line is fine. To read while you cook: none of it goes to Slack, so anything to start ahead goes under Upstream prep."
+            >{{ $cookSteps }}</x-form.textarea>
+
             <div>
                 <x-form.textarea
                     field="kidOffRamp"
@@ -246,13 +261,16 @@
                 placeholder="https://… or YouTube: …"
                 hint="Optional. A recipe file fills this in; it is here so you can find the original again."
             />
-        </x-settings-section>
+        </x-folding-section>
 
-        <x-settings-section
+        <x-folding-section
             title="Ingredients"
             description="What the shop has to cover. Amounts and units are kept apart so the grocery list can add them up: 1 lb and 1 lb become 2 lb."
             icon="cart"
             tone="shop"
+            :open="$recipeId === null || $this->waitsForYou(\App\Vault\RecipeFile\RecipeFileFormat::GUESSED_AMOUNTS)"
+            :peek="$this->ingredientsPeek()"
+            :errors-in="['ingredients', 'ingredients.*']"
         >
             <x-ingredient-rows
                 :ingredients="$ingredients"
@@ -262,18 +280,20 @@
                 :bulk-notes="$bulkNotes"
                 :default-fridge-life="$defaultFridgeLife"
             />
-        </x-settings-section>
+        </x-folding-section>
 
         {{--
             The packs no ingredient row is named like (MM-28). A pack named like a
             row is marked on that row instead, so each pack has one control and
             the two can never disagree.
         --}}
-        <x-settings-section
+        <x-folding-section
             title="Other bulk packs it splits"
             description="Mark an ingredient above as a bulk pack to split it with another dinner. Tick a pack here only when no ingredient is called by its name, like Lean ground beef from the Ground beef pack."
             icon="call-split"
             tone="prep"
+            :peek="$this->otherPacksPeek($bulkIngredients)"
+            :errors-in="['bulkIngredientIds', 'bulkIngredientIds.*']"
         >
             @forelse ($bulkIngredients as $ingredient)
                 <div wire:key="bulk-{{ $ingredient->id }}">
@@ -301,13 +321,15 @@
             <x-form.error field="bulkIngredientIds" />
             {{-- A tag that has gone missing is an error on the row, not on the list. --}}
             <x-form.error field="bulkIngredientIds.*" />
-        </x-settings-section>
+        </x-folding-section>
 
-        <x-settings-section
+        <x-folding-section
             title="Upstream prep"
             description="Anything that has to happen before the night of: beans soaked, meat marinated, a soup thawed. The hours ahead are what turns it into a reminder at the right time."
             icon="water"
             tone="prep"
+            :peek="$this->prepPeek()"
+            :errors-in="['prepSteps', 'prepSteps.*']"
         >
             <x-form.error field="prepSteps" />
 
@@ -349,7 +371,7 @@
             @endforelse
 
             <x-button icon="plus" wire:click="addPrepStep">Add a prep step</x-button>
-        </x-settings-section>
+        </x-folding-section>
 
         <x-save-bar
             :label="$recipeId === null ? 'Add the recipe' : 'Save the recipe'"

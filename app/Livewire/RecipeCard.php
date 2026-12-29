@@ -19,8 +19,8 @@ use Livewire\Component;
  * the plan. Nothing here changes anything; the editor is behind Edit.
  *
  * It says what the dish asks of the household, in the order it happens: what to start
- * ahead, the cooking, what to keep back for the kids. Then what to buy, apart from
- * what to check for. The rules are App\Vault\RecipeGlance's and
+ * ahead, the cooking (with its steps, MM-50), what to keep back for the kids. Then
+ * what to buy, apart from what to check for. The rules are App\Vault\RecipeGlance's and
  * App\Vault\IngredientCard's; the look is docs/design.md, "The recipe card".
  */
 class RecipeCard extends Component
@@ -61,6 +61,8 @@ class RecipeCard extends Component
             // Longest lead first; steps that start together keep the order they were typed in.
             'ahead' => $steps->filter(fn (RecipePrepStep $step): bool => $step->lead_time_hours > 0)->sortByDesc('lead_time_hours'),
             'whileCooking' => $steps->filter(fn (RecipePrepStep $step): bool => $step->lead_time_hours <= 0),
+            // Two or more are steps, one is a reminder, none is nothing (MM-50).
+            'cookSteps' => $recipe->cook_steps ?? [],
             'cards' => IngredientCard::pair(
                 $recipe->ingredients->map->only(['name', 'quantity', 'unit', 'store_section', 'pantry_basic', 'quantity_guessed'])->all(),
                 $packs,

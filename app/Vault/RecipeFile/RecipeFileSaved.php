@@ -11,7 +11,7 @@ final readonly class RecipeFileSaved
 {
     /**
      * @param  array<int, string>  $newPacks  bulk packs made because the file named them
-     * @param  array<int, string>  $keptAnswers  fields left to the household that a replaced recipe already answered
+     * @param  array<int, string>  $keptAnswers  fields the file left open that a replaced recipe already answered
      */
     public function __construct(
         public Recipe $recipe,
@@ -66,6 +66,7 @@ final readonly class RecipeFileSaved
             'cookable_by' => 'who can cook it',
             'effort_tier' => 'how much cooking it is',
             'kid_off_ramp' => 'the kid off-ramp',
+            'cook_steps' => 'how to cook it',
             RecipeFileFormat::GUESSED_AMOUNTS => 'the guessed amounts',
             default => $field,
         }, $fields);

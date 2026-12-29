@@ -396,6 +396,45 @@ it('keeps the household\'s own answers when a replacing file leaves them open', 
         ->and($existing->to_check)->toBe(['amounts']);
 });
 
+it('keeps the steps the household wrote when a replacing file has none', function (callable $change) {
+    $existing = Recipe::factory()->create(['name' => 'Chicken Fajitas', 'cook_steps' => ['Ours: fry it all.', 'Eat.']]);
+
+    uploading(exampleWith($change))
+        ->assertSee('the recipe keeps its own steps')
+        ->call('replace')
+        ->assertRedirect(route('recipes'));
+
+    expect($existing->fresh()->cook_steps)->toBe(['Ours: fry it all.', 'Eat.'])
+        ->and($existing->fresh()->ingredients()->count())->toBe(10)
+        ->and(session('status'))->toContain('Kept your answer for how to cook it.');
+})->with([
+    'left out' => [function ($f) {
+        unset($f['cook_steps']);
+
+        return $f;
+    }],
+    'an empty list' => [fn ($f) => [...$f, 'cook_steps' => []]],
+]);
+
+it('replaces the steps when the file has some', function () {
+    $existing = Recipe::factory()->create(['name' => 'Chicken Fajitas', 'cook_steps' => ['Ours: fry it all.', 'Eat.']]);
+
+    uploading(exampleWith(fn ($f) => [...$f, 'cook_steps' => ['Fry it, slice it, wrap it.']]))->call('replace');
+
+    expect($existing->fresh()->cook_steps)->toBe(['Fry it, slice it, wrap it.'])
+        ->and(session('status'))->not->toContain('how to cook it');
+});
+
+it('saves a new recipe from a file with no steps, and stores none', function () {
+    uploading(exampleWith(function ($f) {
+        unset($f['cook_steps']);
+
+        return $f;
+    }))->assertRedirect(route('recipes'));
+
+    $this->assertDatabaseHas('recipes', ['name' => 'Chicken Fajitas', 'cook_steps' => null]);
+});
+
 it('leaves the health rating alone when a file replaces the recipe', function (?Healthiness $rating) {
     $existing = Recipe::factory()->create(['name' => 'Chicken Fajitas', 'healthiness' => $rating]);
 

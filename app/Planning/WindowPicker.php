@@ -8,8 +8,9 @@ use DateTimeInterface;
  * Dinner for every night of a shopping window.
  *
  * The window is where the rules that span nights live: a meal is used once, a
- * freezer portion is spoken for once, and a night the household has locked keeps
- * what it has while still counting against the rest.
+ * freezer portion is spoken for once, unhealthy dinners don't pile up in a row
+ * (MM-48), and a night the household has locked keeps what it has while still
+ * counting against the rest.
  *
  * Nights are picked in date order, so the plan reads the way it is cooked and the
  * same seed always produces the same window.
@@ -50,6 +51,9 @@ final class WindowPicker
      *                                              bought, so the draw has to pair with
      *                                              it. A kept recipe not given here is
      *                                              looked up in the pool, as before
+     * @param  UnhealthyNights  $unhealthy  the nights that already hold an unhealthy
+     *                                      dinner (MM-48): the nights either side of the
+     *                                      window, and the window's own kept nights
      * @return array<int, Pick> one per night given, in date order
      */
     public function pick(
@@ -59,6 +63,7 @@ final class WindowPicker
         array $keep = [],
         ?DateTimeInterface $shoppingDate = null,
         array $keptMeals = [],
+        UnhealthyNights $unhealthy = new UnhealthyNights,
     ): array {
         $window = $shoppingDate === null ? null : new WindowMeals($shoppingDate);
         $kept = [];
@@ -74,16 +79,14 @@ final class WindowPicker
 
             $meal = $pick->recipeId === null ? null : ($kept[$pick->night->date->toDateString().' '.$pick->recipeId] ?? null);
 
-            $window = $window !== null && $meal !== null
-                ? $window->with($meal)
-                : $this->withMeal($window, $pool, $pick);
+            [$window, $unhealthy] = $this->withMeal($window, $unhealthy, $pool, $pick, $meal);
         }
 
         $picks = [];
 
         foreach ($this->inDateOrder($briefs) as $brief) {
-            $pick = $this->nights->pick($brief, $pool, $random, window: $window);
-            $window = $this->withMeal($window, $pool, $pick);
+            $pick = $this->nights->pick($brief, $pool, $random, window: $window, unhealthy: $unhealthy);
+            [$window, $unhealthy] = $this->withMeal($window, $unhealthy, $pool, $pick);
             $picks[] = $pick;
         }
 
@@ -91,22 +94,30 @@ final class WindowPicker
     }
 
     /**
-     * The window with one more night's recipe on it, so the nights after it can
-     * pair with it. A freezer meal and a night off carry no packs, and add nothing;
-     * nor does a recipe the pool does not know, which is why a kept night's recipe
-     * is handed in as $keptMeals instead.
+     * Count a kept dinner just like a fresh pick. A retired recipe on a lock
+     * comes from the night itself, because the pool no longer knows it.
+     * Only the split needs a shopping date.
+     *
+     * @return array{?WindowMeals, UnhealthyNights}
      */
-    private function withMeal(?WindowMeals $window, MealPool $pool, Pick $pick): ?WindowMeals
+    private function withMeal(?WindowMeals $window, UnhealthyNights $unhealthy, MealPool $pool, Pick $pick, ?PlannedMeal $meal = null): array
     {
-        if ($window === null || $pick->recipeId === null) {
-            return $window;
+        if ($meal === null && $pick->recipeId !== null) {
+            $option = $pool->option('recipe:'.$pick->recipeId);
+
+            if ($option instanceof RecipeOption) {
+                $meal = new PlannedMeal($pick->night->date, $option);
+            }
         }
 
-        $option = $pool->option('recipe:'.$pick->recipeId);
+        if ($meal === null) {
+            return [$window, $unhealthy];
+        }
 
-        return $option instanceof RecipeOption
-            ? $window->with(new PlannedMeal($pick->night->date, $option))
-            : $window;
+        return [
+            $window?->with($meal),
+            $meal->recipe->isUnhealthy() ? $unhealthy->with($meal->date) : $unhealthy,
+        ];
     }
 
     /**

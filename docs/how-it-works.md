@@ -286,7 +286,7 @@ flowchart LR
     hs --> remind["daily_dinner_reminder_time · prep_reminder_time<br/>read by the reminders<br/>MM-13"]
 ```
 
-- **The page edits all 14 settings.** MM-13 added `prep_reminder_time`; MM-22 added four:
+- **The page edits all 18 settings.** MM-13 added `prep_reminder_time`; MM-22 added four:
   `variety_lookback_days`, `partner_solo_effort_cap`,
   `freezer_meals_on_solo_or_chaos_nights_only` (under "How dinners are picked") and
   `store_section_order` (under "Your walk round the store"). The aisle-order rules
@@ -456,11 +456,12 @@ flowchart LR
         WCS["WeeklyCookSchedule<br/>who cooks, how long"]
         WP["WindowPicker<br/>nights in date order"]
         NP["NightPicker<br/>every rule for one night"]
-        PR["PlanningRules<br/>solo cap, lookback, freezer rule"]
+        PR["PlanningRules<br/>solo cap, lookback, freezer rule,<br/>pack preference, unhealthy in a row"]
         MPool["MealPool<br/>used meals, reserved portions"]
         SR["SeededRandom<br/>the weighted draw"]
         Pick["Pick + NothingFitsReason<br/>the result, and why"]
         RS["RawSplitPairing + BulkPack<br/>which dinners split a pack,<br/>and does the raw half keep (MM-11)"]
+        UN["UnhealthyNights<br/>how many unhealthy dinners<br/>come in a row (MM-48)"]
     end
     MP --> SC
     MP --> WCS
@@ -470,6 +471,8 @@ flowchart LR
     NP --> SR
     NP --> Pick
     NP --> RS
+    NP --> UN
+    MP --> UN
     MP --> RS
     MP --> GB
 ```
@@ -556,7 +559,11 @@ flowchart TD
     cand --> any{"Any candidates?"}
     c1 & c2 & c3 & c4 & c5 & nofz --> any
     any -- no --> nf["Nothing fits<br/>the counts are stored as pick_reason<br/>and worded later with the cook's name"]
-    any -- yes --> w["Weight each candidate<br/>1 + days since last cooked, up to the lookback<br/>never cooked = the maximum<br/>a freezer meal's last cooked = the last night a portion was spent on (MM-18)"]
+    any -- yes --> hq{"Would one more unhealthy dinner make<br/>more in a row than Settings allows?<br/>both neighbours, across the shops (MM-48)"}
+    hq -- "yes, and something else fits" --> hdrop["Unhealthy recipes<br/>left out of the draw"]
+    hq -- "yes, but only unhealthy ones fit" --> w
+    hq -- "no, or the setting is 0" --> w
+    hdrop --> w["Weight each candidate<br/>1 + days since last cooked, up to the lookback<br/>never cooked = the maximum<br/>a freezer meal's last cooked = the last night a portion was spent on (MM-18)"]
     w --> bend{"Would a recipe split a bulk pack<br/>with a dinner on the window? (MM-11)"}
     bend -- "inside the fridge life" --> boost["x raw_split_preference<br/>(a setting, 10 to start; 1 = none, MM-27)"]
     bend -- "past it, and another recipe fits" --> drop["Left out of the draw"]
@@ -584,6 +591,11 @@ flowchart TD
   (`MealPlanner::splitsFor()`), never stored, so a re-roll or a hand-pick on one night
   moves the note on the other. A hand-pick past the fridge life is never refused; the
   first night says to freeze the second half.
+- **Unhealthy dinners in a row are avoided, not banned (MM-48).** `UnhealthyNights`
+  counts consecutive dates. `MealPlanner::unhealthyNightsAround()` gives it the nights
+  that already hold an unhealthy dinner, on every plan, locked and hand-picked ones
+  included, and `WindowPicker` adds each night as it is drawn. The rule goes before the
+  raw split. A freezer meal counts as something else that fits.
 - **Freezer meals skip the cook and effort checks.** They are 80% prepped, so they
   only need the night to be short enough.
 - **Retired recipes never reach the picker.** `MealPool::fromVault()` only loads

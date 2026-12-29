@@ -58,7 +58,12 @@ Working today:
   same place. A water drop means something to prepare ahead, a split arrow a bulk pack.
 - **Rating a recipe healthy, medium or unhealthy** (MM-46): in a recipe's editor, under
   **How healthy**. The rating shows on the recipe and on its row on **Recipes**. A recipe
-  nobody has rated says **Not rated yet**. Milly doesn't plan with it yet (MM-48).
+  nobody has rated says **Not rated yet**.
+- **No unhealthy dinners night after night** (MM-48): Milly plans something else when a
+  dinner would be the second unhealthy one in a row, also across a shopping day. If
+  nothing else fits the night, she plans it anyway. A recipe that isn't rated counts as
+  medium. Change how many are fine in **Settings**, **Unhealthy dinners in a row**; 0 turns
+  it off. The plan page doesn't warn you yet about ones you pick yourself (MM-49).
 - **Marking a bulk pack while writing a recipe** (MM-28): every ingredient row in the
   recipe editor has a **Bulk pack** box. Tick it on "Ground beef" and saving makes the
   Ground beef pack (or reuses the one you have, whatever its capitals), tags the recipe

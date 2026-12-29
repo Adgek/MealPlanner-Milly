@@ -386,8 +386,27 @@
         <x-row-group
             title="Planning rules"
             icon="tune-variant"
-            description="The numbers the planner works to when it pairs meals and watches the freezer."
+            description="The numbers the planner works to when it spaces out unhealthy dinners, pairs meals and watches the freezer."
         >
+            <x-settings-row
+                field="unhealthyDinnersInARow"
+                label="Unhealthy dinners in a row"
+                icon="hamburger"
+                width="w-24"
+                hint="How many are fine before the planner looks for something else. If nothing else fits the night, it still plans an unhealthy one. Dinners from the shop before and after count too, and a recipe that isn’t rated counts as medium. 0 turns this off."
+            >
+                <x-form.input
+                    bare
+                    field="unhealthyDinnersInARow"
+                    type="number"
+                    inputmode="numeric"
+                    :min="\App\Planning\PlanningRules::LEAST_UNHEALTHY_DINNERS_IN_A_ROW"
+                    :max="\App\Planning\PlanningRules::MOST_UNHEALTHY_DINNERS_IN_A_ROW"
+                    step="1"
+                    :value="$unhealthyDinnersInARow"
+                />
+            </x-settings-row>
+
             <x-settings-row
                 field="rawSplitFridgeLifeDays"
                 label="Raw-split fridge life (days)"

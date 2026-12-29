@@ -634,6 +634,7 @@ database.
 | Thaw time for a new freezer meal | 24 hours: only pre-fills a new row on `/kitchen`; each freezer meal keeps its own (`default_thaw_lead_time_hours`, MM-25) |
 | Prefer dinners that share a bulk pack | 10 times as likely, 1–50; 1 means no preference (`raw_split_preference`, MM-27; MM-11's constant before) |
 | Slack channel | empty, meaning `SLACK_BOT_USER_DEFAULT_CHANNEL` from `.env` for as long as it stays empty (`slack_channel`, MM-31) |
+| Unhealthy dinners in a row | 1, 0–7: how many are fine before Milly looks for something else; 0 turns the rule off (`unhealthy_dinners_in_a_row`, MM-48) |
 
 ## Parking lot (ideas, not tickets yet)
 
@@ -4167,3 +4168,32 @@ The rows on `/recipes` are layout 3 of the MM-41 mockup. The look is in
   (`RecipeGlance::initials()`). A name with no letters keeps the fork and knife.
 - **"No kid off-ramp yet" and "Add a photo" left the rows**, because the household's pick has
   neither. The first is on the recipe's card, and a photo is added in its editor.
+
+## What MM-48 added (Milly avoids unhealthy dinners in a row)
+
+What MM-43 decided, in the draw. Demo: [`docs/demos/MM-48.md`](demos/MM-48.md).
+
+- **`App\Planning\UnhealthyNights` is the one place that counts.** Plain dates in, no
+  database. `tooManyWith($night, $allowed)` is the picker's question, and it holds the
+  "0 is off" rule. MM-49's warning is to ask the same class: `placeInRow()` is the
+  "second" in "second unhealthy dinner in a row", and
+  `MealPlanner::unhealthyNightsAround()` reads the nights to ask it about.
+- **The nights come from every plan, by date.** So Wednesday's dinner counts for Thursday,
+  also once it has been eaten, and Thursday's counts when Wednesday is re-rolled. A dinner
+  the draw is about to replace doesn't count.
+- **The rating is read as it is now.** Rating a recipe changes the next draw, never a
+  dinner already planned. A retired recipe on a locked night still counts.
+- **It can spend a freezer meal MM-18's balance would have kept.** A freezer meal counts as
+  something else that fits. On a night the stash is open, after an unhealthy dinner, the
+  unhealthy recipes leave the draw and the stash's chance goes up. If only unhealthy
+  recipes fit, it is certain. The household was told and accepted it (MM-43). The stash
+  stays shut on the nights it is kept from.
+- **It goes before the raw split** (MM-11). Milly plans a second half past its fridge life,
+  and says to freeze it, rather than a second unhealthy dinner.
+- **No looking ahead.** Nights are drawn in date order, and an earlier one is never drawn
+  again to help a later one. With few other dinners, the first night can use up the only
+  one, and the nights after it are then unhealthy in a row.
+- **Settings accepts up to a week in a row.** At 7, the eighth night can still be over
+  the limit across several shops. Only 0 switches the preference off.
+- **At 0 every seed draws what it drew before.** `UnhealthyDinnersPickerTest` compares 60
+  windows with ones recorded on the code before this ticket.

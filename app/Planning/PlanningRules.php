@@ -11,7 +11,8 @@ use App\Settings\HouseholdSettings;
  * Every one of these is a Settings value with a starting default, not a constant
  * (AGENTS.md): how strict my partner's solo nights are, how long a meal counts as
  * recently cooked, whether the freezer stash is reserved for solo and chaos nights,
- * and how strongly a dinner that splits a bulk pack is preferred.
+ * how strongly a dinner that splits a bulk pack is preferred, and how many unhealthy
+ * dinners in a row are fine.
  * The picker takes them as plain values so the rules can be tested at any
  * setting, including ones the household hasn't chosen.
  */
@@ -23,6 +24,13 @@ final class PlanningRules
     public const LEAST_RAW_SPLIT_PREFERENCE = 1;
 
     public const MOST_RAW_SPLIT_PREFERENCE = 50;
+
+    /** How many unhealthy dinners in a row to start with, and the Settings page's range for it (MM-48). */
+    public const STARTING_UNHEALTHY_DINNERS_IN_A_ROW = 1;
+
+    public const LEAST_UNHEALTHY_DINNERS_IN_A_ROW = 0;
+
+    public const MOST_UNHEALTHY_DINNERS_IN_A_ROW = 7;
 
     public function __construct(
         /**
@@ -46,6 +54,12 @@ final class PlanningRules
          * lets a second half past the fridge life in: that is the fridge life's.
          */
         public readonly int $rawSplitPreference = self::STARTING_RAW_SPLIT_PREFERENCE,
+        /**
+         * How many unhealthy dinners in a row are fine before the picker looks for
+         * something else (MM-48). 0 turns the rule off. UnhealthyNights does the
+         * counting.
+         */
+        public readonly int $unhealthyDinnersInARow = self::STARTING_UNHEALTHY_DINNERS_IN_A_ROW,
     ) {}
 
     /**
@@ -53,13 +67,14 @@ final class PlanningRules
      */
     public static function fromSettings(): self
     {
-        // One read for the four, not one each (MM-27 added the fourth, and a
-        // hand-pick list is read on every poll while a night is open).
+        // One read for them all, not one each: a hand-pick list is read on every poll
+        // while a night is open (MM-27).
         return HouseholdSettings::readingOnce(fn () => new self(
             partnerSoloEffortCap: HouseholdSettings::partnerSoloEffortCap(),
             varietyLookbackDays: HouseholdSettings::varietyLookbackDays(),
             freezerMealsOnSoloOrChaosNightsOnly: HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly(),
             rawSplitPreference: HouseholdSettings::rawSplitPreference(),
+            unhealthyDinnersInARow: HouseholdSettings::unhealthyDinnersInARow(),
         ));
     }
 

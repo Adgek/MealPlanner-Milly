@@ -23,7 +23,11 @@ use Carbon\CarbonImmutable;
  *   6. Then chance, weighted towards meals we haven't cooked recently — so the
  *      vault gets turned over instead of the same three dinners coming up, which
  *      is the whole point of randomizing.
- *   7. Bent towards a raw split (MM-11): a recipe that would share a bulk pack
+ *   7. No more unhealthy dinners in a row than the household allows (MM-48): a
+ *      recipe that would make one too many is left out while anything else fits.
+ *      See leaveOutUnhealthy(). It goes before the raw split, because a second
+ *      half past its fridge life can still be frozen.
+ *   8. Bent towards a raw split (MM-11): a recipe that would share a bulk pack
  *      with a dinner already on the window, inside the pack's fridge life, is
  *      favoured, and one that would be its second half past that life is left
  *      out while another recipe fits. See bendForRawSplits().
@@ -63,9 +67,18 @@ final class NightPicker
      *                                    window's other nights, so the draw can
      *                                    prefer a raw split (MM-11). Without it the
      *                                    night is drawn on its own, as before
+     * @param  UnhealthyNights  $unhealthy  the nights around this one that already hold
+     *                                      an unhealthy dinner, whichever shop they
+     *                                      belong to (MM-48)
      */
-    public function pick(NightBrief $brief, MealPool $pool, SeededRandom $random, array $exclude = [], ?WindowMeals $window = null): Pick
-    {
+    public function pick(
+        NightBrief $brief,
+        MealPool $pool,
+        SeededRandom $random,
+        array $exclude = [],
+        ?WindowMeals $window = null,
+        UnhealthyNights $unhealthy = new UnhealthyNights,
+    ): Pick {
         if (! $brief->cooks()) {
             // The household's reason stays on the night it belongs to; the
             // planner has nothing of its own to say about a night off (MM-20).
@@ -143,6 +156,8 @@ final class NightPicker
             ));
         }
 
+        $candidates = $this->leaveOutUnhealthy($brief, $candidates, $unhealthy);
+
         $weights = array_map(
             fn (MealOption $option) => $this->weight($option, $brief->date),
             $candidates,
@@ -206,6 +221,35 @@ final class NightPicker
         }
 
         return 1 + max(0, min(CalendarDate::daysBetween($lastCooked, $night), $lookback));
+    }
+
+    /**
+     * Leave the unhealthy recipes out on a night where one more would be too many in a
+     * row (MM-48).
+     *
+     * A strong preference, not a ban: when only unhealthy recipes fit, they all stay in,
+     * because a night with an unhealthy dinner beats a night with none. A freezer meal
+     * counts as something else that fits, so this can spend a portion that the draw
+     * alone would have left in the box (docs/decisions.md, "What MM-48 added").
+     *
+     * With the rule off, or nothing to leave out, the candidates come back untouched, so
+     * the same seed draws the same dinner it always did.
+     *
+     * @param  array<int, MealOption>  $candidates
+     * @return array<int, MealOption>
+     */
+    private function leaveOutUnhealthy(NightBrief $brief, array $candidates, UnhealthyNights $unhealthy): array
+    {
+        if (! $unhealthy->tooManyWith($brief->date, $this->rules->unhealthyDinnersInARow)) {
+            return $candidates;
+        }
+
+        $others = array_values(array_filter(
+            $candidates,
+            fn (MealOption $option) => ! ($option instanceof RecipeOption && $option->isUnhealthy()),
+        ));
+
+        return $others === [] ? $candidates : $others;
     }
 
     /**

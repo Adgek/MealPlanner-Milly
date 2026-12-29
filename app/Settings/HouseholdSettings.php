@@ -62,6 +62,8 @@ class HouseholdSettings
 
     public const KEY_SLACK_CHANNEL = 'slack_channel';
 
+    public const KEY_UNHEALTHY_DINNERS_IN_A_ROW = 'unhealthy_dinners_in_a_row';
+
     /**
      * The starting settings from docs/decisions.md, with their defaults.
      *
@@ -166,6 +168,10 @@ class HouseholdSettings
             // until it names another here. The bot token is not a setting: it stays
             // in .env.
             self::KEY_SLACK_CHANNEL => '',
+
+            // How many unhealthy dinners in a row are fine before the picker looks for
+            // something else (MM-48, decided in MM-43). 0 turns the rule off.
+            self::KEY_UNHEALTHY_DINNERS_IN_A_ROW => PlanningRules::STARTING_UNHEALTHY_DINNERS_IN_A_ROW,
         ];
     }
 
@@ -399,6 +405,15 @@ class HouseholdSettings
     public static function rawSplitPreference(): int
     {
         return (int) self::get(self::KEY_RAW_SPLIT_PREFERENCE);
+    }
+
+    /**
+     * How many unhealthy dinners in a row the household is fine with (MM-48). 0 means
+     * they don't mind.
+     */
+    public static function unhealthyDinnersInARow(): int
+    {
+        return (int) self::get(self::KEY_UNHEALTHY_DINNERS_IN_A_ROW);
     }
 
     /**

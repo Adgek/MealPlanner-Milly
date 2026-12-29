@@ -4,6 +4,7 @@ namespace App\Planning;
 
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Enums\NightSelection;
 use App\Grocery\GroceryListBuilder;
 use App\Kitchen\KitchenProjects;
@@ -371,6 +372,32 @@ final class MealPlanner
         }
 
         return $splits;
+    }
+
+    /**
+     * The nights from $first to $last that hold an unhealthy dinner, and the ones either
+     * side of them, across every plan (MM-48): Wednesday's dinner counts for Thursday,
+     * whichever shop bought it, and so does one that has been eaten.
+     *
+     * It reads as far out as the longest row Settings allows, so whether a night in the
+     * range has too many in a row can always be answered. Rated by the recipe as it is
+     * now, retired ones included. A freezer meal and a night off are never unhealthy.
+     */
+    public function unhealthyNightsAround(DateTimeInterface $first, DateTimeInterface $last): UnhealthyNights
+    {
+        $reach = PlanningRules::MOST_UNHEALTHY_DINNERS_IN_A_ROW;
+
+        return new UnhealthyNights(
+            PlanNight::query()
+                ->where('selection', NightSelection::Recipe)
+                ->whereBetween('date', [
+                    CalendarDate::of($first)->subDays($reach)->toDateString(),
+                    CalendarDate::of($last)->addDays($reach)->toDateString(),
+                ])
+                ->whereRelation('recipe', 'healthiness', Healthiness::Unhealthy)
+                ->get(['date'])
+                ->map(fn (PlanNight $night) => $night->date),
+        );
     }
 
     // -----------------------------------------------------------------
@@ -1028,6 +1055,9 @@ final class MealPlanner
             // read from the nights, so a retired one on a lock still pairs (MM-27).
             shoppingDate: $plan->shopping_date,
             keptMeals: $this->plannedMealsOf($kept),
+            // Read after the nights being rolled have let go of their dinners, so a
+            // dinner about to be replaced doesn't count (MM-48).
+            unhealthy: $this->unhealthyNightsAround($plan->first_night, $plan->last_night),
         );
 
         $byDate = $toRoll->keyBy(fn (PlanNight $night) => $night->date->toDateString());
@@ -1072,6 +1102,7 @@ final class MealPlanner
             SeededRandom::fromSeed($seed),
             $exclude,
             $window,
+            $this->unhealthyNightsAround($night->date, $night->date),
         );
 
         $this->applyPick($night, $pick);

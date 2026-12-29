@@ -84,6 +84,8 @@ it('offers a typed default for every starting setting', function () {
         'raw_split_preference',
         // MM-31: the Slack channel, empty for "the one in .env".
         'slack_channel',
+        // MM-48: how many unhealthy dinners in a row are fine.
+        'unhealthy_dinners_in_a_row',
     ]);
 });
 
@@ -107,7 +109,9 @@ it('reads the starting settings without any rows in the table', function () {
         // A day out of the freezer: the thaw reminder the night before (MM-13).
         ->and(HouseholdSettings::defaultThawLeadTimeHours())->toBe(24)
         // Ten times the tickets, as MM-11 measured it.
-        ->and(HouseholdSettings::rawSplitPreference())->toBe(10);
+        ->and(HouseholdSettings::rawSplitPreference())->toBe(10)
+        // One, then something else.
+        ->and(HouseholdSettings::unhealthyDinnersInARow())->toBe(1);
 });
 
 it('reads the two shopping windows as weekdays and times', function () {

@@ -5,6 +5,7 @@ namespace App\Planning;
 use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Models\BulkIngredient;
 use App\Models\Recipe;
 use Carbon\CarbonImmutable;
@@ -20,6 +21,7 @@ final class RecipeOption implements MealOption
     /**
      * @param  array<int, BulkPack>  $bulkPacks  the packs it can split with another
      *                                           dinner (MM-11)
+     * @param  Healthiness|null  $healthiness  null when nobody has rated it (MM-46)
      */
     public function __construct(
         public readonly int $id,
@@ -28,6 +30,7 @@ final class RecipeOption implements MealOption
         public readonly EffortTier $effortTier,
         ?DateTimeInterface $lastCookedOn = null,
         public readonly array $bulkPacks = [],
+        public readonly ?Healthiness $healthiness = null,
     ) {
         $this->lastCookedOn = $lastCookedOn === null ? null : CalendarDate::of($lastCookedOn);
     }
@@ -55,6 +58,7 @@ final class RecipeOption implements MealOption
                     ->values()
                     ->all()
                 : [],
+            healthiness: $recipe->healthiness,
         );
     }
 
@@ -82,6 +86,15 @@ final class RecipeOption implements MealOption
     public function lastCookedOn(): ?CarbonImmutable
     {
         return $this->lastCookedOn;
+    }
+
+    /**
+     * Does it count towards unhealthy dinners in a row (MM-48)? A recipe nobody has
+     * rated counts as medium, so it doesn't.
+     */
+    public function isUnhealthy(): bool
+    {
+        return $this->healthiness === Healthiness::Unhealthy;
     }
 
     /**

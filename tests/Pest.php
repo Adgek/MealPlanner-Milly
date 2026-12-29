@@ -3,6 +3,7 @@
 use App\Enums\CookableBy;
 use App\Enums\CookAssignment;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Enums\Weekday;
 use App\Grocery\GroceryListBuilder;
 use App\Grocery\GroceryListUpdate;
@@ -24,6 +25,7 @@ use App\Planning\PlannedMeal;
 use App\Planning\PlanningRules;
 use App\Planning\RecipeOption;
 use App\Planning\ShoppingCalendar;
+use App\Planning\UnhealthyNights;
 use App\Planning\WeeklyCookSchedule;
 use App\Slack\SlackBot;
 use Carbon\CarbonImmutable;
@@ -88,6 +90,7 @@ function aRecipe(
     ?string $lastCookedOn = null,
     ?string $name = null,
     array $packs = [],
+    ?Healthiness $healthiness = null,
 ): RecipeOption {
     return new RecipeOption(
         id: $id,
@@ -96,6 +99,7 @@ function aRecipe(
         effortTier: $effort,
         lastCookedOn: $lastCookedOn === null ? null : CarbonImmutable::parse($lastCookedOn),
         bulkPacks: $packs,
+        healthiness: $healthiness,
     );
 }
 
@@ -113,6 +117,14 @@ function aPack(int $id = 1, string $name = 'Ground beef', int $fridgeLifeDays = 
 function onNight(string $date, RecipeOption $recipe): PlannedMeal
 {
     return new PlannedMeal(CarbonImmutable::parse($date), $recipe);
+}
+
+/**
+ * The nights that hold an unhealthy dinner (MM-48).
+ */
+function unhealthyOn(string ...$dates): UnhealthyNights
+{
+    return new UnhealthyNights(array_map(aDate(...), $dates));
 }
 
 /**
@@ -187,12 +199,14 @@ function theRules(
     int $varietyLookbackDays = 21,
     bool $freezerMealsOnSoloOrChaosNightsOnly = true,
     int $rawSplitPreference = 10,
+    int $unhealthyDinnersInARow = 1,
 ): PlanningRules {
     return new PlanningRules(
         partnerSoloEffortCap: $partnerSoloEffortCap,
         varietyLookbackDays: $varietyLookbackDays,
         freezerMealsOnSoloOrChaosNightsOnly: $freezerMealsOnSoloOrChaosNightsOnly,
         rawSplitPreference: $rawSplitPreference,
+        unhealthyDinnersInARow: $unhealthyDinnersInARow,
     );
 }
 

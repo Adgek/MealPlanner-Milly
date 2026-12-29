@@ -101,6 +101,8 @@ function aFilledInForm(): array
         'defaultThawLeadTimeHours' => '36',
         // MM-27: how strongly the picker prefers a raw split.
         'rawSplitPreference' => '4',
+        // MM-48: how many unhealthy dinners in a row are fine.
+        'unhealthyDinnersInARow' => '2',
     ];
 }
 
@@ -150,6 +152,7 @@ it('opens with the settings the household is running on', function () {
         ->assertSet('storeSectionOrder', [])
         ->assertSet('defaultThawLeadTimeHours', '24')
         ->assertSet('rawSplitPreference', '10')
+        ->assertSet('unhealthyDinnersInARow', '1')
         ->assertSet('prepBlock', ['weekday' => 'monday', 'start' => '20:00', 'end' => '21:00'])
         // Weekday order, Monday first, however the trips are stored (MM-16).
         ->assertSet('shoppingTimes', [
@@ -224,6 +227,7 @@ it('saves every setting on the page', function () {
         ->and(HouseholdSettings::storeSectionOrder())->toBe(['Produce', 'Meat', 'Dairy'])
         ->and(HouseholdSettings::defaultThawLeadTimeHours())->toBe(36)
         ->and(HouseholdSettings::rawSplitPreference())->toBe(4)
+        ->and(HouseholdSettings::unhealthyDinnersInARow())->toBe(2)
         ->and(HouseholdSettings::prepBlock())->toBe([
             'weekday' => Weekday::Sunday,
             'start' => '19:00',
@@ -263,6 +267,7 @@ it('keeps the numbers as numbers, not as the strings a form posts', function () 
         ->and(Setting::read(HouseholdSettings::KEY_LOW_FREEZER_STASH_PORTIONS))->toBe(4)
         ->and(Setting::read(HouseholdSettings::KEY_VARIETY_LOOKBACK_DAYS))->toBe(35)
         ->and(Setting::read(HouseholdSettings::KEY_RAW_SPLIT_PREFERENCE))->toBe(4)
+        ->and(Setting::read(HouseholdSettings::KEY_UNHEALTHY_DINNERS_IN_A_ROW))->toBe(2)
         // A yes/no stays a yes/no, not "0" or "", so a reader that checks it
         // strictly gets the answer the household gave.
         ->and(Setting::read(HouseholdSettings::KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY))->toBeFalse()
@@ -723,6 +728,7 @@ it('hands the picker the household’s new rules', function () {
         'partnerSoloEffortCap' => EffortTier::Project60->value,
         'freezerMealsOnSoloOrChaosNightsOnly' => false,
         'rawSplitPreference' => '3',
+        'unhealthyDinnersInARow' => '4',
     ])->call('save')->assertHasNoErrors();
 
     $rules = PlanningRules::fromSettings();
@@ -730,7 +736,8 @@ it('hands the picker the household’s new rules', function () {
     expect($rules->varietyLookbackDays)->toBe(7)
         ->and($rules->partnerSoloEffortCap)->toBe(EffortTier::Project60)
         ->and($rules->freezerMealsOnSoloOrChaosNightsOnly)->toBeFalse()
-        ->and($rules->rawSplitPreference)->toBe(3);
+        ->and($rules->rawSplitPreference)->toBe(3)
+        ->and($rules->unhealthyDinnersInARow)->toBe(4);
 });
 
 it('lets the household turn the preference for a raw split down to none', function () {
@@ -754,6 +761,40 @@ it('refuses a raw-split preference that is not a sane multiple', function (strin
     'too strong' => ['51', 'Past 50 a pair is all but certain anyway. Use 50 or fewer.'],
     'words' => ['lots', 'Give it as a whole number of times.'],
     'a fraction' => ['2.5', 'Give it as a whole number of times.'],
+]);
+
+it('offers the unhealthy dinners in a row under the planning rules', function () {
+    $this->get('/settings')
+        ->assertOk()
+        ->assertSeeInOrder(['Planning rules', 'Unhealthy dinners in a row', '0 turns this off.'])
+        ->assertSee('id="unhealthyDinnersInARow"', escape: false);
+});
+
+it('takes any number of unhealthy dinners in a row from none to a week', function (string $value, int $saved) {
+    // 0 turns the rule off (UnhealthyDinnersPickerTest pins that it changes nothing).
+    aSettingsForm(['unhealthyDinnersInARow' => $value])->call('save')->assertHasNoErrors();
+
+    expect(HouseholdSettings::unhealthyDinnersInARow())->toBe($saved);
+})->with([
+    'off' => ['0', 0],
+    'one' => ['1', 1],
+    'with a space' => [' 2 ', 2],
+    'a week' => ['7', 7],
+]);
+
+it('refuses a number of unhealthy dinners that is not one', function (string $value, string $message) {
+    aSettingsForm(['unhealthyDinnersInARow' => $value])
+        ->call('save')
+        ->assertHasErrors('unhealthyDinnersInARow')
+        ->assertSee($message);
+
+    expect(HouseholdSettings::unhealthyDinnersInARow())->toBe(1);
+})->with([
+    'empty' => ['', 'Say how many unhealthy dinners in a row are fine. Use 0 if you don’t mind.'],
+    'negative' => ['-1', 'That cannot be negative. Use 0 if you don’t mind how many.'],
+    'more than a week' => ['8', 'That is more than a week of them. Use 7 or fewer, or 0 if you don’t mind how many.'],
+    'words' => ['two', 'Give it as a whole number of dinners.'],
+    'a fraction' => ['1.5', 'Give it as a whole number of dinners.'],
 ]);
 
 /*

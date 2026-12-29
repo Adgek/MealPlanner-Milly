@@ -128,6 +128,12 @@ class Settings extends Component
     public string $rawSplitPreference = '';
 
     /**
+     * How many unhealthy dinners in a row are fine (MM-48). A string for the same
+     * reason as the numbers above.
+     */
+    public string $unhealthyDinnersInARow = '';
+
+    /**
      * The most time my partner has when she cooks alone, as an EffortTier value.
      */
     public string $partnerSoloEffortCap = '';
@@ -240,6 +246,7 @@ class Settings extends Component
         $this->defaultThawLeadTimeHours = (string) HouseholdSettings::defaultThawLeadTimeHours();
         $this->varietyLookbackDays = (string) HouseholdSettings::varietyLookbackDays();
         $this->rawSplitPreference = (string) HouseholdSettings::rawSplitPreference();
+        $this->unhealthyDinnersInARow = (string) HouseholdSettings::unhealthyDinnersInARow();
         $this->partnerSoloEffortCap = HouseholdSettings::partnerSoloEffortCap()->value;
         $this->freezerMealsOnSoloOrChaosNightsOnly = HouseholdSettings::freezerMealsOnSoloOrChaosNightsOnly();
         $this->storeSectionOrder = HouseholdSettings::storeSectionOrder();
@@ -330,6 +337,13 @@ class Settings extends Component
                 'min:'.PlanningRules::LEAST_RAW_SPLIT_PREFERENCE,
                 'max:'.PlanningRules::MOST_RAW_SPLIT_PREFERENCE,
             ],
+            // The limit can span several shops. Zero turns the rule off (MM-48).
+            'unhealthyDinnersInARow' => [
+                'required',
+                'integer',
+                'min:'.PlanningRules::LEAST_UNHEALTHY_DINNERS_IN_A_ROW,
+                'max:'.PlanningRules::MOST_UNHEALTHY_DINNERS_IN_A_ROW,
+            ],
             'partnerSoloEffortCap' => ['required', Rule::in($this->valuesOf(EffortTier::class))],
             // Required, so a posted null is refused rather than read as yes.
             'freezerMealsOnSoloOrChaosNightsOnly' => ['required', 'boolean'],
@@ -419,6 +433,11 @@ class Settings extends Component
             'rawSplitPreference.min' => '1 means no preference; there is nothing lower. Use 1 to stop preferring a pair.',
             'rawSplitPreference.max' => 'Past '.PlanningRules::MOST_RAW_SPLIT_PREFERENCE.' a pair is all but certain anyway. Use '.PlanningRules::MOST_RAW_SPLIT_PREFERENCE.' or fewer.',
 
+            'unhealthyDinnersInARow.required' => 'Say how many unhealthy dinners in a row are fine. Use 0 if you don’t mind.',
+            'unhealthyDinnersInARow.integer' => 'Give it as a whole number of dinners.',
+            'unhealthyDinnersInARow.min' => 'That cannot be negative. Use 0 if you don’t mind how many.',
+            'unhealthyDinnersInARow.max' => 'That is more than a week of them. Use '.PlanningRules::MOST_UNHEALTHY_DINNERS_IN_A_ROW.' or fewer, or 0 if you don’t mind how many.',
+
             'partnerSoloEffortCap.*' => 'Pick how much time '.$this->partnerName().' has on her own.',
 
             'freezerMealsOnSoloOrChaosNightsOnly.*' => 'Say whether the freezer is kept for solo and 15-minute nights.',
@@ -476,6 +495,7 @@ class Settings extends Component
             HouseholdSettings::set(HouseholdSettings::KEY_DEFAULT_THAW_LEAD_TIME_HOURS, (int) $this->defaultThawLeadTimeHours);
             HouseholdSettings::set(HouseholdSettings::KEY_VARIETY_LOOKBACK_DAYS, (int) $this->varietyLookbackDays);
             HouseholdSettings::set(HouseholdSettings::KEY_RAW_SPLIT_PREFERENCE, (int) $this->rawSplitPreference);
+            HouseholdSettings::set(HouseholdSettings::KEY_UNHEALTHY_DINNERS_IN_A_ROW, (int) $this->unhealthyDinnersInARow);
             HouseholdSettings::set(HouseholdSettings::KEY_PARTNER_SOLO_EFFORT_CAP, $this->partnerSoloEffortCap);
             HouseholdSettings::set(
                 HouseholdSettings::KEY_FREEZER_MEALS_ON_SOLO_OR_CHAOS_NIGHTS_ONLY,
@@ -1047,6 +1067,7 @@ class Settings extends Component
         $this->defaultThawLeadTimeHours = trim($this->defaultThawLeadTimeHours);
         $this->varietyLookbackDays = trim($this->varietyLookbackDays);
         $this->rawSplitPreference = trim($this->rawSplitPreference);
+        $this->unhealthyDinnersInARow = trim($this->unhealthyDinnersInARow);
 
         $this->storeSectionOrder = StoreWalk::tidy(StoreWalk::rows($this->storeSectionOrder));
 

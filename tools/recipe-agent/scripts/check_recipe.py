@@ -17,6 +17,8 @@ It adds the agent's own rules, which the upload doesn't make but the household
 asked for:
 
   - "source" is filled in (an error);
+  - "healthiness" is given (an error): the upload takes a file without it, but every
+    dish the agent writes arrives rated;
   - an ingredient called by another name than the shared list's
     (reference/ingredient-names.md) is pointed out (a warning);
   - a cook given without the household asking, a bulk pack (a row marked
@@ -318,6 +320,8 @@ def agent_rules(recipe: dict) -> tuple[list[str], list[str]]:
     warnings: list[str] = []
     if not isinstance(recipe.get("source"), str) or tidy(recipe["source"]) == "":
         errors.append('source: always fill it in: the page URL, "YouTube: <url>", or "Pasted recipe: <where it is from>".')
+    if recipe.get("healthiness") is None:
+        errors.append('healthiness: always rate the dish: "healthy", "medium" or "unhealthy". When unsure, "medium".')
     waiting = recipe.get("waiting_on_household") or []
     if recipe.get("cookable_by") is not None and "cookable_by" not in waiting:
         warnings.append("cookable_by: set without asking the household. Fine only if they told you who cooks it.")
@@ -346,10 +350,13 @@ def agent_rules(recipe: dict) -> tuple[list[str], list[str]]:
 
 
 def hint(line: str) -> str:
-    """Say what a missing cook or effort tier means: ask, or leave it to the household."""
+    """Say what to do about a missing cook or effort tier, and not to use null for a rating."""
     for field in ("cookable_by", "effort_tier"):
         if line.startswith(field + ":") and ("missing" in line or "should be string" in line):
             return f"{field}: needs a value, or list \"{field}\" in waiting_on_household for the household to answer."
+    if line.startswith("healthiness:"):
+        # The schema takes null, for a recipe nobody has rated. The agent always rates.
+        return line.replace(", null.", ".")
     return line
 
 
@@ -363,6 +370,7 @@ def summary(recipe: dict) -> str:
         parts.append("a reminder of how to cook it" if len(steps) == 1 else f"{len(steps)} cooking steps")
     if recipe.get("effort_tier"):
         parts.append(str(recipe["effort_tier"]))
+    parts.append(f"rated {recipe.get('healthiness')}")
     if waiting:
         parts.append("left to the household: " + ", ".join(waiting))
     if guessed:

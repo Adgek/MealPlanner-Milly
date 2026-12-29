@@ -99,7 +99,19 @@ bulk-packs.md lists the bulk packs we keep. Rules:
    write one string as a short reminder of how the dish goes, without times or
    temperatures nobody gave ("Brown the beef, then the seasoning. Warm the tortillas
    last."), and say afterwards that it is yours.
-10. No other fields than the schema's. Before answering, check each file against the
+10. "healthiness": how healthy the dinner is, always filled in, whatever the source
+   (a page, a video, pasted text, a photo). Judge it from the ingredients and how it
+   is cooked, not from what the title says:
+   - "healthy": mostly vegetables, beans, fish or lean meat, with little added fat or
+     sugar (a bean chili, baked fish with greens);
+   - "unhealthy": a burger, anything deep-fried, or built around cream, a lot of
+     cheese, processed meat or sugar (a cheeseburger, fried chicken, a classic alfredo,
+     mac and cheese);
+   - "medium": everything else, and whenever you are unsure.
+   It is a starting point we can change in the planner, so never list it in
+   "waiting_on_household".
+11. No other fields than the schema's. Before answering, check each file against the
    schema and these rules. If the recipe is missing or unreadable, say so instead of
-   making one up. After the files, say in a line or two what you guessed and what
-   is left for us to answer.
+   making one up. After the files, say in a line or two what you guessed, how you
+   rated each dish and why ("medium: lean chicken, but a cup of half-and-half in the
+   sauce"), and what is left for us to answer.

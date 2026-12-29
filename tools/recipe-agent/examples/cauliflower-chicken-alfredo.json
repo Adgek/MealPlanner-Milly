@@ -4,6 +4,7 @@
     "source": "YouTube: https://www.youtube.com/watch?v=_f4ArgoSmoM",
     "cookable_by": null,
     "effort_tier": "30_min_workhorse",
+    "healthiness": "healthy",
     "kid_off_ramp": "Set aside plain buttered pasta and sliced chicken before the cauliflower sauce goes on.",
     "waiting_on_household": ["cookable_by", "effort_tier", "kid_off_ramp"],
     "bulk_packs": [],

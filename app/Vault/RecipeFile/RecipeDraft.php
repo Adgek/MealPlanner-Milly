@@ -4,6 +4,7 @@ namespace App\Vault\RecipeFile;
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Vault\BulkMarks;
 
 /**
@@ -16,6 +17,9 @@ use App\Vault\BulkMarks;
  * cookableBy and effortTier are null only when the file left them to the
  * household (waitingOnHousehold); a value given for a waiting field is the
  * agent's suggestion, kept and flagged.
+ *
+ * healthiness (MM-47) is null when the file doesn't rate the dish. It is never
+ * waited for and never in toCheck(): the household changes it when they want to.
  */
 final readonly class RecipeDraft
 {
@@ -37,6 +41,7 @@ final readonly class RecipeDraft
         public array $ingredients,
         public array $prepSteps,
         public array $cookSteps = [],
+        public ?Healthiness $healthiness = null,
     ) {}
 
     /**
@@ -104,6 +109,7 @@ final readonly class RecipeDraft
             $this->ingredients,
             $this->prepSteps,
             $this->cookSteps,
+            $this->healthiness,
         );
     }
 }

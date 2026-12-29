@@ -161,6 +161,7 @@ it('names every field and allowed value of the format in its instructions', func
         ...RecipeFileFormat::PREP_STEP_FIELDS,
         ...RecipeFileFormat::cooks(),
         ...RecipeFileFormat::effortTiers(),
+        ...RecipeFileFormat::healthRatings(),
         ...RecipeFileFormat::WAITABLE,
     ];
 
@@ -243,6 +244,22 @@ it('says how to cook every sample, without numbering the steps itself', function
 
     expect($steps)->not->toBeEmpty()
         ->and(CookingSteps::fromText(implode("\n", $steps)))->toBe($steps);
+})->with(fn () => array_combine(array_map('basename', agentExamples()), agentExamples()));
+
+it('calls a burger unhealthy, in the rules and in the example the agent is given', function () {
+    // The household's call: by ingredients alone the guide made a cheeseburger medium.
+    $example = json_decode(file_get_contents(dirname(__DIR__, 3).'/docs/examples/recipe-from-a-video.json'), true);
+
+    expect(file_get_contents(dirname(__DIR__, 3).'/tools/recipe-agent/reference/rules.md'))->toContain('"unhealthy": a burger')
+        ->and($example['name'])->toBe('Smash Burgers')
+        ->and($example['healthiness'])->toBe('unhealthy');
+});
+
+it('rates every sample, and leaves none of the ratings to the household', function (string $path) {
+    $file = json_decode(readOrFail($path), true);
+
+    expect($file['healthiness'] ?? null)->toBeIn(RecipeFileFormat::healthRatings())
+        ->and($file['waiting_on_household'])->not->toContain('healthiness');
 })->with(fn () => array_combine(array_map('basename', agentExamples()), agentExamples()));
 
 it('uses the shared ingredient names in its samples', function (string $path) {
@@ -374,6 +391,12 @@ it('refuses what the app refuses', function (callable $change) {
     'a cooking step of 501' => [fn ($f) => [...$f, 'cook_steps' => [str_repeat('a', 501)]]],
     'a cooking step like a prep step' => [fn ($f) => [...$f, 'cook_steps' => [['description' => 'Fry it']]]],
     '41 cooking steps' => [fn ($f) => [...$f, 'cook_steps' => array_fill(0, 41, 'Stir.')]],
+    // Added in MM-47: a health rating.
+    'a rating that is not one' => [fn ($f) => [...$f, 'healthiness' => 'very healthy']],
+    'a rating with a capital' => [fn ($f) => [...$f, 'healthiness' => 'Healthy']],
+    'an empty rating' => [fn ($f) => [...$f, 'healthiness' => '']],
+    'a rating as a number' => [fn ($f) => [...$f, 'healthiness' => 3]],
+    'a rating left to the household' => [fn ($f) => [...$f, 'waiting_on_household' => ['cookable_by', 'healthiness']]],
     // The three the schema can't say, which the checker has to know itself.
     'three decimal places' => [function ($f) {
         $f['ingredients'][0]['amount'] = 1.005;
@@ -432,6 +455,10 @@ it('accepts what the app accepts', function (callable $change) {
     'one cooking step, a reminder' => [fn ($f) => [...$f, 'cook_steps' => ['Fry it, wrap it.']]],
     '40 cooking steps of 500' => [fn ($f) => [...$f, 'cook_steps' => array_fill(0, 40, str_repeat('é', 500))]],
     'a cooking step that is only a number' => [fn ($f) => [...$f, 'cook_steps' => ['1.', 'Fry it.']]],
+    // Added in MM-47: a health rating.
+    'rated healthy' => [fn ($f) => [...$f, 'healthiness' => 'healthy']],
+    'rated medium' => [fn ($f) => [...$f, 'healthiness' => 'medium']],
+    'rated unhealthy' => [fn ($f) => [...$f, 'healthiness' => 'unhealthy']],
 ]);
 
 it('is stricter than the app about the source: the agent always fills it in', function (mixed $source) {
@@ -440,6 +467,20 @@ it('is stricter than the app about the source: the agent always fills it in', fu
     expect(appRefusal($json))->toBeNull()
         ->and(checkerAccepts($json))->toBeFalse();
 })->with(['empty' => '', 'blank' => '   ', 'null' => null]);
+
+it('is stricter than the app about the health rating: the agent always gives one', function (callable $change) {
+    $json = aSampleWith($change);
+
+    expect(appRefusal($json))->toBeNull()
+        ->and(checkerAccepts($json))->toBeFalse();
+})->with([
+    'left out' => [function ($f) {
+        unset($f['healthiness']);
+
+        return $f;
+    }],
+    'null' => [fn ($f) => [...$f, 'healthiness' => null]],
+]);
 
 // --- The shared ingredient names ----------------------------------------------
 

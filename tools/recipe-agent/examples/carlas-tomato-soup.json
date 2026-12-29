@@ -4,6 +4,7 @@
     "source": "https://www.bonappetit.com/recipe/carlas-tomato-soup",
     "cookable_by": null,
     "effort_tier": "60_min_project",
+    "healthiness": "medium",
     "kid_off_ramp": "Leave out the cayenne (the recipe says it's optional) and give them the fried bread in strips for dipping.",
     "waiting_on_household": ["cookable_by", "kid_off_ramp"],
     "bulk_packs": [],

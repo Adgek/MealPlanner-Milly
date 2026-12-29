@@ -4,6 +4,7 @@ namespace App\Vault\RecipeFile;
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Vault\RecipeRules;
 
 /**
@@ -26,9 +27,10 @@ use App\Vault\RecipeRules;
  * pack twice.
  *
  * **Adding to it.** A new optional field (MM-28's `bulk_pack` on an ingredient
- * row, then MM-50's `cook_steps`) keeps the format at `/1`: every file written before still reads. Only a
- * change that makes an old file wrong — a field renamed, removed or newly
- * required, a value no longer allowed — moves it to `/2`. See docs/decisions.md.
+ * row, then MM-50's `cook_steps` and MM-47's `healthiness`) keeps the format at
+ * `/1`: every file written before still reads. Only a change that makes an old
+ * file wrong — a field renamed, removed or newly required, a value no longer
+ * allowed — moves it to `/2`. See docs/decisions.md.
  */
 final class RecipeFileFormat
 {
@@ -84,9 +86,9 @@ final class RecipeFileFormat
 
     /** The fields of the file, in the order the spec and the problems list them. */
     public const FIELDS = [
-        'format', 'name', 'source', 'cookable_by', 'effort_tier', 'kid_off_ramp',
-        'waiting_on_household', 'bulk_packs', 'ingredients', 'prep_steps',
-        'cook_steps',
+        'format', 'name', 'source', 'cookable_by', 'effort_tier', 'healthiness',
+        'kid_off_ramp', 'waiting_on_household', 'bulk_packs', 'ingredients',
+        'prep_steps', 'cook_steps',
     ];
 
     /**
@@ -115,6 +117,14 @@ final class RecipeFileFormat
     public static function effortTiers(): array
     {
         return array_column(EffortTier::cases(), 'value');
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function healthRatings(): array
+    {
+        return array_column(Healthiness::cases(), 'value');
     }
 
     /**
@@ -162,6 +172,12 @@ final class RecipeFileFormat
                 'effort_tier' => [
                     'description' => 'How much cooking it is: '.$oneOf(self::effortTiers()).'. Null only when listed in waiting_on_household.',
                     'enum' => [...self::effortTiers(), null],
+                ],
+                'healthiness' => [
+                    'description' => 'How healthy the dinner is: '.$oneOf(self::healthRatings()).'. A starting point the household can change; '
+                        .'it is never something to check. Left out or null, the recipe is not rated yet. '
+                        .'A recipe being replaced keeps a rating it already has.',
+                    'enum' => [...self::healthRatings(), null],
                 ],
                 'kid_off_ramp' => [
                     'description' => 'How to adapt it for the kids: what to pull out early, what to leave off.',

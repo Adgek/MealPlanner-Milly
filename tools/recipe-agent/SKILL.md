@@ -14,8 +14,8 @@ What is in this folder:
 
 - `reference/rules.md`: how to write a good file. **Read it every time, and follow
   it exactly.** It covers the name, `"source"`, which fields are left to the
-  household, units, guessed amounts, store sections, bulk packs, prep steps
-  and how to cook it.
+  household, units, guessed amounts, store sections, bulk packs, prep steps,
+  how to cook it and how healthy it is.
 - `reference/recipe-file.schema.json`: the JSON Schema every file must pass, a
   copy of the planner's own.
 - `reference/ingredient-names.md`: the names to give common ingredients, so the
@@ -73,13 +73,18 @@ words you couldn't read. An amount you couldn't make out is a guess.
 Follow `reference/rules.md`. The fields, in the order to write them:
 
 `"format"`, `"name"`, `"source"`, `"cookable_by"`, `"effort_tier"`,
-`"kid_off_ramp"`, `"waiting_on_household"`, `"bulk_packs"`, `"ingredients"`,
-`"prep_steps"`, `"cook_steps"`. Each ingredient is `"name"`, `"amount"`, `"unit"`,
+`"healthiness"`, `"kid_off_ramp"`, `"waiting_on_household"`, `"bulk_packs"`,
+`"ingredients"`, `"prep_steps"`, `"cook_steps"`. Each ingredient is `"name"`, `"amount"`, `"unit"`,
 `"store_section"`, `"pantry_basic"`, then `"amount_guessed": true` when it is a guess
 and `"bulk_pack": true` when it is one of the household's packs.
 Each prep step is `"description"` and `"hours_ahead"`. `"cook_steps"` is a list of
 plain strings: the method in your own short words, or a single string as a reminder
 when the source has no method (rule 9).
+
+**Rate every dish** in `"healthiness"`: `"healthy"`, `"medium"` or `"unhealthy"`, from
+its ingredients and how it is cooked, whatever kind of source it came from (rule 10). When
+you are unsure it is `"medium"`. Never leave it out or `null`, and never list it in
+`"waiting_on_household"`: the household changes it in the planner if they disagree.
 
 The household answers three things themselves, in the planner, after uploading:
 
@@ -115,7 +120,9 @@ Then give the person:
 
 1. each file, in a `json` code block (or as a file to download), with its filename;
 2. a line or two on what you guessed and what is left for them to answer in the
-   planner ("cook and kid off-ramp left to you; the rice amount is a guess").
+   planner ("cook and kid off-ramp left to you; the rice amount is a guess");
+3. how you rated each dish and why, in a few words ("rated medium: lean chicken, but a
+   cup of half-and-half in the sauce"), and that they can change it in the planner.
 
 If they paste back problems from the upload ("ingredients[3].unit (Lime):
 'handful' is not a unit…"), fix exactly those and give the whole file again.

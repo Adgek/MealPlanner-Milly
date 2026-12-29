@@ -4,6 +4,7 @@
     "source": "https://www.example.com/recipes/chicken-fajitas",
     "cookable_by": "both",
     "effort_tier": "30_min_workhorse",
+    "healthiness": "medium",
     "kid_off_ramp": "Take some chicken out before the peppers go in; plain chicken, cheese and a warm tortilla.",
     "waiting_on_household": [],
     "bulk_packs": [],

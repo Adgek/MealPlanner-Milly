@@ -4,6 +4,7 @@
     "source": "YouTube: https://www.youtube.com/watch?v=EXAMPLE",
     "cookable_by": null,
     "effort_tier": "15_min_chaos",
+    "healthiness": "unhealthy",
     "kid_off_ramp": null,
     "waiting_on_household": ["cookable_by", "kid_off_ramp"],
     "ingredients": [

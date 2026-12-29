@@ -216,6 +216,12 @@ it('agrees with the reader on what is refused', function (callable $change) {
     'a cooking step of 501' => [fn ($f) => [...$f, 'cook_steps' => [str_repeat('a', 501)]]],
     'a cooking step like a prep step' => [fn ($f) => [...$f, 'cook_steps' => [['description' => 'Fry it']]]],
     '41 cooking steps' => [fn ($f) => [...$f, 'cook_steps' => array_fill(0, 41, 'Stir.')]],
+    // Added in MM-47: a health rating.
+    'a rating that is not one' => [fn ($f) => [...$f, 'healthiness' => 'very healthy']],
+    'a rating with a capital' => [fn ($f) => [...$f, 'healthiness' => 'Healthy']],
+    'an empty rating' => [fn ($f) => [...$f, 'healthiness' => '']],
+    'a rating as a number' => [fn ($f) => [...$f, 'healthiness' => 3]],
+    'a rating left to the household' => [fn ($f) => [...$f, 'waiting_on_household' => ['cookable_by', 'healthiness']]],
 ]);
 
 /**
@@ -314,6 +320,16 @@ it('accepts what the schema accepts', function (callable $change) {
     'one cooking step, a reminder' => [fn ($f) => [...$f, 'cook_steps' => ['Fry it, wrap it.']]],
     '40 cooking steps of 500' => [fn ($f) => [...$f, 'cook_steps' => array_fill(0, 40, str_repeat('é', 500))]],
     'a cooking step that is only a number' => [fn ($f) => [...$f, 'cook_steps' => ['1.', 'Fry it.']]],
+    // Added in MM-47: a health rating.
+    'rated healthy' => [fn ($f) => [...$f, 'healthiness' => 'healthy']],
+    'rated medium' => [fn ($f) => [...$f, 'healthiness' => 'medium']],
+    'rated unhealthy' => [fn ($f) => [...$f, 'healthiness' => 'unhealthy']],
+    'no rating' => [function ($f) {
+        unset($f['healthiness']);
+
+        return $f;
+    }],
+    'a null rating' => [fn ($f) => [...$f, 'healthiness' => null]],
     '80 ingredients, 20 steps, 60 packs' => [fn ($f) => [...$f, 'ingredients' => manyRows(80), 'prep_steps' => array_map(fn ($i) => ['description' => 'Step '.$i, 'hours_ahead' => 0], range(1, 20)), 'bulk_packs' => array_map(fn ($i) => 'Pack '.$i, range(1, 60))]],
 ]);
 
@@ -361,10 +377,10 @@ it('shows the committed example in the spec, as it is', function () {
     expect($example[1] ?? '')->toBe(repoFile('docs/examples/recipe.json'));
 });
 
-it('names the effort tiers, cooks and waitable fields the app has', function () {
+it('names the effort tiers, cooks, health ratings and waitable fields the app has', function () {
     $spec = repoFile('docs/recipe-file-format.md');
 
-    foreach ([...RecipeFileFormat::effortTiers(), ...RecipeFileFormat::cooks(), ...RecipeFileFormat::WAITABLE] as $value) {
+    foreach ([...RecipeFileFormat::effortTiers(), ...RecipeFileFormat::cooks(), ...RecipeFileFormat::healthRatings(), ...RecipeFileFormat::WAITABLE] as $value) {
         expect($spec)->toContain('"'.$value.'"');
     }
 

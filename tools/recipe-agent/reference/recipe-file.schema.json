@@ -47,6 +47,15 @@
                 null
             ]
         },
+        "healthiness": {
+            "description": "How healthy the dinner is: \"healthy\", \"medium\", \"unhealthy\". A starting point the household can change; it is never something to check. Left out or null, the recipe is not rated yet. A recipe being replaced keeps a rating it already has.",
+            "enum": [
+                "healthy",
+                "medium",
+                "unhealthy",
+                null
+            ]
+        },
         "kid_off_ramp": {
             "description": "How to adapt it for the kids: what to pull out early, what to leave off.",
             "type": [

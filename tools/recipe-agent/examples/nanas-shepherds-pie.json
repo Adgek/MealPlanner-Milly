@@ -4,6 +4,7 @@
     "source": "Pasted recipe: Nana's",
     "cookable_by": null,
     "effort_tier": "60_min_project",
+    "healthiness": "medium",
     "kid_off_ramp": null,
     "waiting_on_household": ["cookable_by", "kid_off_ramp"],
     "bulk_packs": [],

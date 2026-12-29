@@ -4260,3 +4260,28 @@ What MM-43 decided, on `/plan`. Demo: [`docs/demos/MM-49.md`](demos/MM-49.md).
   of the three says it.
 - **Prep orange with the rating's `hamburger`**, in the compact notice a retired dinner uses.
   Red stays for something actually wrong.
+
+## What MM-47 added (a recipe file and the recipe agent carry a health rating)
+
+A new recipe arrives rated: the recipe agent rates what it writes, and the upload saves it.
+
+- **The recipe file takes an optional `"healthiness"`**: `"healthy"`, `"medium"` or
+  `"unhealthy"`. It stays `milly-recipe/1`, and every older file still uploads. The schema's
+  values come from `App\Enums\Healthiness`.
+- **Left out or `null` means not rated yet**, never medium. Anything else is refused,
+  including `"Healthy"` with a capital and an empty text.
+- **It can't wait for the household.** It is not in `RecipeFileFormat::WAITABLE` and never in
+  `to_check`, so a rating alone doesn't keep a recipe out of the plan.
+- **A rating the recipe already has stays when a file replaces it.** One with none takes the
+  file's. If the file says something else, the page says the recipe's own was kept. The app
+  doesn't record who gave a rating, so one from an earlier file counts as the household's.
+- **The agent always rates, though the app doesn't ask it to.** Its checker refuses a file
+  without a rating, as it does one without a `"source"`.
+- **The guide for choosing one is rule 10** in the agent's `reference/rules.md`. It goes by
+  the ingredients and the cooking, not the title, and medium is the answer when unsure. Of
+  the agent's five samples, the cauliflower alfredo is healthy and the others are medium.
+  **Burgers are unhealthy**, by name: the first guide made a cheeseburger medium, and the
+  household said no.
+- **Installing the skill again over an old copy doesn't replace it**: `cp -R` puts the new
+  folder inside the old one, and Claude goes on reading the old rules. The agent's README now
+  has its own steps for updating, which keep the household's `bulk-packs.md`.

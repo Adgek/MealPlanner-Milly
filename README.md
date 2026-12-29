@@ -99,6 +99,11 @@ Working today:
   uses one name per ingredient so the grocery list adds them up, and checks each file
   before handing it over. Its README says how to install it; that step is still yours
   to try.
+- **A new recipe arrives already rated** (MM-47): the recipe agent rates every dish it
+  writes healthy, medium or unhealthy and says why, and the upload saves that. Change it in
+  the recipe's editor if you disagree. Uploading over a recipe you have already rated keeps
+  your rating. If you installed the agent before, replace your copy: its README has the
+  steps, under "Update a copy you installed before".
 - **A photo of each dish** (MM-35): on a recipe's edit page, **Take or choose a photo**
   (a phone offers its camera or its photos), or paste a link to a picture or to the recipe
   page itself, whose share picture Milly finds. Nothing changes until you save; then the

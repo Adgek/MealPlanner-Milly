@@ -215,7 +215,7 @@ flowchart LR
         howto(["Keep how to cook it,<br/>even as a reminder<br/>built · MM-50"])
         find(["Find a recipe by searching<br/>or filtering the vault<br/>built · MM-38"])
         rate(["Rate a recipe healthy,<br/>medium or unhealthy<br/>built · MM-46"])
-        agentrate(["Have a new recipe<br/>arrive already rated<br/>planned · MM-47"])
+        agentrate(["Have a new recipe<br/>arrive already rated<br/>built · MM-47"])
     end
 
     cooks --> see
@@ -240,8 +240,7 @@ flowchart LR
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     classDef idea fill:#f4f4f5,stroke:#71717a,color:#27272a,stroke-dasharray: 4 3
     class cooks actor
-    class see,edit,packs,mark,retire,delete,kidfoods,import,photo,links,find,glance,rate,howto built
-    class agentrate planned
+    class see,edit,packs,mark,retire,delete,kidfoods,import,photo,links,find,glance,rate,howto,agentrate built
 ```
 
 | Use case | State | Where it lives |
@@ -259,8 +258,8 @@ flowchart LR
 | Give a recipe a photo of the dish | built · MM-35 ([demo](demos/MM-35.md)) | `/recipes/{recipe}/edit` and `/recipes/new` → "Photo": take or choose one on a phone, or paste a link to a picture or to a recipe page (its `og:image`), downloaded once on save. Resized to `<key>-large.jpg` (1600 px) and `<key>-small.jpg` (320 px square) in `storage/app/photos`, served from `/photos/…`; replace and remove on save. JPEG, PNG, WebP or GIF up to 20 MB, refused in a sentence otherwise. In the nightly backup as `milly-….photos.tar`, put back by `make restore`, proved by `make restore-check`. No photo is the dinner `x-icon-dot` with a fork and knife (`x-recipe-photo`, in `design.md`'s components, for MM-36 to MM-38 to use). Walked at 390 px with headless Chrome, not yet with a real phone's camera. The editor, `/plan`'s night cards (MM-37) and the vault's rows (MM-38; a row without one shows the dish's initials, MM-42) show them; the dashboard (MM-36) is next |
 | Find a recipe by searching or filtering the vault | built · MM-38 ([demo](demos/MM-38.md)) | `/recipes`: a search field (every word typed, in the name or a bulk pack's name, case and accents aside) and filter chips — "Me can cook" / "Partner can cook" under the household's names (a recipe for both counts for either), "15 min", "Splits a bulk pack" — narrowing the vault together, with "All N" to clear them and "Showing 2 of 5." while any is on. Kept in the address, so Back from a recipe returns to the same list. Rules in `App\Vault\VaultFilter` (unit-tested). Only the in-vault list is filtered |
 | Import a recipe from a link or a YouTube video | built · MM-32 ([demo](demos/MM-32.md)) | The household's own Claude, with the recipe agent skill in [`tools/recipe-agent/`](../tools/recipe-agent/) installed: a web page, a YouTube link (description and transcript, fetched with `yt-dlp`; a written recipe the description links to is read too), pasted text or a recipe-card photo becomes one `milly-recipe/1` file per dinner, checked by the skill's `check_recipe.py` before it is handed over, then uploaded on `/recipes`. Guessed amounts are marked, the cook and the kid off-ramp are always left to the household, the effort tier too when the times are unclear, and ingredient names come from a shared list (`reference/ingredient-names.md`) so the grocery list adds them up. A bulk pack only when it is one the household keeps (`bulk-packs.md`). The app never calls it; `RecipeAgentContractTest` keeps its schema, rules and checker in step with the app. Without the skill, the same rules pasted into a Claude project ([`recipe-file-format.md`](recipe-file-format.md)) |
-| Rate a recipe healthy, medium or unhealthy | built · MM-46 ([demo](demos/MM-46.md)) | `/recipes/new` and `/recipes/{recipe}/edit` → "How healthy": healthy, medium, unhealthy, or back to not rated yet. Shown in words as the last chip on the recipe's card and on its row on `/recipes`. A recipe nobody has rated says "Not rated yet" and is stored as nothing (`recipes.healthiness` null). Replacing a recipe from a file leaves its rating alone. The planner uses it to keep unhealthy dinners apart (MM-48). Decided in MM-43, [`kickoff/portions.md`](kickoff/portions.md) |
-| Have a new recipe arrive already rated | planned · MM-47 | Nothing yet. The recipe agent rates what it writes, from a page or a video, and the upload keeps the rating |
+| Rate a recipe healthy, medium or unhealthy | built · MM-46 ([demo](demos/MM-46.md)) | `/recipes/new` and `/recipes/{recipe}/edit` → "How healthy": healthy, medium, unhealthy, or back to not rated yet. Shown in words as the last chip on the recipe's card and on its row on `/recipes`. A recipe nobody has rated says "Not rated yet" and is stored as nothing (`recipes.healthiness` null). Replacing a recipe from a file keeps a rating it has (MM-47). The planner uses it to keep unhealthy dinners apart (MM-48). Decided in MM-43, [`kickoff/portions.md`](kickoff/portions.md) |
+| Have a new recipe arrive already rated | built · MM-47 ([demo](demos/MM-47.md)) | The recipe agent rates every dish it writes, from a page, a video, pasted text or a photo, by the guide in its `reference/rules.md`, and says why. The file carries it as an optional `"healthiness"`, and the upload on `/recipes` saves it. It never puts the recipe on hold. A recipe that already has a rating keeps it when a file replaces it, and one with none takes the file's. A file without a rating still uploads: "Not rated yet". Not yet tried in the household's own Claude |
 
 ---
 

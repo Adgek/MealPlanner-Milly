@@ -4,6 +4,7 @@ namespace App\Vault\RecipeFile;
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Support\ListedOnce;
 use App\Vault\CookingSteps;
 use App\Vault\RecipeRules;
@@ -57,6 +58,7 @@ final class RecipeFileReader
         $source = $this->text($file, 'source', 'source', RecipeRules::SOURCE_MAX, type: 'should be text, like "https://…" or "YouTube: …".');
         $cookableBy = $this->choice($file, 'cookable_by', RecipeFileFormat::cooks(), 'a cook', $waiting);
         $effortTier = $this->choice($file, 'effort_tier', RecipeFileFormat::effortTiers(), 'an effort tier', $waiting);
+        $healthiness = $this->choice($file, 'healthiness', RecipeFileFormat::healthRatings(), 'a health rating', optional: true);
         $kidOffRamp = $this->text($file, 'kid_off_ramp', 'kid_off_ramp', RecipeRules::KID_OFF_RAMP_MAX, type: 'should be text.');
 
         array_push($this->problems, ...$waitingProblems);
@@ -91,6 +93,7 @@ final class RecipeFileReader
             ingredients: $ingredients,
             prepSteps: $prepSteps,
             cookSteps: $cookSteps,
+            healthiness: $healthiness === null ? null : Healthiness::from($healthiness),
         );
     }
 
@@ -208,18 +211,19 @@ final class RecipeFileReader
     }
 
     /**
-     * One of a fixed set of values, or null when the household is to choose it.
+     * One of a fixed set of values, or null when the household is to choose it, or
+     * when it is optional and the file doesn't say.
      *
      * @param  array<string, mixed>  $file
      * @param  array<int, string>  $allowed
      * @param  array<int, string>  $waiting
      */
-    private function choice(array $file, string $field, array $allowed, string $what, array $waiting): ?string
+    private function choice(array $file, string $field, array $allowed, string $what, array $waiting = [], bool $optional = false): ?string
     {
         $value = $file[$field] ?? null;
 
         if ($value === null) {
-            if (! in_array($field, $waiting, true)) {
+            if (! $optional && ! in_array($field, $waiting, true)) {
                 $this->problems[] = sprintf(
                     '%s: missing. Use %s, or list "%s" in waiting_on_household for the household to fill in.',
                     $field,

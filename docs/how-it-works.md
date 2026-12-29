@@ -377,13 +377,13 @@ sequenceDiagram
     rect rgb(236, 253, 245)
         Note over Im,DB: one transaction. All of it is saved, or none of it
         Im->>DB: recipes. Name taken? Throw RecipeNameTaken, nothing written
-        Im->>DB: recipes. Insert, with source and to_check
+        Im->>DB: recipes. Insert, with source, health rating and to_check
         Im->>DB: bulk_ingredients. Find by name, create only when new
         Im->>DB: ingredients. Store sections take the spelling already in use
         Im->>DB: recipe_prep_steps
     end
     Up-->>Cook: /recipes, or the editor when something is left to check
-    Note over Cook,Up: Name taken: replace (same row, history kept, and its cooking steps when the file has none) or save under another name
+    Note over Cook,Up: Name taken: replace (same row, history and health rating kept, and its cooking steps when the file has none) or save under another name
 ```
 
 The reader and the import share their bounds with the editor through

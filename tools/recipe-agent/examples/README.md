@@ -22,3 +22,13 @@ Every file leaves `cookable_by` and `kid_off_ramp` to the household (rule 4).
 `cook_steps` (rule 9) were added on 28 Dec 2026 (MM-50) from the same sources, in short
 words. The tikka masala's written recipe stops at blending the sauce, so its last two steps
 are from the video's transcript.
+
+`healthiness` (rule 10) was added on 28 Dec 2026 (MM-47):
+
+| Dish | Rated | Why |
+|---|---|---|
+| Steak Gyros | medium | Lean steak and a fresh salad, but 4 oz of feta in the sauce for two pitas |
+| Chicken Tikka Masala | medium | Lean chicken, yogurt and tomatoes, but a cup of half-and-half in the sauce |
+| Cauliflower Chicken Alfredo | healthy | Lean chicken, and the sauce is a head of cauliflower, with half a cup of cheese and no cream |
+| Carla's Tomato Soup | medium | Mostly vegetables, but 6 tbsp of oil and 3 of butter, and fried bread |
+| Nana's Shepherd's Pie | medium | Beef, potato and vegetables, with some butter and cheese |

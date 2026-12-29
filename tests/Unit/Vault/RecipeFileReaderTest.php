@@ -2,6 +2,7 @@
 
 use App\Enums\CookableBy;
 use App\Enums\EffortTier;
+use App\Enums\Healthiness;
 use App\Vault\RecipeFile\RecipeFileFormat;
 use App\Vault\RecipeFile\RecipeFileReader;
 use App\Vault\RecipeFile\RecipeFileRefused;
@@ -295,7 +296,7 @@ it('refuses text that is too long or not text', function () {
 
 it('refuses a field the format does not have, so a typo is not thrown away', function () {
     expect(problemsIn(aRecipeFile(['serves' => 4])))
-        ->toBe(['serves: not a field a recipe file has. The fields are: format, name, source, cookable_by, effort_tier, kid_off_ramp, waiting_on_household, bulk_packs, ingredients, prep_steps, cook_steps.']);
+        ->toBe(['serves: not a field a recipe file has. The fields are: format, name, source, cookable_by, effort_tier, healthiness, kid_off_ramp, waiting_on_household, bulk_packs, ingredients, prep_steps, cook_steps.']);
 
     expect(problemsIn(withIngredient(0, ['ammount' => 2])))
         ->toBe(['ingredients[0].ammount (Chicken thighs): not a field an ingredient has. The fields are: name, amount, unit, store_section, pantry_basic, amount_guessed, bulk_pack.']);
@@ -515,6 +516,40 @@ it('refuses cooking steps the editor would refuse', function () {
             'cook_steps[4]: keep it to 500 characters or fewer.',
         ])
         ->and(problemsIn(aRecipeFile(['cook_steps' => array_fill(0, 41, 'Stir.')])))->toBe(['cook_steps: 41 steps is more than one recipe holds (40 at most). Join some of them.']);
+});
+
+it('reads the health rating, and nothing when the file has none (MM-47)', function () {
+    $read = fn (array $file): ?Healthiness => (new RecipeFileReader)->read(json_encode($file))->healthiness;
+
+    expect($read(aRecipeFile()))->toBeNull()
+        ->and($read(aRecipeFile(['healthiness' => null])))->toBeNull()
+        ->and($read(aRecipeFile(['healthiness' => 'healthy'])))->toBe(Healthiness::Healthy)
+        ->and($read(aRecipeFile(['healthiness' => 'medium'])))->toBe(Healthiness::Medium)
+        ->and($read(aRecipeFile(['healthiness' => 'unhealthy'])))->toBe(Healthiness::Unhealthy);
+});
+
+it('refuses any other health rating, naming the three it can be', function (mixed $value, string $shown) {
+    expect(problemsIn(aRecipeFile(['healthiness' => $value])))
+        ->toBe(["healthiness: {$shown} is not a health rating. Use \"healthy\", \"medium\" or \"unhealthy\"."]);
+})->with([
+    'another word' => ['very healthy', '"very healthy"'],
+    'a capital' => ['Healthy', '"Healthy"'],
+    'a space' => ['healthy ', '"healthy "'],
+    'empty' => ['', '""'],
+    'a number' => [3, '3'],
+    'true' => [true, 'true'],
+    'a list' => [['healthy'], '["healthy"]'],
+]);
+
+it('carries the rating under another name, and never as something to check', function () {
+    $recipe = (new RecipeFileReader)->read(json_encode(aRecipeFile(['healthiness' => 'unhealthy'])));
+
+    expect($recipe->named('Other')->healthiness)->toBe(Healthiness::Unhealthy)
+        ->and((new RecipeFileReader)->read(json_encode([...aRecipeFile(['healthiness' => 'unhealthy']), 'ingredients' => [
+            ['name' => 'Salt', 'amount' => null, 'unit' => null, 'store_section' => null, 'pantry_basic' => true],
+        ]]))->toCheck())->toBe([])
+        ->and(problemsIn(aRecipeFile(['waiting_on_household' => ['healthiness']])))
+        ->toBe(['waiting_on_household[0]: "healthiness" cannot wait for the household. Only "cookable_by", "effort_tier" or "kid_off_ramp" can.']);
 });
 
 it('refuses a bulk pack named twice, however it is spelled', function () {

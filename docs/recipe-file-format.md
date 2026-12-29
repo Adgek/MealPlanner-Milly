@@ -32,6 +32,7 @@ no-break space, or that holds a tab or a newline, is refused.
 | `source` | no | Where the recipe came from: the page's URL, `"YouTube: <url>"`, or a note like `"Grandma's card"`. At most 500 characters. |
 | `cookable_by` | yes, unless waiting | Who will cook it: `"me"`, `"partner"` or `"both"`. |
 | `effort_tier` | yes, unless waiting | How much cooking it is: `"15_min_chaos"`, `"30_min_workhorse"` or `"60_min_project"`. |
+| `healthiness` | no | How healthy the dinner is: `"healthy"`, `"medium"` or `"unhealthy"`. Left out or `null`, the recipe is not rated yet. It is a starting point the household can change in the editor, never something to check first. |
 | `kid_off_ramp` | no | How to adapt it for the kids, at most 1000 characters. |
 | `waiting_on_household` | no | A list of fields only the household can answer: any of `"cookable_by"`, `"effort_tier"`, `"kid_off_ramp"`. |
 | `bulk_packs` | no | A list of bulk-pack names this recipe draws on that no ingredient row is named like, e.g. `["Ground beef"]` for a recipe whose row is "Lean ground beef". Usually `[]`: mark the row with `"bulk_pack": true` instead (below). |
@@ -81,6 +82,11 @@ household.
 | `15_min_chaos` | About 15 minutes of hands-on time on the night. Quick staples, or something mostly made ahead. |
 | `30_min_workhorse` | About 30 minutes. A standard weeknight meal. |
 | `60_min_project` | 60 minutes or more. Cooking for when there is time. |
+
+**Health ratings (`healthiness`):** `"healthy"`, `"medium"` or `"unhealthy"`. It is a
+judgement, not a calculation. The agent's guide for choosing one is rule 10 below. The
+planner uses it to avoid unhealthy dinners in a row, and counts a recipe nobody has
+rated as medium.
 
 **Units (`unit`).** Spell them exactly like this:
 
@@ -163,8 +169,10 @@ On `/recipes`, under **Upload a recipe file**, choose the `.json` file and press
     and a night it is planned on buys the new ingredients. A field the file leaves
     to the household keeps your answer if you have saved the recipe since it was
     last asked. One you never got to is asked again. A file with no `source` or no
-    `cook_steps` keeps the recipe's. If the recipe has been renamed or deleted since you were asked,
-    nothing is replaced: upload the file again.
+    `cook_steps` keeps the recipe's. A health rating the recipe already has stays,
+    whatever the file says; a recipe nobody has rated takes the file's. If the recipe
+    has been renamed or deleted since you were asked, nothing is replaced: upload the
+    file again.
   - **Save as a different recipe** under another name.
   - **Cancel.**
 
@@ -181,6 +189,7 @@ This is [`docs/examples/recipe.json`](examples/recipe.json), and it uploads as i
     "source": "https://www.example.com/recipes/chicken-fajitas",
     "cookable_by": "both",
     "effort_tier": "30_min_workhorse",
+    "healthiness": "medium",
     "kid_off_ramp": "Take some chicken out before the peppers go in; plain chicken, cheese and a warm tortilla.",
     "waiting_on_household": [],
     "bulk_packs": [],
@@ -324,10 +333,22 @@ bulk-packs.md lists the bulk packs we keep. Rules:
    write one string as a short reminder of how the dish goes, without times or
    temperatures nobody gave ("Brown the beef, then the seasoning. Warm the tortillas
    last."), and say afterwards that it is yours.
-10. No other fields than the schema's. Before answering, check each file against the
+10. "healthiness": how healthy the dinner is, always filled in, whatever the source
+   (a page, a video, pasted text, a photo). Judge it from the ingredients and how it
+   is cooked, not from what the title says:
+   - "healthy": mostly vegetables, beans, fish or lean meat, with little added fat or
+     sugar (a bean chili, baked fish with greens);
+   - "unhealthy": a burger, anything deep-fried, or built around cream, a lot of
+     cheese, processed meat or sugar (a cheeseburger, fried chicken, a classic alfredo,
+     mac and cheese);
+   - "medium": everything else, and whenever you are unsure.
+   It is a starting point we can change in the planner, so never list it in
+   "waiting_on_household".
+11. No other fields than the schema's. Before answering, check each file against the
    schema and these rules. If the recipe is missing or unreadable, say so instead of
-   making one up. After the files, say in a line or two what you guessed and what
-   is left for us to answer.
+   making one up. After the files, say in a line or two what you guessed, how you
+   rated each dish and why ("medium: lean chicken, but a cup of half-and-half in the
+   sauce"), and what is left for us to answer.
 ~~~
 
 ## Changing the format
@@ -355,4 +376,5 @@ bulk-packs.md lists the bulk packs we keep. Rules:
   optional `"bulk_pack": true` on an ingredient object, meaning "this row is a bulk
   pack named like the row". `bulk_packs` at recipe level stays valid, and the
   recipe's packs are the two together. The format stayed `milly-recipe/1`. See
-  `docs/decisions.md`, "What MM-28 added". **`cook_steps` (MM-50)** was the second.
+  `docs/decisions.md`, "What MM-28 added". **`cook_steps` (MM-50)** was the second,
+  and **`healthiness` (MM-47)** the third.

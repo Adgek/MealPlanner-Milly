@@ -435,14 +435,117 @@ it('saves a new recipe from a file with no steps, and stores none', function () 
     $this->assertDatabaseHas('recipes', ['name' => 'Chicken Fajitas', 'cook_steps' => null]);
 });
 
-it('leaves the health rating alone when a file replaces the recipe', function (?Healthiness $rating) {
+/*
+|--------------------------------------------------------------------------
+| A health rating (MM-47)
+|--------------------------------------------------------------------------
+*/
+
+it('saves the rating in the file, and the recipe and its row show it', function (string $value, string $words) {
+    uploading(exampleWith(fn ($f) => [...$f, 'healthiness' => $value]))
+        ->assertHasNoErrors()
+        ->assertRedirect(route('recipes'));
+
+    $recipe = Recipe::query()->where('name', 'Chicken Fajitas')->firstOrFail();
+
+    expect($recipe->healthiness)->toBe(Healthiness::from($value));
+
+    $this->get(route('recipes.show', $recipe))->assertOk()->assertSeeInOrder(['Health rating:', $words]);
+    Livewire::test(Recipes::class)->assertSeeInOrder(['Chicken Fajitas', $words]);
+})->with([['healthy', 'Healthy'], ['medium', 'Medium'], ['unhealthy', 'Unhealthy']]);
+
+it('takes a file with no rating, and leaves the recipe not rated rather than medium', function (callable $change) {
+    uploading(exampleWith($change))->assertHasNoErrors()->assertRedirect(route('recipes'));
+
+    $this->assertDatabaseHas('recipes', ['name' => 'Chicken Fajitas', 'healthiness' => null]);
+    $this->get(route('recipes.show', Recipe::query()->sole()))->assertSee('Not rated yet');
+})->with('a file with no rating');
+
+dataset('a file with no rating', [
+    'left out' => [function ($f) {
+        unset($f['healthiness']);
+
+        return $f;
+    }],
+    'null' => [fn ($f) => [...$f, 'healthiness' => null]],
+]);
+
+it('refuses a rating that is not one, naming the field and the three it can be, and writes nothing', function () {
+    $before = vaultCounts();
+
+    uploading(exampleWith(fn ($f) => [...$f, 'healthiness' => 'very healthy']))
+        ->assertNoRedirect()
+        ->assertSee('Chicken Fajitas was not saved. The file has 1 problem:')
+        ->assertSee('healthiness: "very healthy" is not a health rating. Use "healthy", "medium" or "unhealthy".');
+
+    expect(vaultCounts())->toBe($before);
+});
+
+it('does not hold a recipe back for its rating: it can be planned, and changed in the editor', function () {
+    uploading(exampleWith(fn ($f) => [...$f, 'healthiness' => 'unhealthy']));
+
+    $recipe = Recipe::query()->sole();
+
+    expect($recipe->to_check)->toBeNull()
+        ->and(collect(MealPool::fromVault()->recipes())->pluck('id')->all())->toContain($recipe->id);
+
+    Livewire::test(RecipeEditor::class, ['recipe' => $recipe])
+        ->assertSet('healthiness', 'unhealthy')
+        ->set('healthiness', 'medium')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($recipe->fresh()->healthiness)->toBe(Healthiness::Medium);
+});
+
+it('keeps a rating the recipe already has when a file replaces it, and says so', function () {
+    $existing = Recipe::factory()->create(['name' => 'Chicken Fajitas', 'healthiness' => Healthiness::Unhealthy]);
+
+    uploading(exampleWith(fn ($f) => [...$f, 'healthiness' => 'healthy']))
+        ->assertSee('A health rating the recipe already has stays.')
+        ->call('replace')
+        ->assertRedirect(route('recipes'));
+
+    expect($existing->fresh()->ingredients()->count())->toBe(10)
+        ->and($existing->fresh()->healthiness)->toBe(Healthiness::Unhealthy)
+        ->and(session('status'))->toContain('Kept your answer for how healthy it is.');
+});
+
+it('says nothing about the rating when the file agrees with it', function () {
+    Recipe::factory()->create(['name' => 'Chicken Fajitas', 'healthiness' => Healthiness::Healthy]);
+
+    uploading(exampleWith(fn ($f) => [...$f, 'healthiness' => 'healthy']))->call('replace');
+
+    expect(session('status'))->not->toContain('how healthy it is');
+});
+
+it('gives a recipe nobody has rated the file\'s rating when it replaces it', function () {
+    $existing = Recipe::factory()->create(['name' => 'Chicken Fajitas', 'healthiness' => null]);
+
+    uploading(exampleWith(fn ($f) => [...$f, 'healthiness' => 'unhealthy']))->call('replace');
+
+    expect($existing->fresh()->healthiness)->toBe(Healthiness::Unhealthy)
+        ->and(session('status'))->not->toContain('how healthy it is');
+});
+
+it('never clears or invents a rating when a replacing file has none', function (callable $change, ?Healthiness $rating) {
     $existing = Recipe::factory()->create(['name' => 'Chicken Fajitas', 'healthiness' => $rating]);
 
-    uploading(exampleFile())->call('replace')->assertRedirect(route('recipes'));
+    uploading(exampleWith($change))->call('replace')->assertRedirect(route('recipes'));
 
     expect($existing->fresh()->ingredients()->count())->toBe(10)
         ->and($existing->fresh()->healthiness)->toBe($rating);
-})->with([[Healthiness::Unhealthy], [null]]);
+})->with('a file with no rating')->with(['rated' => [Healthiness::Unhealthy], 'not rated' => [null]]);
+
+it('keeps the file\'s rating when it is saved under another name', function () {
+    Recipe::factory()->create(['name' => 'Chicken Fajitas', 'healthiness' => Healthiness::Healthy]);
+
+    uploading(exampleWith(fn ($f) => [...$f, 'healthiness' => 'unhealthy']))
+        ->set('newName', 'Sheet-pan Fajitas')
+        ->call('saveAsNew');
+
+    expect(Recipe::query()->where('name', 'Sheet-pan Fajitas')->sole()->healthiness)->toBe(Healthiness::Unhealthy);
+});
 
 it('saves a different recipe under another name', function () {
     $existing = Recipe::factory()->create(['name' => 'Chicken Fajitas']);

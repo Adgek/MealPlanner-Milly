@@ -54,6 +54,23 @@ it('is over the limit only past the number allowed', function (int $allowed, boo
     'off' => [0, false],
 ]);
 
+it('is past the limit from the night that goes over it, not the nights before', function (int $allowed, array $past) {
+    $row = ['2026-01-11', '2026-01-12', '2026-01-13'];
+    $nights = unhealthyOn(...$row);
+
+    expect(array_values(array_filter($row, fn (string $date) => $nights->isPastLimitOn(aDate($date), $allowed))))
+        ->toBe($past);
+})->with([
+    'one allowed' => [1, ['2026-01-12', '2026-01-13']],
+    'two allowed' => [2, ['2026-01-13']],
+    'three allowed' => [3, []],
+    'off' => [0, []],
+]);
+
+it('is never past the limit on a night without an unhealthy dinner', function () {
+    expect(unhealthyOn('2026-01-10', '2026-01-11')->isPastLimitOn(aDate('2026-01-12'), 1))->toBeFalse();
+});
+
 it('never calls one unhealthy dinner on its own too many', function () {
     expect(unhealthyOn()->tooManyWith(aDate('2026-01-12'), 1))->toBeFalse();
 });

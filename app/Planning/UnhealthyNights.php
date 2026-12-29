@@ -13,7 +13,7 @@ use DateTimeInterface;
  * rated, a freezer meal, a night off, or a night with nothing planned.
  *
  * It is the one place that counts. The picker asks it before a draw, about a night it
- * is about to fill. The plan page's warning (MM-49) is to ask it about dinners already
+ * is about to fill. The plan page's warning (MM-49) asks it about dinners already
  * there. Plain dates in, numbers out, no database (AGENTS.md).
  */
 final class UnhealthyNights
@@ -70,6 +70,16 @@ final class UnhealthyNights
     public function tooManyWith(DateTimeInterface $night, int $allowed): bool
     {
         return $allowed > 0 && $this->inARowWith($night) > $allowed;
+    }
+
+    /**
+     * Is there an unhealthy dinner on this night that takes its row past what the
+     * household allows (MM-49)? The nights before it in the row are not past it, so
+     * a warning lands on the dinner that went over. Never when they allow 0.
+     */
+    public function isPastLimitOn(DateTimeInterface $night, int $allowed): bool
+    {
+        return $allowed > 0 && $this->has($night) && $this->placeInRow($night) > $allowed;
     }
 
     /**

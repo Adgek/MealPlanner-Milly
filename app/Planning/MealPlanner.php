@@ -19,6 +19,7 @@ use App\Settings\HouseholdSettings;
 use App\Support\DatabaseErrors;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -385,19 +386,70 @@ final class MealPlanner
      */
     public function unhealthyNightsAround(DateTimeInterface $first, DateTimeInterface $last): UnhealthyNights
     {
-        $reach = PlanningRules::MOST_UNHEALTHY_DINNERS_IN_A_ROW;
-
         return new UnhealthyNights(
-            PlanNight::query()
-                ->where('selection', NightSelection::Recipe)
-                ->whereBetween('date', [
-                    CalendarDate::of($first)->subDays($reach)->toDateString(),
-                    CalendarDate::of($last)->addDays($reach)->toDateString(),
-                ])
-                ->whereRelation('recipe', 'healthiness', Healthiness::Unhealthy)
+            $this->unhealthyDinnersAround($first, $last)
                 ->get(['date'])
                 ->map(fn (PlanNight $night) => $night->date),
         );
+    }
+
+    /**
+     * What to say on each of a plan's nights whose dinner takes a row of unhealthy ones
+     * past the household's limit (MM-49), by the night's id. Whoever chose the dinner,
+     * and worked out on every read, so it goes when either night changes.
+     *
+     * A night that has gone by still counts, but gets no warning: nobody can change it.
+     * Two queries at most, whatever the number of nights, because the page polls.
+     *
+     * @return array<int, string>
+     */
+    public function unhealthyRowWarnings(Plan $plan): array
+    {
+        $allowed = $this->nightPicker()->rules()->unhealthyDinnersInARow;
+
+        if ($allowed === 0) {
+            return [];
+        }
+
+        $dinners = $this->unhealthyDinnersAround($plan->first_night, $plan->last_night)
+            ->with('recipe:id,name')
+            ->get(['id', 'date', 'recipe_id'])
+            ->keyBy(fn (PlanNight $night) => $night->date->toDateString());
+        $unhealthy = new UnhealthyNights($dinners->map(fn (PlanNight $night) => $night->date));
+        $warnings = [];
+
+        foreach ($plan->nights as $night) {
+            if ($night->hasPassed() || ! $unhealthy->isPastLimitOn($night->date, $allowed)) {
+                continue;
+            }
+
+            // Past a limit of at least one, so the night before holds one too.
+            $before = $dinners[CalendarDate::of($night->date)->subDay()->toDateString()];
+
+            $warnings[(int) $night->getKey()] = UnhealthyRow::warning(
+                $unhealthy->placeInRow($night->date),
+                $before->recipe->name,
+                $before->date,
+            );
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * @return Builder<PlanNight>
+     */
+    private function unhealthyDinnersAround(DateTimeInterface $first, DateTimeInterface $last): Builder
+    {
+        $reach = PlanningRules::MOST_UNHEALTHY_DINNERS_IN_A_ROW;
+
+        return PlanNight::query()
+            ->where('selection', NightSelection::Recipe)
+            ->whereBetween('date', [
+                CalendarDate::of($first)->subDays($reach)->toDateString(),
+                CalendarDate::of($last)->addDays($reach)->toDateString(),
+            ])
+            ->whereRelation('recipe', 'healthiness', Healthiness::Unhealthy);
     }
 
     // -----------------------------------------------------------------
@@ -596,6 +648,17 @@ final class MealPlanner
             ...FreezerItem::query()->inTheVault()->orderBy('name')->get()->all(),
         ];
 
+        // One answer for the night, and so for every unhealthy recipe on the list (MM-49).
+        $unhealthyRow = null;
+
+        if ($rules->unhealthyDinnersInARow > 0) {
+            $unhealthy = $this->unhealthyNightsAround($night->date, $night->date);
+
+            if ($unhealthy->tooManyWith($night->date, $rules->unhealthyDinnersInARow)) {
+                $unhealthyRow = UnhealthyRow::mark($unhealthy->inARowWith($night->date));
+            }
+        }
+
         $choices = [];
 
         foreach ($meals as $meal) {
@@ -607,6 +670,9 @@ final class MealPlanner
                 alreadyOn: HandPick::alreadyOn($onOtherNights[HandPickChoice::keyFor($meal)] ?? []),
                 portionsAvailable: $meal instanceof FreezerItem
                     ? HandPick::portionsAvailable($meal->portions_left, $held)
+                    : null,
+                unhealthyRow: $meal instanceof Recipe && $meal->healthiness === Healthiness::Unhealthy
+                    ? $unhealthyRow
                     : null,
             );
         }

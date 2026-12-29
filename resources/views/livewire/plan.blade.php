@@ -165,6 +165,11 @@
                     </{{ $recipe === null ? 'div' : 'a' }}>
 
                     <div class="space-y-2 px-3 pb-3 text-sm text-ink dark:text-night-ink">
+                        {{-- Unhealthy dinners in a row, this one past the limit in Settings (MM-49). --}}
+                        @isset($unhealthyRows[$card->id])
+                            <x-notice tone="prep" icon="hamburger" compact data-testid="unhealthy-row">{{ $unhealthyRows[$card->id] }}</x-notice>
+                        @endisset
+
                         {{-- What to start ahead (a soak, a marinade) and the raw split: tinted prep lines. --}}
                         @foreach ($ahead[$card->id] ?? [] as $line)
                             <p class="flex items-start gap-2 rounded-xl bg-prep/10 px-3 py-2">

@@ -4235,3 +4235,28 @@ The household tried it and asked for three changes to the editor, made here too:
   offered nothing. Tapping now shows every section in use; any other word can still be
   typed, so sections stay free text (MM-3). "Your walk round the store" in Settings still
   has the browser's list: it has "Add" buttons for the sections left off.
+
+## What MM-49 added (the plan page warns about unhealthy dinners in a row)
+
+What MM-43 decided, on `/plan`. Demo: [`docs/demos/MM-49.md`](demos/MM-49.md).
+
+- **It asks MM-48's rule.** `UnhealthyNights::isPastLimitOn()` is new there, and only puts
+  `placeInRow()` and the limit together. `App\Planning\UnhealthyRow` has the words.
+- **The warning is on the dinner that goes over, and on each one after it.** With 1 allowed,
+  three in a row warn on the second and the third. The first never does: picking an unhealthy
+  dinner for Monday puts the warning on Tuesday, if Tuesday's is unhealthy too.
+- **The mark in the Choose list looks both ways**, as the draw does. It says how many the
+  pick would make in a row ("makes 2 unhealthy in a row"), because beside Monday's choices
+  "second" would be wrong.
+- **A night that has gone by counts, but has no warning.** Nobody can change it.
+- **A warning, never a refusal**, and nothing is stored. It is worked out on each read, so
+  changing either night, a rating or the setting is enough to make it go.
+- **More than 7 in a row isn't numbered.** The nights are read 7 either side, the most
+  Settings allows, so a longer row may have started before that. It says "More than 7".
+- **At most two queries for the warnings, and one for the marks**, whatever the number of
+  nights or choices, because the page polls. At 0 there are none.
+- **It isn't on `NightCard`.** The dashboard, the Slack post and the reminders build the same
+  card, so the page keeps the warning beside it. `PlanPageUnhealthyRowTest` checks that none
+  of the three says it.
+- **Prep orange with the rating's `hamburger`**, in the compact notice a retired dinner uses.
+  Red stays for something actually wrong.

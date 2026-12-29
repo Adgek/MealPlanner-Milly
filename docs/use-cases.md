@@ -286,7 +286,7 @@ flowchart LR
         pair(["Pair two meals that split a bulk pack<br/>built · MM-11"])
         refuse(["Be told why a hand-pick is refused<br/>built · MM-19"])
         healthy(["Not get unhealthy dinners<br/>night after night<br/>built · MM-48"])
-        warn(["Be warned when unhealthy dinners<br/>land in a row<br/>planned · MM-49"])
+        warn(["Be warned when unhealthy dinners<br/>land in a row<br/>built · MM-49"])
     end
 
     me --> plan
@@ -305,8 +305,7 @@ flowchart LR
     classDef flight fill:#fef9c3,stroke:#a16207,color:#713f12
     classDef planned fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     class me,cooks actor
-    class plan,why,preview,review,reroll,override,refuse,pair,healthy built
-    class warn planned
+    class plan,why,preview,review,reroll,override,refuse,pair,healthy,warn built
 ```
 
 | Use case | State | Where it lives |
@@ -325,7 +324,7 @@ flowchart LR
 | Put the same meal on two nights of one window by hand | built · MM-19 | A hand-pick may repeat a meal (the draw still never does). The Choose list marks the repeat: "Chili — 30-min workhorse (already on Mon 12 Jan)". `tests/Feature/Planning/HandPickChoosingTest.php` |
 | The plan the picker made is the one night per date, across every plan | built · MM-6 | `planWindow()` claims nights from an older plan; `tests/Feature/Planning/OneDinnerPerNightTest.php` |
 | Not get unhealthy dinners night after night | built · MM-48 ([demo](demos/MM-48.md)) | Every draw: a window, a re-roll, or a night drawn again after a change. An unhealthy recipe is left out when it would make more in a row than `unhealthy_dinners_in_a_row` allows (1 to start), as long as anything else fits, a freezer meal included. It looks at the nights before and after, across the shopping day. If only unhealthy dinners fit, one is planned anyway. Locked and hand-picked dinners stay and count. Counted by `App\Planning\UnhealthyNights`. This is what "portion control" became in MM-43, [`kickoff/portions.md`](kickoff/portions.md) |
-| Be warned when unhealthy dinners land in a row | planned · MM-49 | Nothing yet. On `/plan`, for a pick by hand and for a night where nothing else fitted. Never a refusal |
+| Be warned when unhealthy dinners land in a row | built · MM-49 ([demo](demos/MM-49.md)) | `/plan`, on each coming night past the limit in Settings: "Second unhealthy dinner in a row, after Quick Pasta on Mon 7 Dec." The same for a pick by hand and for a night where nothing else fitted, and across the shopping day. Worked out on every read (`MealPlanner::unhealthyRowWarnings()`), so it goes when either night changes. The Choose list marks the meals that would go over: "Pupusas — 15-min chaos (makes 2 unhealthy in a row)". Never a refusal. At 0 there is neither. Not on the kitchen dashboard or in Slack |
 | Have the shopping, the plates and the leftovers sized for the household | idea | Parking lot (MM-43). No recipe says how many it feeds, so the list buys each recipe as written |
 
 ---

@@ -596,7 +596,8 @@ flowchart TD
   counts consecutive dates. `MealPlanner::unhealthyNightsAround()` gives it the nights
   that already hold an unhealthy dinner, on every plan, locked and hand-picked ones
   included, and `WindowPicker` adds each night as it is drawn. The rule goes before the
-  raw split. A freezer meal counts as something else that fits.
+  raw split. A freezer meal counts as something else that fits. `/plan` asks the same
+  class for its warning and for the marks in the Choose list (MM-49).
 - **Freezer meals skip the cook and effort checks.** They are 80% prepped, so they
   only need the night to be short enough.
 - **Retired recipes never reach the picker.** `MealPool::fromVault()` only loads

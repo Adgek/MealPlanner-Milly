@@ -10,7 +10,7 @@ use App\Models\Recipe;
  * (MM-19, `MealPlanner::handPickChoicesFor()`).
  *
  * The page leaves out a choice with a refusal, and marks a choice that is already
- * on another night of the window. Neither is the planner refusing a tap: the
+ * on another night of the window or would put unhealthy dinners in a row. Neither is the planner refusing a tap: the
  * planner asks first, so the list never offers what chooseMeal() would refuse.
  */
 final readonly class HandPickChoice
@@ -26,6 +26,11 @@ final readonly class HandPickChoice
          * already holds (HandPick::portionsAvailable()). Null for a recipe.
          */
         public ?int $portionsAvailable = null,
+        /**
+         * UnhealthyRow::mark() for an unhealthy recipe that would go over the household's
+         * limit on this night (MM-49); null for every other meal. It can still be chosen.
+         */
+        public ?string $unhealthyRow = null,
     ) {}
 
     public function choosable(): bool

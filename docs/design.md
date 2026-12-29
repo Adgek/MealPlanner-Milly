@@ -189,7 +189,7 @@ their opacity over the surface they sit on.
 | Kids | `human-child` | kids |
 | Cook | `account` (one), `account-multiple` (together) | me / partner / together |
 | Time | `timer-outline`; 15-min chaos `lightning-bolt` | ink-soft, or dinner for a project |
-| Health rating (MM-46) | `leaf` healthy, `scale-balance` medium, `hamburger` unhealthy, `help-circle-outline` not rated yet; always with the word. A row on `/recipes` has the word alone (MM-42) | ink-soft |
+| Health rating (MM-46) | `leaf` healthy, `scale-balance` medium, `hamburger` unhealthy, `help-circle-outline` not rated yet; always with the word. A row on `/recipes` has the word alone (MM-42). On a night of `/plan`, `hamburger` leads the warning about unhealthy dinners in a row (MM-49) | ink-soft; prep on that warning, a caution |
 | Lock / change / re-roll | `lock`, `swap-horizontal`, `dice-5-outline` | ink-soft; done when locked |
 | Done | `check` | done |
 
@@ -457,7 +457,8 @@ added"). Where it settled what the plan above left open:
   buy, projects), then one card per night: photo circle, the day, the dish, chips for the
   cook and the time ("Locked" when it is), a tinted line for a soak or a raw split, the
   kids line, and a row of three labelled icon buttons: **Lock · Change · Re-roll**. The
-  grocery list keeps its sticky bar.
+  grocery list keeps its sticky bar. A night whose dinner is one unhealthy dinner in a row
+  too many says so first under the dish, in a compact prep `x-notice` (MM-49).
 - **`/recipes`:** an "Add" button in the app bar, a search field, filter chips (who can
   cook it, 15 min, splits a bulk pack), and the vault as list rows with photos. Tap a
   row to open the recipe's card (MM-41, below); it opened the editor until then. Built in MM-38; the recipe-file upload (MM-29) stays above the search.

@@ -562,6 +562,9 @@ class Plan extends Component
             'cards' => $plan === null ? [] : $this->cardsFor($plan),
             // After the cards, which load the nights and their recipes.
             'ahead' => $plan === null ? [] : $this->aheadOn($plan),
+            // Beside the cards and not on them: the dashboard and Slack build the same
+            // NightCard, and the warning is for this page alone (MM-49).
+            'unhealthyRows' => $plan === null ? [] : $this->planner()->unhealthyRowWarnings($plan),
             'photos' => $plan === null ? [] : $this->photosOn($plan),
             'recipes' => $plan === null ? [] : $this->recipesOn($plan),
             'list' => $list,
@@ -956,8 +959,9 @@ class Plan extends Component
      * Asked of the planner before anything is offered: a choice it would refuse is
      * left out, so the household is not offered a tap that fails. A meal already on
      * another night of the window is still offered, labelled with where it is, since
-     * a repeat is the household's to choose. Freezer meals with nothing in the box
-     * are left out too, and the hint says so.
+     * a repeat is the household's to choose. So is an unhealthy one that would go over
+     * the limit in Settings, labelled with how many that makes in a row (MM-49).
+     * Freezer meals with nothing in the box are left out too, and the hint says so.
      *
      * @return array<string, string|array<string, string>>
      */
@@ -989,6 +993,11 @@ class Plan extends Component
 
             if ($choice->alreadyOn !== null) {
                 $label .= ' ('.$choice->alreadyOn.')';
+            }
+
+            // It can still be chosen: the household's pick stands (MM-49).
+            if ($choice->unhealthyRow !== null) {
+                $label .= ' ('.$choice->unhealthyRow.')';
             }
 
             // Offered, since a hand-pick is the household's choice (MM-19), but

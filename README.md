@@ -68,7 +68,12 @@ Working today:
   dinner would be the second unhealthy one in a row, also across a shopping day. If
   nothing else fits the night, she plans it anyway. A recipe that isn't rated counts as
   medium. Change how many are fine in **Settings**, **Unhealthy dinners in a row**; 0 turns
-  it off. The plan page doesn't warn you yet about ones you pick yourself (MM-49).
+  it off.
+- **A warning when unhealthy dinners land in a row anyway** (MM-49): on **Plan**, the night
+  that goes over your limit says so, like "Second unhealthy dinner in a row, after Quick
+  Pasta on Mon 7 Dec." It's the same whether you or Milly chose the dinner. The list under
+  **Change** marks those meals before you pick one. Your pick always stands, and the warning
+  goes when either night changes.
 - **Marking a bulk pack while writing a recipe** (MM-28): every ingredient row in the
   recipe editor has a **Bulk pack** box. Tick it on "Ground beef" and saving makes the
   Ground beef pack (or reuses the one you have, whatever its capitals), tags the recipe
